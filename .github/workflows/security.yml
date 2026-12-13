@@ -6,8 +6,14 @@ name: Security
 # code changing, so this also runs on a schedule. A new CVE in a pinned
 # dependency should surface on its own, not wait for the next push.
 #
-# WHAT LEAVES THE RUNNER. `pip-audit` and `npm audit` send package names and
-# versions to their advisory APIs - dependency metadata, not source code.
+# WHAT LEAVES THE RUNNER. `pip-audit` sends package names and versions to its
+# advisory API - dependency metadata, not source code.
+#
+# JAVASCRIPT AUDIT REMOVED (upgrade Phase 0, 2026-12-13) together with the
+# frontend it audited. Its last three scheduled runs (from 2026-11-23) failed
+# on new Next.js advisories against next 16.4.2 - a reason the replacement
+# frontend must start from a patched release. Re-add an `npm audit --omit=dev`
+# gate when a JavaScript package exists again.
 # gitleaks runs entirely offline from a pinned binary, so no private source is
 # submitted to any external scanning service.
 #
@@ -76,42 +82,6 @@ jobs:
             cat python-audit.txt || echo "no output"
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
-
-  javascript-dependencies:
-    name: JavaScript dependency audit
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - name: Check out the repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Set up Node
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: "20"
-          cache: npm
-          cache-dependency-path: frontend/package-lock.json
-
-      - name: Install dependencies
-        working-directory: frontend
-        run: npm ci
-
-      - name: Audit the shipped dependency tree
-        # THE GATE THAT MATTERS. `--omit=dev` is the code that actually reaches
-        # a user's browser. It was clean (0 vulnerabilities) as of 2026-10-23
-        # after upgrading next 16.1.6 -> 16.4.2, so a failure here is a real
-        # regression in shipped code and SHOULD break the build.
-        working-directory: frontend
-        run: npm audit --omit=dev --audit-level=low
-
-      - name: Audit development dependencies (advisory only)
-        # Reported, not enforced. The residual findings are in the test runner
-        # and the lint config - never shipped - and clearing them needs a
-        # semver-major vitest upgrade, which is out of Phase 10 scope. See the
-        # Phase 10.2 report for the per-advisory reasoning.
-        continue-on-error: true
-        working-directory: frontend
-        run: npm audit --audit-level=moderate
 
   secret-scan:
     name: Committed-secret scan

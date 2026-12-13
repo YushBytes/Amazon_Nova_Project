@@ -6,13 +6,17 @@ name: CI
 # CLAUDE.md §3, so a red run means a real regression rather than a workflow
 # that never worked. Nothing here needs AWS credentials, a Bedrock key, or any
 # other secret: the backend suite mocks every external service (conftest.py
-# sets its own dummy environment) and the Playwright suite intercepts every
-# API call. No job can reach a production resource or incur a billed call.
+# sets its own dummy environment). No job can reach a production resource or
+# incur a billed call.
 #
-# NOTE ON FIRST EXECUTION: these workflows have never run on GitHub Actions.
-# They are validated by running the equivalent commands locally - see the
-# Phase 10.2 report. Treat the first remote run as the real verification,
-# particularly the Python 3.11 leg, which no local interpreter could test.
+# FRONTEND JOBS REMOVED (upgrade Phase 0, 2026-12-13). The previous Next.js
+# frontend was intentionally deleted for a complete redesign, so its
+# `frontend` (Node 20/24) and `e2e` (Playwright) jobs went with it. Add jobs
+# for the replacement when it exists. See docs/FRONTEND_MIGRATION.md.
+#
+# First remote execution: run 39964107245 (2026-10-23). The backend legs,
+# including Python 3.11 and the MongoDB service, have passed on GitHub Actions
+# since run 41297828697 (2026-11-01, commit 9b99f6a).
 
 on:
   push:
@@ -108,103 +112,5 @@ jobs:
         with:
           name: backend-coverage-py${{ matrix.python-version }}
           path: backend/.coverage*
-          if-no-files-found: ignore
-          retention-days: 7
-
-  frontend:
-    name: Frontend (Node ${{ matrix.node-version }})
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    strategy:
-      fail-fast: false
-      matrix:
-        # 20 is the floor Next.js 16 declares (engines.node >= 20.9.0); 24 is
-        # the development environment. Testing both proves the declared floor
-        # is real rather than aspirational.
-        node-version: ["20", "24"]
-
-    steps:
-      - name: Check out the repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Set up Node ${{ matrix.node-version }}
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: ${{ matrix.node-version }}
-          cache: npm
-          cache-dependency-path: frontend/package-lock.json
-
-      - name: Install dependencies
-        # `npm ci` installs exactly the lockfile, and fails if package.json and
-        # the lockfile disagree - which is the reproducibility guarantee.
-        working-directory: frontend
-        run: npm ci
-
-      - name: Lint the application
-        working-directory: frontend
-        run: npm run lint
-
-      - name: Lint the end-to-end tests
-        # The `lint` script is `eslint app`, so the e2e directory needs its own
-        # invocation or it would never be linted.
-        working-directory: frontend
-        run: npx eslint e2e
-
-      - name: Type-check
-        working-directory: frontend
-        run: npm run typecheck
-
-      - name: Run unit and component tests
-        working-directory: frontend
-        run: npm test
-
-      - name: Build for production
-        working-directory: frontend
-        run: npm run build
-
-  e2e:
-    name: End-to-end (Playwright)
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    steps:
-      - name: Check out the repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Set up Node
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: "20"
-          cache: npm
-          cache-dependency-path: frontend/package-lock.json
-
-      - name: Install dependencies
-        working-directory: frontend
-        run: npm ci
-
-      - name: Install the Chromium browser
-        # Only Chromium: it is the single project in playwright.config.ts, and
-        # pulling three engines would triple the download for no extra
-        # coverage. `--with-deps` adds the system libraries the runner lacks.
-        working-directory: frontend
-        run: npx playwright install --with-deps chromium
-
-      - name: Run the end-to-end journeys
-        # The config starts `next dev` itself (webServer) and points
-        # NEXT_PUBLIC_API_URL at an unreachable port, so no backend runs and an
-        # un-stubbed request fails fast instead of reaching a real service.
-        working-directory: frontend
-        run: npm run test:e2e
-
-      - name: Upload the Playwright report
-        if: failure()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: playwright-report
-          # Traces and screenshots are captured on failure only. They contain
-          # fixture data and synthetic tokens - no real credential and no
-          # customer content, because no real service is ever contacted.
-          path: |
-            frontend/playwright-report/
-            frontend/test-results/
           if-no-files-found: ignore
           retention-days: 7
