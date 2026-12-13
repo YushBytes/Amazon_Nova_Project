@@ -99,3 +99,6 @@ credentials
 # ...but the placeholder template MUST be tracked. Negation comes after the
 # `.env*` rule above so it wins. Real .env files stay ignored.
 !.env.example
+
+# Graphify knowledge-graph output (generated; never commit)
+graphify-out/

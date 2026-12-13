@@ -513,7 +513,7 @@ Phase 3 and 3.5 controls are intact and still tested:
 | | Status |
 | :-- | :-- |
 | Orchestration, state machine, persistence calls, API contract | **Verified** by 500+ backend tests with S3, DynamoDB, Bedrock, MongoDB and FFmpeg mocked |
-| Frontend polling, terminal detection, results, retry | **Verified** by 74 frontend tests with `fetch` stubbed |
+| Frontend polling, terminal detection, results, retry | *Historical:* verified by 74 frontend tests with `fetch` stubbed. Those tests were removed with the frontend on 2026-12-13 (`docs/FRONTEND_MIGRATION.md`); no client currently exercises this |
 | Live S3 / DynamoDB writes | **Not verified.** No AWS call was made |
 | Live Bedrock inference and detection quality | **Not verified.** No model was invoked. Nothing here says anything about accuracy |
 | Real FFmpeg extraction | **Not verified.** The binary is absent on this machine; one optional test is marked `requires_ffmpeg` |

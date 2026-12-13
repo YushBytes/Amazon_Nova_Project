@@ -12,7 +12,8 @@ produces, and how to map them onto a video frame.
 > `x` and `y` were in the opposite order to the array's first two values.
 >
 > Verified against `backend/prompts.py`, `backend/detections.py` and
-> `frontend/app/components/HUDView.tsx`.
+> `frontend/app/components/HUDView.tsx` (the last of these was removed with
+> the old frontend on 2026-12-13; it survives at commit `9b99f6a`).
 
 ## The model and its coordinate space
 

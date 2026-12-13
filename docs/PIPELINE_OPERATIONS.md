@@ -23,10 +23,9 @@ python -m venv .venv
                                       -r backend/requirements-dev.txt
 cd backend && ../.venv/Scripts/python.exe -m pytest -q
 
-# Frontend
-cd frontend && npm ci
-npm test && npm run typecheck && npm run lint && npm run build
 ```
+
+There is currently **no frontend**: the previous frontend was intentionally removed on 2026-12-13 for a complete redesign; see `docs/FRONTEND_MIGRATION.md`.
 
 Optional suites, skipped unless their service is present:
 
@@ -47,10 +46,11 @@ cd backend && ../.venv/Scripts/python.exe -m uvicorn app:app --reload --port 800
 #    In development the default is `inline`, so the API runs jobs itself and
 #    you can skip this while getting started.
 cd backend && ../.venv/Scripts/python.exe worker.py
-
-# 3. Frontend
-cd frontend && npm run dev
 ```
+
+No frontend exists at the moment (removed 2026-12-13). Exercise the API
+directly; with `EXPOSE_API_DOCS` on (the development default), `/docs` serves
+the interactive OpenAPI UI.
 
 Which processes you need depends on `JOB_EXECUTION_MODE`:
 
@@ -384,7 +384,7 @@ Then confirm nothing leaked:
 grep -iE "access_token=ey|\$argon2|AKIA|s3://" <staging log>   # expect nothing
 ```
 
-**Frontend:** upload → Launch Audit shows real stages; the status strip says
+**Frontend** *(applies to the replacement frontend; previous frontend was intentionally removed on 2026-12-13 for a complete redesign; see `docs/FRONTEND_MIGRATION.md`):* upload → Launch Audit shows real stages; the status strip says
 "Audit complete" only after the backend reports `completed`; a failed job shows
 the backend summary and offers Retry; polling stops at the terminal state.
 

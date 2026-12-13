@@ -76,8 +76,8 @@ pinned in `auth._decode`.
 Consequences to plan for:
 
 - every signed-in user is logged out at their next request;
-- the frontend handles this: `AuthContext` calls `GET /auth/me` on load and
-  clears the stored session on a 401;
+- a client must handle this by calling `GET /auth/me` on load and clearing the
+  stored session on a 401 (the removed frontend's `AuthContext` did; previous frontend was intentionally removed on 2026-12-13 for a complete redesign; see `docs/FRONTEND_MIGRATION.md`);
 - outstanding media tokens (`?access_token=…`) also stop working, so an
   in-progress video playback will fail and need a page refresh.
 
@@ -547,6 +547,9 @@ grep -iE "access_token=ey|\$argon2|JWT_SECRET" <staging log>
 ```
 
 ### 9.4 Frontend
+
+> The previous frontend was intentionally removed on 2026-12-13 for a complete redesign; see `docs/FRONTEND_MIGRATION.md`. These checks apply to its replacement; the
+> last item described the removed login form and must be re-derived.
 
 - [ ] Login works and persists across a refresh
 - [ ] An expired or invalid token signs the user out (clear `localStorage`, set a bogus token, reload)

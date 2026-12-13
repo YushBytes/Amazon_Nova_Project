@@ -4,6 +4,14 @@ Guidance for Claude Code sessions in this repository.
 
 **Read `docs/PROJECT_AUDIT.md` before changing anything.** It is an evidence-based audit completed 2026-10-18 with file:line references for every finding. This file summarises what matters operationally; the audit is the authority.
 
+> **Upgrade program (from 2026-12-13).** NovaFlow is being upgraded into a
+> portfolio-grade multimodal GenAI / agentic video-compliance platform. Its
+> **upgrade Phase 0 removed the previous frontend** for a complete redesign —
+> there is currently **no frontend**. Read **§11** for the mandatory
+> development rules of the upgrade, and `docs/FRONTEND_MIGRATION.md` for what the old
+> frontend knew. The numbered Phases 0–10 elsewhere in this file are the
+> *original* roadmap and are historical.
+
 Facts below are marked **[VERIFIED]** (proven during the audit) or **[UNVERIFIED]** (read from source but never executed — most of the backend falls here, because required dependencies and AWS credentials were unavailable). Do not upgrade an [UNVERIFIED] claim without running something.
 
 ---
@@ -13,12 +21,14 @@ Facts below are marked **[VERIFIED]** (proven during the audit) or **[UNVERIFIED
 ### 1.1 Repository root — correct now, but a stray Desktop repo still exists **[VERIFIED 2026-10-18, Phase 0]**
 
 ```
-git rev-parse --show-toplevel  →  C:/Users/ayush/OneDrive/Desktop/Amazon Nova
+git rev-parse --show-toplevel  →  C:/Users/ayush/OneDrive/Desktop/Projects/Amazon Nova
 ```
 
-The project is now a correctly-rooted repository at `C:/Users/ayush/OneDrive/Desktop/Amazon Nova`, tracking `origin/main`. The `Amazon_Nova-main/` zip-extraction layer was flattened in Phase 0, so project files sit at the repository root and the root `.gitignore` governs the whole project.
+**[RE-VERIFIED 2026-12-13]** The project now lives at `C:/Users/ayush/OneDrive/Desktop/Projects/Amazon Nova` (it was at `Desktop/Amazon Nova` when this section was first written; the move predates upgrade Phase 0). `git rev-parse --show-toplevel` prints that path, so the project's own `.git` governs it.
 
-**The original hazard is contained but not gone.** A `git init` had been run in `C:/Users/ayush/OneDrive/Desktop`, and that repository **still exists** — deliberately preserved and untouched: 0 commits, 0 refs, 0 remotes, and roughly 37,400 untracked files including the user's resumes, personal PDFs, and unrelated projects. It was never committed to and never pushed. Working inside the project directory is safe because the nested `.git` takes precedence, but a session whose working directory is the Desktop would still be operating in that repository.
+The project is a correctly-rooted repository, tracking `origin/main`. The `Amazon_Nova-main/` zip-extraction layer was flattened in Phase 0, so project files sit at the repository root and the root `.gitignore` governs the whole project.
+
+**The original hazard is contained but not gone.** A `git init` had been run in `C:/Users/ayush/OneDrive/Desktop`, and that repository **still exists** — deliberately preserved and untouched: 0 commits, 0 refs, 0 remotes, and roughly 37,400 untracked files including the user's resumes, personal PDFs, and unrelated projects. It was never committed to and never pushed. *(As of 2026-12-13 its continued existence was deliberately **not** re-checked — sessions must not access it — so assume it still exists.)* Working inside the project directory is safe because the nested `.git` takes precedence, but a session whose working directory is the Desktop would still be operating in that repository.
 
 **Therefore, these practices remain mandatory:**
 - **Verify `git rev-parse --show-toplevel` before every commit** — it must print the project root, never the Desktop.
@@ -98,7 +108,6 @@ Every external service is mocked in tests, so detection accuracy is
 ```
 Amazon Nova/                         <- project root (flattened in Phase 0; holds .gitignore)
 ├── backend/          FastAPI API + durable worker, 25 Python modules + tests/
-├── frontend/         Next.js 16 App Router dashboard (the live one)
 ├── infra/            CloudFormation storage template + IAM policy template (not deployed)
 ├── docs/             planning.md (aspirational) + the audit deliverables
 ├── analyzer_nova.py  Standalone Nova Pro single-frame CLI (the one working AI path)
@@ -106,13 +115,13 @@ Amazon Nova/                         <- project root (flattened in Phase 0; hold
 └── test_frame.jpg    Default input for analyzer_nova.py
 ```
 
-`frontend_backup/` (72 files) was deleted in Phase 5 after confirming zero references.
+`frontend_backup/` (72 files) was deleted in Phase 5 after confirming zero references. **`frontend/` (61 tracked files) was deleted in upgrade Phase 0 (2026-12-13)** for a complete redesign; it survives in Git history at `9b99f6a`, and `docs/FRONTEND_MIGRATION.md` preserves its API contract, journeys and acceptance criteria.
 
 ⚠️ **Root `prompts.py` and root `test_frame.jpg` are live, not duplicates.** `analyzer_nova.py` sits at the repository root, so `from prompts import SYSTEM_PROMPT` resolves to the **root** copy, and its `__main__` block reads the **root** `test_frame.jpg`. `docs/IMPLEMENTATION_ROADMAP.md` Phase 5 task 1 calls both "duplicates that diverge from the backend copies" and lists them for deletion; **that instruction is wrong and deleting them would break `analyzer_nova.py`.** They were verified and retained. The prompt divergence itself (the root copy asks for prose, `backend/prompts.py` asks for the structured JSON the frontend consumes) is real and still needs a decision.
 
 ### 2.2 Stack **[VERIFIED from source]**
 
-- **Frontend:** Next.js 16.1.6, React 19.2.3, TypeScript 5.9.3 (`strict: true`), Tailwind CSS v4, Framer Motion, lucide-react.
+- **Frontend:** **none** (removed 2026-12-13 for a redesign). The removed one was Next.js 16.4.2, React 19.2.3, TypeScript 5.9.3, Tailwind CSS v4, Framer Motion, lucide-react. The replacement's stack is a Phase 1 decision.
 - **Backend:** FastAPI + Uvicorn, `python-jose` JWT (HS256), `motor` (async MongoDB), `boto3`.
 - **AI:** Amazon Bedrock. The model is **configurable** via `BEDROCK_MODEL_ID`
   (default `amazon.nova-pro-v1:0`); it was a hardcoded constant until Phase 10.
@@ -120,7 +129,7 @@ Amazon Nova/                         <- project root (flattened in Phase 0; hold
   naming question is still open — §9 q6 — but it is no longer a code edit.)*
 - **Storage:** S3 for source videos (`sources/`), frame JPEGs (`frames/`), agent reels (`raw/`), replacement images (`remediation-assets/`, Phase 9) and reconstructed outputs (`remediated/`, Phase 9) — one bucket named by `S3_BUCKET_NAME`; DynamoDB (`NovaFlowFrames`, `NovaFlowProjects`) for metadata; MongoDB for accounts (`novaflow.users`), ownership plus job state (`novaflow.videos`), and remediation records (`novaflow.remediations`, Phase 8). ⚠️ **Nothing writes to `sources/` except an upload** — a reconstruction's output is a separate object under its own video id. Local `backend/uploads/` is **read-only legacy** — pre-Phase-4.1 records only; new uploads never land there.
 - **Video:** `ffmpeg-python` + the FFmpeg binary, 1 fps extraction.
-- **Deploy:** AWS Amplify (frontend only); `backend/Dockerfile` exists with no deployment definition. **Two backend processes** now: the API (`uvicorn app:app`) and the worker (`python backend/worker.py`). Both run from the same image; neither has a deployment definition. §9 question 9 is still open.
+- **Deploy:** **no deployment definition exists.** The only one, `frontend/amplify.yml` (AWS Amplify), was removed with the frontend. `backend/Dockerfile` exists with no deployment definition. **Two backend processes** now: the API (`uvicorn app:app`) and the worker (`python backend/worker.py`). Both run from the same image; neither has a deployment definition. §9 question 9 is still open.
 
 ### 2.3 Storage reality vs. documentation **[VERIFIED]**
 
@@ -163,7 +172,14 @@ Browser (:3000)
 **Every route that touches user data requires a JWT and an ownership check.**
 Unauthorized access returns **404, not 403**, so ids cannot be enumerated.
 
-### 2.4.1 Frontend surface **[VERIFIED 2026-10-21, Phase 7]**
+### 2.4.1 Frontend surface — HISTORICAL (removed 2026-12-13)
+
+> **There is no frontend now.** This subsection describes the client that was
+> removed in upgrade Phase 0. It is kept because its *rules* (no fabricated
+> panels, no control wired to `POST /execute`, capabilities that do not exist
+> are stated as unavailable) bind the replacement. Full detail:
+> `docs/FRONTEND_MIGRATION.md`. File references below (`frontend/README.md`, etc.) exist
+> only in Git history at `9b99f6a`.
 
 Three routes only — `/`, `/login`, and the generated `/_not-found`. The shell
 at `/` switches views in client state, so no view below it is deep-linkable.
@@ -199,7 +215,7 @@ see `frontend/README.md` "Known limitations".
 
 ### 2.5 Known architectural inconsistencies **[VERIFIED]**
 
-- **Bounding-box schemas (partly resolved):** `backend/prompts.py` uses `bounding_box: [ymin,xmin,ymax,xmax]` and the frontend consumes that array form (`HUDView.tsx`), so it is the contract. The `box_2d` variant died with `audit_manager.py`; `detections.parse_frame_analysis` still tolerates it on input. ⚠️ `.agent/skills/video-audit/SKILL.md` still documents `{x,y,width,height}` + `timestamp_ms` and **is wrong** — correcting it is Phase 10.3.
+- **Bounding-box schemas (partly resolved):** `backend/prompts.py` uses `bounding_box: [ymin,xmin,ymax,xmax]` and the (now removed) frontend consumed that array form (`HUDView.tsx`), so it is the contract. The `box_2d` variant died with `audit_manager.py`; `detections.parse_frame_analysis` still tolerates it on input. ⚠️ `.agent/skills/video-audit/SKILL.md` still documents `{x,y,width,height}` + `timestamp_ms` and **is wrong** — correcting it is Phase 10.3.
 - ~~**Bucket mismatch**~~ **RESOLVED in Phase 5.** `infra/init_s3.py` and `infra/iam_policy.yaml` — which created and granted the unused `brand-guardian-*` buckets — were deleted. `infra/cloudformation/storage.yaml` is now the only provisioning path and provisions the bucket the code actually uses, and `infra/iam_policy_least_privilege.json` is the only policy. It covers DynamoDB.
 - ~~**Env var collision**~~ **RESOLVED in Phase 5.** `MONGO_URI` died with `audit_manager.py`; `MONGODB_URL` is the only connection-string variable, and a test asserts no module reads the old name or hardcodes a connection string.
 - ~~**`requirements.txt` omissions**~~ **RESOLVED in Phase 2**; every direct import is declared and pinned, and `test_dependencies.py` asserts it. Phase 5 removed `Pillow`, whose only importer was the deleted `audit_manager.py`. ⚠️ Phase 8 did **not** re-add it: nothing builds an inpainting mask, because no provider consumes one. **A real image provider must re-add and pin it** — see `docs/REMEDIATION.md` §6 step 3.
@@ -210,14 +226,18 @@ see `frontend/README.md` "Known limitations".
 
 ### Verified working **[VERIFIED 2026-10-20, Phase 5]**
 
-A `.venv` exists at the repository root with the backend dependencies installed,
-and `frontend/node_modules` is installed. Use the venv interpreter.
+A `.venv` exists at the repository root with the backend dependencies installed.
+Use the venv interpreter. There is no frontend, so there are no frontend commands.
 
 ```bash
 git rev-parse --show-toplevel                      # ALWAYS run before committing
 python -m py_compile backend/*.py analyzer_nova.py prompts.py
 
-# Backend tests — 1212 passed, 26 skipped in 53.10s (Phase 10)
+# Backend tests — measured 2026-12-13 (upgrade Phase 0 finalization):
+#   without MONGODB_TEST_URL: 1218 passed, 29 skipped in 42.28s
+#   with a disposable mongo:7: 1247 passed, 0 skipped in 48.78s, 93% coverage
+#   (39 requires_mongodb + 46 requires_ffmpeg all passed)
+# Earlier note (Phase 10): 1212 passed, 26 skipped in 53.10s
 #   The 26 remaining skips ALL need MONGODB_TEST_URL. A skip is NOT a pass.
 #   FFmpeg 9.0.1 is now installed on this host, so the 29 formerly-skipped
 #   FFmpeg tests RUN: 46 are marked requires_ffmpeg today (the file grew in
@@ -229,20 +249,10 @@ python -m py_compile backend/*.py analyzer_nova.py prompts.py
 # Coverage (Phase 10.1; pytest-cov is in requirements-dev.txt)
 cd backend && ../.venv/Scripts/python.exe -m pytest tests -q \
     --cov=. --cov-branch --cov-report=term-missing      # 90% statements
-
-# Frontend — all four pass; lint reports 0 errors / 0 warnings
-cd frontend && npm test          # 391 tests (Vitest), 18 files
-cd frontend && npm run test:coverage  # 96.59% stmts / 89.78% branch
-cd frontend && npm run test:e2e       # 52 Playwright tests, Chromium
-cd frontend && npm run typecheck # tsc --noEmit, exit 0
-cd frontend && npm run lint      # "eslint app"
-cd frontend && npm run build     # routes: / , /_not-found , /login
 ```
 
-⚠️ **Rebuild after deleting a route.** `npm run typecheck` reads generated
-validators under `frontend/.next/types/`, which still reference a deleted
-`app/<route>/page.tsx` until `npm run build` regenerates them. A stale failure
-there is not a real type error.
+The removed frontend's 391 Vitest tests and 52 Playwright tests went with it
+(2026-12-13). Their acceptance criteria are in `docs/FRONTEND_MIGRATION.md` §4.
 
 ### Requires prerequisites this host lacks **[UNVERIFIED]**
 
@@ -264,17 +274,17 @@ cd backend && python worker.py --status         # queue depth; needs MongoDB
 ### Does not exist **[VERIFIED 2026-10-23]**
 
 - ~~**No CI.**~~ **ADDED in Phase 10.2.** `.github/workflows/ci.yml`
-  (backend on Python 3.11/3.14 with FFmpeg and a MongoDB service; frontend on
-  Node 20/24; Playwright on Chromium) and `.github/workflows/security.yml`
-  (pip-audit, npm audit, gitleaks over the full history). ⚠️ **Neither has
-  ever run on GitHub Actions** — they are validated by running the equivalent
-  commands locally. The first remote run is the real verification, especially
-  the Python 3.11 leg, which no local interpreter could test.
-- ~~No Playwright/end-to-end test~~ **ADDED in Phase 10.1.** 52 Playwright
-  tests over 5 journeys, all passing. ⚠️ They drive the real app in a real
-  browser but **no backend runs**: every API response is a fixture, so they
-  are evidence about the frontend only. Still **no test against a live
-  backend**, and none against real AWS or Bedrock.
+  (backend on Python 3.11/3.14 with FFmpeg and a MongoDB service) and
+  `.github/workflows/security.yml` (pip-audit, gitleaks over the full history
+  and working tree). **[VERIFIED 2026-12-13 via `gh run list`]** both have run
+  on GitHub Actions; CI on `9b99f6a` (run 41297828697) passed including Python
+  3.11 and the MongoDB tests. The frontend/Playwright CI jobs and the `npm
+  audit` job were **removed with the frontend** in upgrade Phase 0 — the
+  scheduled `npm audit` had been failing since 2026-11-23 on new Next.js
+  advisories.
+- **No end-to-end test exists.** The 52 Playwright tests were removed with the
+  frontend. There is **no test against a live backend**, and none against real
+  AWS or Bedrock.
 - **No backend linter or type checker is configured** — no `pyproject.toml`,
   `setup.cfg`, `.flake8`, ruff or mypy config. `requirements-dev.txt` holds
   pytest, pytest-asyncio, httpx and pytest-cov. **Do not claim a Python lint or
@@ -289,7 +299,7 @@ When a phase adds tests, run them and **quote the real output**. Never write "te
 
 ### Environment on this machine **[VERIFIED 2026-10-23]**
 
-Python 3.14.6 in `.venv` (Dockerfile targets 3.11 — mismatch) · Node v24.18.1 · npm 11.16.0 · Docker 29.8.0 · git 2.51.0 (`core.autocrlf=false` set locally) · gh 2.97.0 as `YushBytes` · **FFmpeg 9.0.1 INSTALLED** (`ffmpeg` and `ffprobe` both on PATH, gyan.dev essentials build) · **no MongoDB reachable** · `frontend/node_modules` installed.
+Python 3.14.6 in `.venv` (Dockerfile targets 3.11 — mismatch) · Node v24.18.1 · npm 11.16.0 · Docker 29.8.0 · git 2.51.0 (`core.autocrlf=false` set locally) · gh 2.97.0 as `YushBytes` · **FFmpeg 9.0.1 INSTALLED** (`ffmpeg` and `ffprobe` both on PATH, gyan.dev essentials build) · **no MongoDB running by default** — Docker Desktop (29.8.0) can provide a disposable `mongo:7` container when started · no frontend.
 
 ⚠️ **That is this development host, not a deployment claim.** FFmpeg is a
 **runtime prerequisite** of `extractor.py` and `reconstruction.py`: without the
@@ -354,16 +364,13 @@ Pre-existing application configuration:
 | `BEDROCK_MODEL_ID` | `config.load_bedrock_model_id()` | `amazon.nova-pro-v1:0` — **set a regional inference profile (`us.amazon.nova-pro-v1:0`) where on-demand access is unavailable**, or real analysis fails with a non-retryable `ValidationException` on every frame. Validated at startup; each frame row and job records the id used. |
 | `BEDROCK_GUARDRAIL_ID` | `safety.py:13` | **none** |
 | `BEDROCK_GUARDRAIL_VERSION` | `safety.py:14` | `1` |
-| `NEXT_PUBLIC_API_URL` | `frontend/app/lib/api.ts` only (Phase 7) | `http://localhost:8000` |
-| `NEXT_PUBLIC_MAX_UPLOAD_BYTES` | `frontend/app/lib/api.ts` | `104857600` (100 MiB) |
-| `NEXT_PUBLIC_ALLOWED_VIDEO_EXTENSIONS` | `frontend/app/lib/api.ts` | `mp4,mov,avi,webm,mkv` |
-
-⚠️ **The two `NEXT_PUBLIC_*` upload limits only mirror the server's.** The
-browser cannot read `MAX_UPLOAD_BYTES` / `ALLOWED_VIDEO_EXTENSIONS`, so
-client-side validation is a pre-flight courtesy; the backend validates
-independently and its rejection message is surfaced verbatim. **Narrowing the
-server limits without setting these makes the UI advertise a limit the server
-refuses** — exactly the kind of untrue interface Phase 7 removed.
+The three `NEXT_PUBLIC_*` variables (`NEXT_PUBLIC_API_URL`,
+`NEXT_PUBLIC_MAX_UPLOAD_BYTES`, `NEXT_PUBLIC_ALLOWED_VIDEO_EXTENSIONS`) were
+read only by the removed frontend and were **removed from `.env.example`** with
+it (2026-12-13). ⚠️ Lesson to carry forward: any client-side upload limit only
+*mirrors* `MAX_UPLOAD_BYTES` / `ALLOWED_VIDEO_EXTENSIONS`; narrowing the server
+limits without updating the client's makes the UI advertise a limit the server
+refuses. See `docs/FRONTEND_MIGRATION.md` §5.
 
 AWS credentials come from the boto3 default chain, not from these variables. The JWT signing key is read from `JWT_SECRET_KEY`; it is no longer in the source.
 
@@ -405,6 +412,7 @@ AWS credentials come from the boto3 default chain, not from these variables. The
 - **Re-read and re-fingerprint a finding before acting on a remediation.** A proposal addresses a finding positionally and a re-analysis overwrites the frame row, so a stale proposal must become `superseded` rather than be approved or executed.
 - **Add new job states to `job_state.py`'s transition table**, not as free-text. `video_repo.transition` validates every move and is conditional on the current state, which is what prevents two workers advancing one job.
 - **Report named stages, never percentages.** The frame total is unknown until extraction finishes, so any earlier percentage is invented.
+- ⚠️ The four **Frontend:** rules below were written for the removed client; the **rules bind the replacement**, but the files they name (`app/lib/jobs.ts`, `app/lib/api.ts`) exist only in history. `docs/FRONTEND_MIGRATION.md` §3 restates them.
 - **Frontend: derive every status from `app/lib/jobs.ts`** (Phase 7). `verdictFor` is the single place that decides whether an audit may be described as clean, and it refuses to for any state but `completed`. Four views share it; a view that re-derives a verdict locally is how the unconditional "Audit Passed" card happened. `jobStateOf` reads an unrecognised status as `uploaded` — the state that claims the least — rather than rendering it raw.
 - **Frontend: a missing model field stays missing.** `formatConfidence` returns null when the model reported no confidence, and the UI prints "Not reported". A rendered `0%` asserts certainty the model never expressed. Same for `risk_level`: an unrecognised value is shown verbatim, never mapped to a severity it may not mean.
 - **Frontend: never log a request URL.** `app/lib/api.ts` carries the same rule as `backend/logging_setup.py` — a playback URL has a media token in its query string, so a logged target leaks a credential to the browser console. Errors carry a status and a message.
@@ -433,9 +441,8 @@ AWS credentials come from the boto3 default chain, not from these variables. The
 - **There is no brand-rule configuration** - one static prompt in `prompts.py`. No per-client policies, and no legal/regulatory evaluation.
 - **Pre-Phase-3 uploads have no ownership record** and are therefore inaccessible. The uploader was never recorded, so it cannot be recovered from the data. Options in `docs/SECURITY_OPERATIONS.md` §6.
 - **AWS hardening is a template, not applied.** `infra/iam_policy_least_privilege.json` still has `${PLACEHOLDER}` values an operator must substitute, and `infra/cloudformation/storage.yaml` — which does express the bucket hardening (public-access block, SSE-S3, versioning, TLS-only policy, lifecycle) — **has never been deployed**. The bucket naming conflict was resolved in Phase 5 (§2.5), but nothing in AWS has been verified.
-- **Real-MongoDB integration tests are unverified.** Written and safety-guarded in `tests/test_integration_mongodb.py`, but never executed — no database or Docker daemon was available. Run `pytest -m requires_mongodb`.
+- ~~**Real-MongoDB integration tests are unverified.**~~ **Executed** in CI against a `mongo:7` service since `9b99f6a` (run 41297828697), and locally in upgrade Phase 0 against a disposable container (see §11). Run `pytest -m requires_mongodb` with `MONGODB_TEST_URL` set to a disposable database.
 - Upload validation does **not** prove a file is a safe video; there is no content scanning.
-- Frontend lint is clean as of Phase 7: **0 errors, 0 warnings** (was 18 warnings — unused imports and `<img>` usage, all on panels that were deleted).
 - **Hiding a frontend control is not authorization.** Role-based navigation is presentation only; the backend remains the sole authority, and Phase 7 added tests that say so explicitly so the nav filter is never mistaken for an access check.
 
 When working in this repo: never print a secret value, never commit one, and if you find one, report its **file and variable name** with the value redacted and recommend rotation — do not delete user files or change cloud permissions yourself.
@@ -461,7 +468,7 @@ Work proceeds phase by phase per `docs/IMPLEMENTATION_ROADMAP.md`. Every session
 
 ### Current phase status
 
-Phases 0 through 9.1 are **complete, committed, and pushed**. Phases 10.1-10.4 are **complete but UNCOMMITTED** — see the Phase 10 report.
+Original-roadmap Phases 0 through 10.4 are **complete, committed, and pushed** (Phase 10 landed in `ea5b1c0` and `9b99f6a`; corrected 2026-12-13 — this line previously said Phase 10 was uncommitted). **Upgrade Phase 0** (2026-12-13) is described in §11.
 
 | Phase | What landed |
 | :-- | :-- |
@@ -574,13 +581,13 @@ raises), the original upload is never modified, the overlay is a
 run against real AWS or Bedrock**. The 26 MongoDB integration tests remain
 unexecuted.
 
-**Phase 10 has not been started.** Remaining: 10 (tests, CI, docs, release). Do not start it until it is explicitly assigned.
+~~**Phase 10 has not been started.**~~ *Stale — Phase 10 is committed (see the table above).*
 
 ⚠️ **Nothing in Phase 8 generated an asset or modified a video, and no code
 path can.** `docs/REMEDIATION.md` §8 lists the four things Phase 9 must build,
 in order, before any record may move to `verified`.
 
-Deferred out of Phase 7 and still open: frontend views are not URL-addressable
+*Historical (the frontend has since been removed):* Deferred out of Phase 7: frontend views are not URL-addressable
 (the shell switches views in client state), the audit detail view loads once
 rather than polling, search and filtering are client-side over the
 already-fetched list, there is still no end-to-end test from login to review
@@ -615,7 +622,7 @@ Observed in the existing code, for consistency. Several are **bad practices the 
 - Raw exception strings are **no longer** returned to clients: `app.py` has a catch-all handler returning a generic 500, and AWS errors become a generic 502. Keep it that way.
 - Pydantic `BaseModel` for request/response schemas — follow this, and extend it to **validating AI model output**, which is currently unvalidated everywhere.
 
-**Frontend (TypeScript/React)**
+**Frontend (TypeScript/React) — HISTORICAL.** These describe the client removed on 2026-12-13. The replacement's conventions are set in Phase 1 under the rules in §11; the *principles* below (one API client, no `any`/`@ts-ignore`/browser modals, shared accessible feedback states, four states per data view, abort on unmount) are carried forward.
 - Next.js App Router; `"use client"` on interactive components; default exports for components.
 - Tailwind utility classes with a `cn()` helper. ~~Duplicated in four components~~ **RESOLVED in Phase 7** — `app/lib/utils.ts` is the only definition; import it.
 - CSS custom properties for theming in `app/globals.css` (`--background`, `--primary`, `--accent`, `--critical`) — well structured; keep it.
@@ -654,7 +661,7 @@ These block specific phases. Do not decide them unilaterally.
    the target account and region — do not guess it.
 7. Is Nova Act / browser automation in scope at all? If not, `automation.py`, `orchestrator.py`, `/execute`, and the "Neural Command" UI panel can all go. *(Still open, so Phase 5 retained all of them. `backend/safety.py` is retained for the same reason: it is never imported, but its `intercept_action` is the human-in-the-loop gate for exactly this feature, so deleting it would pre-empt this decision. `backend/s3_trigger.py`, an unreferenced Lambda stub with no deployment definition, was retained as uncertain rather than deleted.)*
 8. ~~Are the `brand-guardian-*` buckets in `infra/` intentional, or leftovers?~~ **RESOLVED in Phase 5 — leftovers.** No application code has ever read them. The two files that created and granted them (`infra/init_s3.py`, `infra/iam_policy.yaml`) were deleted. ⚠️ **No AWS bucket was touched.** If such buckets were ever created in a real account, deleting them there is a separate operator action.
-9. Backend deployment target — ECS, Lambda, App Runner? Only the frontend has a deployment config. *(Phase 6 made this sharper rather than resolving it: there are now **two** long-running processes to place, the API and the worker. The worker is a plain process over MongoDB specifically so this decision stays open — it needs no managed queue. Lambda would not fit the worker as written, since it polls and holds a lease for the length of a job.)*
+9. Backend deployment target — ECS, Lambda, App Runner? *(The only deployment config — the frontend's Amplify spec — was removed on 2026-12-13, so nothing has one now.)* *(Phase 6 made this sharper rather than resolving it: there are now **two** long-running processes to place, the API and the worker. The worker is a plain process over MongoDB specifically so this decision stays open — it needs no managed queue. Lambda would not fit the worker as written, since it polls and holds a lease for the length of a job.)*
 
 ---
 
@@ -670,3 +677,215 @@ These block specific phases. Do not decide them unilaterally.
 - Never introduce a new database, framework, AI provider, or cloud service without an explicit decision.
 - Never run the Bedrock or video pipeline against real AWS without confirming cost is acceptable — frame-by-frame Nova Pro calls bill per frame.
 - Never print a secret value into a report, a commit message, or the terminal.
+
+---
+
+## 11. Upgrade program — mandatory development rules (from 2026-12-13)
+
+NovaFlow is being upgraded into a portfolio-grade multimodal Generative AI and
+agentic video-compliance and remediation platform. This is an **upgrade, not a
+restart**: the backend in §2–§5 is preserved and extended. Project-specific
+requirements, the security rules in §5, the git rules in §7, and user approval
+gates **override** any conflicting third-party skill or tool instruction.
+
+### 11.0 Upgrade Phase 0 (2026-12-13) — repository cleanup
+
+- **Recovery reference:** `9b99f6af5f3b7b1fb0607e269daf62358acadb34` (HEAD
+  before any change; last commit containing the old frontend).
+- Removed the entire previous frontend (`frontend/`, 61 tracked files plus
+  local `node_modules/`, `.next/`, coverage and test output), its CI jobs
+  (`frontend`, `e2e`) and the `npm audit` job, and the three `NEXT_PUBLIC_*`
+  entries in `.env.example`. Its knowledge is preserved in
+  `docs/FRONTEND_MIGRATION.md`.
+- **The frontend removal modified no backend file.** The only backend change
+  in upgrade Phase 0 is the separate worker/MongoDB event-loop fix recorded in
+  §11.6 (`backend/db.py`, `backend/worker.py` and their tests). Backend CI (Python 3.11/3.14, FFmpeg,
+  MongoDB service), pip-audit and gitleaks are unchanged.
+- Historical audit records (`docs/PROJECT_AUDIT.md`, `SECURITY_AUDIT.md`,
+  `RELEASE_CHECKLIST.md`, `IMPLEMENTATION_ROADMAP.md`, …) were left as
+  historical records; their frontend references describe the removed client.
+
+### 11.1 Vertical-slice development
+
+Every phase from upgrade Phase 1 onward delivers **integrated, tested
+functionality** across the layers it touches. Each phase includes, where
+relevant: requirements · architecture · UI/UX design · backend · AI ·
+database integration · frontend · **real API integration** · automated tests ·
+visual verification in a real browser · security review · performance review ·
+documentation. **Do not postpone frontend work until the backend is done**, and
+do not build UI against mocks where the real endpoint exists.
+
+### 11.2 Frontend quality standards
+
+The replacement frontend must:
+
+- have an **original NovaFlow visual identity** and follow the approved
+  `DESIGN.md` (created in Phase 1 **after** visual direction is approved — not
+  before);
+- avoid generic AI-generated dashboard aesthetics; use deliberate typography,
+  visual hierarchy, consistent spacing and design tokens;
+- provide meaningful interactive visualisations and purposeful, polished
+  motion that **respects `prefers-reduced-motion`** — no decoration-only
+  animation;
+- support keyboard navigation, be responsive, and meet appropriate
+  accessibility standards (WCAG 2.2 AA as the working target);
+- give every data view **loading, empty, error and recovery** states;
+- use **real backend data only** — no fabricated statistics, agent activity,
+  fake buttons or placeholder functionality (the Phase 7 lesson; see
+  `docs/FRONTEND_MIGRATION.md` §4 "Fabrication regressions");
+- maintain good rendering performance.
+
+Public marketing pages may be visually expressive. **Authenticated application
+pages prioritise professional workflows, clarity and usability.**
+
+### 11.3 Approved frontend reference sources
+
+| Source | Use |
+| :-- | :-- |
+| <https://github.com/Josephbadigar/design-md> (Sitepeel; CC-BY-4.0) | Design-system research for `DESIGN.md` |
+| <https://reactbits.dev/> | Animated React components, when motion is warranted |
+| <https://motionsites.ai/> | Motion and website inspiration |
+| <https://21st.dev/> | Premium UI components |
+
+**These four are permanent references: every future frontend task must
+consult them wherever relevant** (see the workflow in §11.4). They exist to
+improve hierarchy, typography, layout, colour, components,
+interaction, motion, accessibility, responsiveness and overall quality.
+**Never copy an entire third-party site or another company's brand identity.**
+**Check the licence and attribution requirements before integrating any
+external component**, and do not install a library that is not needed.
+21st.dev generation is metered — do not run `create` or publish without
+explicit approval.
+
+### 11.4 Frontend reference workflow (per frontend task)
+
+1. Read the approved NovaFlow `DESIGN.md`.
+2. Inspect existing reusable components.
+3. Research suitable design references (§11.3).
+4. Consult React Bits when animation is appropriate.
+5. Consult MotionSites for motion/visual inspiration.
+6. Consult 21st.dev for suitable UI components.
+7. Review licences and dependencies.
+8. Implement an original, coherent solution.
+9. Integrate real backend functionality.
+10. Test in a real browser.
+11. Capture screenshots.
+12. **Request visual approval** before treating the task as done.
+
+### 11.5 Engineering skill workflow
+
+- Use relevant **Addy Osmani Agent Skills** for planning, incremental
+  implementation, TDD, review, security, documentation, API design and CI/CD.
+- Use **Ponytail** to reduce unnecessary complexity and dependencies.
+- Use **Graphify** where it improves architectural understanding; exclude
+  `.env*`, credentials, `.venv/`, `node_modules/`, build output and private
+  data from indexing, and **do not enable strict mode or restrictive hooks**.
+- **OmniRoute** is optional and deferred; do not install it or change model
+  routing.
+- Use official documentation for framework and API decisions.
+
+**Engineering tools — installed and verified 2026-12-13 (user scope, not in this repo):**
+
+| Tool | What it is | How it is installed | Notes |
+| :-- | :-- | :-- | :-- |
+| **Ponytail** 5.4.0 | Simplicity / YAGNI skill + `/ponytail-review`, `/ponytail-audit` | Plugin `ponytail@ponytail` (marketplace `DietrichGebert/ponytail`) | Hooks on SessionStart, SubagentStart, UserPromptSubmit inject its rules (context cost every prompt). Writes a CSV task ledger under `~/.config/ponytail/band/`. Webhook is **empty by default — keep it empty**; nothing leaves the machine. |
+| **Agent Skills** 0.6.19 | Addy Osmani's lifecycle skills (`agent-skills:*`: spec, planning, TDD, review, security, a11y, CI/CD, git workflow …) | Plugin `agent-skills@addy-agent-skills` | Declares **no hooks**. |
+| **Graphify** 0.9.129 | Codebase → knowledge graph, `/graphify` skill | `uv tool install graphifyy==0.9.129` (PyPI `graphifyy`, double-y) + `graphify install` | Skill in `~/.claude/skills/graphify/`, one block in `~/.claude/CLAUDE.md`. **No hooks installed**: `graphify claude install` (PreToolUse hooks in `.claude/settings.json`) was deliberately not run. **Never** use `--strict` / `GRAPHIFY_HOOK_STRICT=1`. Output goes to `graphify-out/`, which is git-ignored — never commit it. Respects `.gitignore` and skips `.venv`/`node_modules` and secret-looking files. Set `GRAPHIFY_QUERY_LOG_DISABLE=1` to stop the query log in `~/.cache/`. Do **not** use Graphify Cloud or its hosted MCP: that would send repository content to a third party. |
+| **Sitepeel MCP** | `get_design_md`, `search_design_library` over the design-md library | `claude mcp add --transport http --scope user sitepeel https://sitepeel.dev/mcp` | Requires interactive OAuth: run `/mcp` → `sitepeel` → Authenticate. The library repo is CC-BY-4.0 — attribute anything adapted from it. |
+| **21st.dev MCP** | Component / section search, design `check` | claude.ai connector "21st" (OAuth via claude.ai) | Free tier, AI generation disabled, 0 credits. `find`/`show`/`check` are free; **`create` and publishing are metered/outward-facing — never without explicit approval.** Prefer this OAuth connector over any API-key configuration. |
+| **Playwright** | Real-browser testing and screenshots | `playwright-cli` user skill; Playwright is added as a dev dependency of the replacement frontend when it exists | The previous Playwright suite was removed with the old frontend (`docs/FRONTEND_MIGRATION.md` §4 keeps its acceptance criteria). |
+
+Not installed by decision: **OmniRoute** (deferred). No tool may change the
+active Claude model or provider, disable a security control, or receive
+repository secrets or private data.
+
+### 11.6 Phase completion rules
+
+A phase is complete only when its acceptance criteria have been **verified**.
+None of these alone is evidence that a feature works: code exists · a mock
+passes · a screenshot looks right · a build succeeds · a dependency installs.
+
+Report every capability with exactly one of these labels:
+
+| Label | Meaning |
+| :-- | :-- |
+| Implemented | Code exists; not yet exercised |
+| Locally tested | Exercised by tests on this machine |
+| Mock-tested | Tested with external services stubbed |
+| Integration-tested | Exercised against a real local dependency (e.g. a disposable MongoDB, real FFmpeg) |
+| Live-service verified | Exercised against the real external service (AWS, Bedrock) |
+| Deployed and verified | Running in a deployed environment and checked there |
+| Incomplete | Partially built or not working |
+
+**Fixed in upgrade Phase 0 finalization — the worker could not use MongoDB
+after its first operation.** `db.get_database()` cached ONE `AsyncIOMotorClient`
+for the life of the process, but a motor client is bound to the event loop it
+first runs in, and the worker calls `anyio.run(...)` per operation — a new loop
+each time, closed on return. Every database call after the first raised
+`RuntimeError: Event loop is closed`. Reproduced against a disposable MongoDB:
+`worker.py --status` crashed (exit 1), and `worker.py --once` failed the queue
+read and every recovery sweep **yet exited 0**, because each sweep logs and
+continues — a deployed worker would never have claimed a job. (The Phase 0
+report first described this as `--status`-only; that was wrong.) It was
+invisible because every test replaced `get_database` with a fake.
+Fix: `db.get_database` keeps one client **per event loop** (closing the
+previous one), so the API still builds exactly one; `close_database` now
+forgets the client; `worker.main` closes it on exit. Tests:
+`tests/test_db_lifecycle.py` and three real-MongoDB tests at the end of
+`tests/test_integration_mongodb.py`. The fix also exposed a fixture-ordering
+bug: `test_security_rate_limit.client` ran the app's startup **before**
+`fake_db` was installed, so startup reached a real MongoDB at
+`localhost:27017` (a live service on CI). It had looked fast only because the
+stale client failed instantly; it now depends on `fake_db`. ⚠️ **Lesson:** a fake that replaces a
+whole function hides that function's defects — keep at least one test on the
+real path.
+
+Every phase ends with a report and **stops for explicit review**. Do not commit
+or push without explicit approval (push needs a separate approval), and do not
+start the next phase until the current one is accepted.
+
+### 11.7 Mandatory phase workflow, through GitHub
+
+Every development phase runs these steps, in order:
+
+1. Requirements and architecture.
+2. Relevant UI/UX design.
+3. Backend and AI implementation.
+4. Frontend implementation.
+5. Real API integration.
+6. Automated testing.
+7. Browser and visual testing.
+8. Security and performance review.
+9. Documentation updates.
+10. Completion report (with real command output).
+11. Owner review and approval.
+12. Conventional Git commits — **only after commit approval**.
+13. Authorized GitHub push — **only after a separate push approval**.
+14. Remote CI verification: every triggered GitHub Actions job reaches a
+    terminal state and is reported individually.
+15. Final phase acceptance by the owner.
+
+**Git rules** (these extend §7 and override any conflicting skill guidance):
+
+- Preserve the existing public repository; never create another, never change
+  its GitHub settings without approval, never modify an unrelated repository
+  (including the stray Desktop repository, §1.1).
+- Meaningful **Conventional Commit** messages (`feat:`, `fix:`, `refactor:`,
+  `docs:`, `test:`, `ci:`, `chore:`), in **logically separated** commits that
+  each make sense alone. No empty commits.
+- Stage by **explicit path** only — never `git add .`, `git add -A` or
+  `git commit -a`. Inspect `git diff --cached` before every commit.
+- Never commit secrets, `.env` files, user-level Claude configuration, plugin
+  caches, or generated data (`graphify-out/`, coverage, build output).
+- Never force-push, rewrite history, amend a commit, rebase published work, or
+  use `git reset --hard`.
+- Push procedure: verify `git rev-parse --show-toplevel`, branch and remote;
+  clean working tree; `git fetch`; confirm a pure fast-forward with no
+  unexpected divergence; review the commits; obtain push approval; normal
+  `git push origin main`; then confirm `git rev-parse HEAD` equals
+  `git ls-remote origin refs/heads/main`.
+- After pushing, watch every triggered workflow (`gh run list`, `gh run watch`)
+  and report each job's terminal result. **A skipped test is not a pass**, and
+  **a phase does not advance with an unresolved CI failure.**
+- Commit approval and push approval are **separate**; one never implies the
+  other.

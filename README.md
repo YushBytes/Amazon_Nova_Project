@@ -2,8 +2,13 @@
 
 A video brand-compliance application. You upload a video; the backend extracts
 frames with FFmpeg, sends each frame to Amazon Bedrock (Nova Pro) for brand-safety
-analysis, and stores per-frame detections that the dashboard renders as bounding
-box overlays.
+analysis, and stores per-frame detections with bounding boxes.
+
+> **There is currently no frontend.** The previous Next.js dashboard was
+> intentionally removed on 2026-12-13 to make way for a complete redesign.
+> The backend API is unchanged and fully usable on its own; what the old client
+> knew about it is preserved in `docs/FRONTEND_MIGRATION.md`, and the code
+> itself survives in Git history at commit `9b99f6a`.
 
 **Status: under active development, not production-ready.** See
 [Limitations](#limitations) before relying on anything here. Statements in this
@@ -15,7 +20,7 @@ evidence base, and `CLAUDE.md` records the current phase.
 ## Architecture
 
 ```
-Browser (Next.js, :3000)
+Client (none at present - frontend being redesigned)
         │  JWT in Authorization header
         ▼
 FastAPI API (:8000)  ─── accepts uploads, queues jobs, serves results
@@ -37,12 +42,10 @@ job survives an API restart — there is no in-memory handoff to lose. The queue
 is the `videos` collection itself, not a separate queue service; see
 `docs/PIPELINE_ARCHITECTURE.md` §8 for why, including why SQS was rejected.
 
-**Frontend** — Next.js 16.4.2, React 19.2.3, TypeScript 5.9.3 (`strict`),
-Tailwind CSS v4, Framer Motion, lucide-react. Tests run on Vitest. Three
-routes (`/`, `/login`, `/_not-found`); the shell at `/` switches views in
-client state, so individual views are not deep-linkable. Every view is backed
-by a real endpoint or says on screen that the capability does not exist —
-`frontend/README.md` maps each one to its route.
+**Frontend** — none. The previous Next.js 16 / React 19 dashboard was removed
+for a redesign; `docs/FRONTEND_MIGRATION.md` records its API contract, user
+journeys, wording rules and acceptance criteria. CORS still defaults to
+`http://localhost:3000` (`CORS_ALLOWED_ORIGINS`) for the replacement.
 
 **Backend** — FastAPI + Uvicorn, `python-jose` JWT (HS256), Argon2id password
 hashing, `motor` (async MongoDB), `boto3`, `ffmpeg-python`. Tests run on pytest.
@@ -134,7 +137,6 @@ compliant*. The decision record is `docs/REMEDIATION.md`.
 ### Prerequisites
 
 - **Python 3.11–3.14** (the Dockerfile targets 3.11)
-- **Node.js 20+** and npm
 - **FFmpeg** on `PATH` — a separate native binary. `pip install ffmpeg-python`
   provides only the Python wrapper; frame extraction shells out to the real
   `ffmpeg` executable. Verify with `ffmpeg -version`.
@@ -202,12 +204,10 @@ uvicorn app:app --host 0.0.0.0 --port 8000
 # production default). In development the default is `inline`, where the API
 # runs jobs itself, so you can skip this while getting started.
 cd backend && python worker.py
-
-# Frontend
-cd frontend
-npm install
-npm run dev            # http://localhost:3000
 ```
+
+There is no frontend to run at present. In development `/docs` serves the
+interactive OpenAPI UI (`EXPOSE_API_DOCS` governs it in production).
 
 | `JOB_EXECUTION_MODE` | Processes needed | Durable? |
 | :-- | :-- | :-- |
@@ -231,47 +231,25 @@ through `POST /auth/signup`. Public signup always assigns the `client` role; the
 ## Tests
 
 ```bash
-# Backend  (1212 passed, 26 skipped — measured 2026-10-23)
+# Backend  (1218 passed, 29 skipped without MongoDB; 1247 passed, 0 skipped
+#           with a disposable mongo:7 — measured 2026-12-13)
 cd backend && pytest
 pytest --cov=. --cov-branch --cov-report=term-missing   # 90% statements
 pytest -m requires_mongodb                # needs MONGODB_TEST_URL
 pytest -m requires_ffmpeg                 # 46 tests; needs ffmpeg on PATH
-
-# Frontend  (391 Vitest tests, 18 files)
-cd frontend && npm test
-npm run test:coverage                     # 96.59% statements, 89.78% branch
-npm run lint && npm run typecheck && npm run build
-
-# Browser journeys  (52 Playwright tests)
-npx playwright install chromium           # once
-npm run test:e2e                          # headless
-npm run test:e2e:headed                   # visible browser
-npm run test:e2e:report                   # HTML report after a failure
 ```
 
-**What each layer proves, and what it does not.**
+The 391 frontend unit tests and 52 Playwright journeys were removed with the
+frontend on 2026-12-13. Their acceptance criteria are summarised in
+`docs/FRONTEND_MIGRATION.md` §4 for the replacement to re-establish.
 
-*Frontend unit tests* (391, Vitest): `fetch` is stubbed at the network
-boundary, so they prove the UI renders the right thing for a given API
-response — and nothing about real backend or AWS behaviour. Run `npm run
-build` before `npm run typecheck` after deleting a route: the typecheck reads
-generated validators under `.next/types/`.
+There is **no test against real AWS or Bedrock**.
 
-*Browser journeys* (52, Playwright): these drive the real Next.js app in
-Chromium and cover what jsdom cannot — routing, the auth redirect, hydration,
-and CORS header visibility. **No backend runs during them.** Every API
-response is a `page.route` fixture, and `NEXT_PUBLIC_API_URL` is pointed at an
-unreachable port so a missing fixture fails fast instead of silently reaching
-a local server. They are **not** evidence that the backend works.
-
-**There is still no test that exercises the frontend against a live backend**,
-and none against real AWS or Bedrock.
-
-26 backend tests are **skipped by default** — all of them need a MongoDB
+29 backend tests are **skipped by default** — all of them need a MongoDB
 instance (`MONGODB_TEST_URL`, which must name a disposable database, because
-setup drops collections). **Skipped means unverified, not passing**, and these
-26 have never been executed anywhere. CI configures a MongoDB service so they
-run there; the first CI run is their first real execution.
+setup drops collections). **Skipped means unverified, not passing.** CI runs
+them against a `mongo:7` service container; they have passed there since
+commit `9b99f6a` (GitHub Actions run 41297828697).
 
 The 46 `requires_ffmpeg` tests **do** run wherever `ffmpeg` and `ffprobe` are
 on PATH, and 25 of them build and inspect real video. See Limitations for what
@@ -283,13 +261,13 @@ No test calls real AWS or incurs cost. Every external service is stubbed.
 
 `.github/workflows/ci.yml` runs the backend suite on Python 3.11 and 3.14 (the
 range `requirements.txt` declares, 3.11 being the Dockerfile's base image) with
-FFmpeg and a MongoDB service installed, the frontend checks on Node 20 and 24,
-and the Playwright journeys on Chromium.
+FFmpeg and a MongoDB service installed. The frontend and Playwright jobs were
+removed with the frontend; add jobs for its replacement when it exists.
 
-`.github/workflows/security.yml` runs `pip-audit`, `npm audit`, and a gitleaks
-scan of the full commit history, weekly as well as per push. The build-breaking
-gate is `npm audit --omit=dev`: the **shipped** dependency tree must stay clean.
-Development-only advisories are reported without failing the run.
+`.github/workflows/security.yml` runs `pip-audit` (advisory-only, with the
+known findings documented inline) and a gitleaks scan of the full commit
+history and working tree, weekly as well as per push. The `npm audit` job was
+removed with the frontend.
 
 Neither workflow needs a secret, and no job can reach AWS, Bedrock, or a real
 database.
@@ -329,13 +307,9 @@ These are current and deliberate to state plainly.
   evaluation.
 - **Upload validation does not prove a file is a safe video.** There is no
   content scanning.
-- **The dashboard no longer presents hardcoded data as live state.** Every
-  fabricated panel was removed in Phase 7 — invented agents and cluster
-  metrics, fabricated security "incidents", and an unconditional "Audit
-  Passed" card that appeared whether or not analysis had run. Capabilities the
-  backend lacks now say so on screen. Frame remediation and corrected-video
-  reconstruction remain **not implemented**, and `POST /execute` still returns
-  placeholder text, so no UI control is wired to it.
+- **There is no frontend.** The previous one was removed on 2026-12-13 for a
+  redesign. `POST /execute` still returns placeholder text, so no future UI
+  control may be wired to it until its scope is decided (`CLAUDE.md` §9).
 - **Remediation can now build a corrected video, from an image you supply.**
   Phase 9 resolved whether reconstruction is in scope
   (`docs/REMEDIATION.md` §9): an owner approves a proposal, uploads the
@@ -363,9 +337,7 @@ These are current and deliberate to state plainly.
   been confirmed to carry the binary.
   Run `pytest -m requires_ffmpeg` in the target environment before trusting the
   output.
-- **Frontend views are not URL-addressable**, the audit detail view loads once
-  rather than polling, and search and filtering run client-side over the list
-  already fetched (`GET /submissions` caps at 100 records).
+- `GET /submissions` caps at 100 records and has no server-side search.
 - The AWS IAM hardening is a reviewed template, not an applied configuration.
 
 Building a corrected video and checking it — the most recent work — closes the
@@ -383,7 +355,6 @@ code has never executed against the real FFmpeg binary.
 backend/            FastAPI service and the pipeline
 backend/worker.py   the durable analysis worker (run as its own process)
 backend/tests/      pytest suite
-frontend/           Next.js dashboard (the live one)
 infra/              CloudFormation storage template + IAM policy template
 docs/               audit, roadmap, architecture and operations documents
 analyzer_nova.py    standalone single-frame Nova Pro CLI
@@ -403,6 +374,7 @@ prompts.py          prompt used by analyzer_nova.py (backend/prompts.py is the
 | `docs/SECURITY_AUDIT.md` | Security findings and what was fixed. |
 | `docs/SECURITY_OPERATIONS.md` | Operator security procedures. |
 | `docs/REMEDIATION.md` | The remediation scope decision, domain model, API and provider contract. |
+| `docs/FRONTEND_MIGRATION.md` | What the removed frontend knew: API contract, journeys, wording rules, acceptance criteria. |
 
 `docs/planning.md` is an original design **target**, not a description of the
 system; much of it is unimplemented.

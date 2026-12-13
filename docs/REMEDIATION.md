@@ -670,6 +670,11 @@ No storage key, media token or signed URL — a test asserts that.
 
 ## 6e. The UI contract
 
+> **Historical implementation, binding contract.** The files named below were
+> removed on 2026-12-13 when previous frontend was intentionally removed on 2026-12-13 for a complete redesign; see `docs/FRONTEND_MIGRATION.md`.
+> The wording rules and guarantees in this section are still the contract any
+> replacement client must meet.
+
 `frontend/app/components/RemediationPanel.tsx`, with the wording owned by
 `frontend/app/lib/remediation.ts`. Labels state what has happened and name the
 step outstanding:
