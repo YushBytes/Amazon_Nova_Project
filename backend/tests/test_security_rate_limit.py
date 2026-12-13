@@ -54,8 +54,17 @@ def _find_limiter(application) -> RateLimitMiddleware | None:
 
 
 @pytest.fixture
-def client():
-    """A client whose rate-limit counters start empty."""
+def client(fake_db):
+    """A client whose rate-limit counters start empty.
+
+    Depends on `fake_db` so the in-memory database is installed BEFORE
+    `with test_client` runs the app's startup. Tests list `client` first, so
+    without this dependency startup ran against the real `db.get_database` and
+    a MongoDB at localhost:27017 - which on CI is a live service. That cost
+    ~20s per test in server-selection timeouts locally, and was hidden until
+    upgrade Phase 0 because the old cached client failed instantly with
+    "Event loop is closed" instead.
+    """
     test_client = TestClient(app_module.app, raise_server_exceptions=False)
     # Build the middleware stack, then clear any counters from other tests.
     with test_client:

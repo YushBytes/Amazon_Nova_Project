@@ -569,25 +569,33 @@ def main(argv=None) -> int:
         print(f"Configuration error: {exc}", file=sys.stderr)
         return 2
 
-    if args.status:
-        return _print_status()
+    try:
+        if args.status:
+            return _print_status()
 
-    worker = Worker(
-        poll_seconds=args.poll_seconds,
-        recovery_seconds=args.recovery_seconds,
-    )
-    worker.install_signal_handlers()
+        worker = Worker(
+            poll_seconds=args.poll_seconds,
+            recovery_seconds=args.recovery_seconds,
+        )
+        worker.install_signal_handlers()
 
-    if args.once:
-        drained = 0
-        # Bounded so `--once` cannot run forever against a filling queue.
-        while drained < 1000 and worker.run_once():
-            drained += 1
-        print(f"Processed {drained} job(s). {worker.state.snapshot()}")
+        if args.once:
+            drained = 0
+            # Bounded so `--once` cannot run forever against a filling queue.
+            while drained < 1000 and worker.run_once():
+                drained += 1
+            print(f"Processed {drained} job(s). {worker.state.snapshot()}")
+            return 0
+
+        worker.run_forever()
         return 0
+    finally:
+        # Close the MongoDB client the last operation left open, rather than
+        # leaving it to interpreter teardown.
+        import anyio
+        import db
 
-    worker.run_forever()
-    return 0
+        anyio.run(db.close_database)
 
 
 if __name__ == "__main__":

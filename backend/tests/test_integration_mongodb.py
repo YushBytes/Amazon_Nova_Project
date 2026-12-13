@@ -785,3 +785,76 @@ async def test_the_status_index_exists_for_the_recovery_sweep(patched_db):
     }
     assert ("status",) in indexed
     assert ("video_id",) in indexed
+
+
+# ---------------------------------------------------------------------------
+# The REAL db.get_database across separate event loops (upgrade Phase 0)
+# ---------------------------------------------------------------------------
+#
+# Every other test here replaces `get_database` (see `patched_db`), so none of
+# them executes the real function. These do, because the defect lived there:
+# the cached motor client stayed bound to the first `anyio.run` loop, and the
+# worker - which calls `anyio.run` once per operation - failed every query
+# after its first with `RuntimeError: Event loop is closed`. They are SYNC on
+# purpose: each `anyio.run` below is a separate, short-lived loop, exactly as
+# in worker.py. Only reads are made.
+
+
+@pytest.fixture
+def real_get_database(mongo_url, monkeypatch):
+    """Point the real db module at the verified test database, then restore it."""
+    import db as db_module
+
+    monkeypatch.setattr(db_module, "MONGODB_URL", mongo_url)
+    monkeypatch.setattr(db_module, "DATABASE_NAME", _parse_db_name(mongo_url))
+    saved = dict(vars(db_module.db))
+    db_module.db.client = None
+    db_module.db.db = None
+    db_module.db.loop = None
+    yield db_module
+    if db_module.db.client is not None:
+        db_module.db.client.close()
+    vars(db_module.db).clear()
+    vars(db_module.db).update(saved)
+
+
+def test_real_get_database_survives_separate_event_loops(real_get_database):
+    import anyio
+    import video_repo
+
+    assert video_repo.get_database is real_get_database.get_database, (
+        "video_repo must reach the real get_database for this test to mean anything"
+    )
+
+    first = anyio.run(video_repo.count_by_state)
+    second = anyio.run(video_repo.count_by_state)
+    leases = anyio.run(video_repo.find_expired_leases)
+
+    assert isinstance(first, dict) and first == second
+    assert isinstance(leases, list)
+
+
+def test_worker_status_command_against_a_real_queue(real_get_database, capsys):
+    """`python worker.py --status` crashed on its second query before the fix."""
+    import worker
+
+    assert worker._print_status() == 0
+
+    printed = capsys.readouterr().out
+    assert "Job counts by state:" in printed
+    assert "Abandoned (lease lapsed):" in printed
+
+
+def test_the_worker_cli_releases_its_client_on_exit(real_get_database, monkeypatch, capsys):
+    """Exiting must close the last client, not leave it for interpreter teardown.
+
+    Before the fix `python -X dev worker.py --status` reported
+    `ResourceWarning: Unclosed MongoClient` on exit.
+    """
+    import worker
+
+    monkeypatch.setenv("MONGODB_URL", real_get_database.MONGODB_URL)
+
+    assert worker.main(["--status"]) == 0
+    assert "Job counts by state:" in capsys.readouterr().out
+    assert real_get_database.db.client is None
