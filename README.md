@@ -4,11 +4,11 @@ A video brand-compliance application. You upload a video; the backend extracts
 frames with FFmpeg, sends each frame to Amazon Bedrock (Nova Pro) for brand-safety
 analysis, and stores per-frame detections with bounding boxes.
 
-> **There is currently no frontend.** The previous Next.js dashboard was
-> intentionally removed on 2026-12-13 to make way for a complete redesign.
-> The backend API is unchanged and fully usable on its own; what the old client
-> knew about it is preserved in `docs/FRONTEND_MIGRATION.md`, and the code
-> itself survives in Git history at commit `9b99f6a`.
+> **Frontend: Phase 1 foundation.** A new frontend (`frontend/`) replaces the
+> dashboard removed on 2026-12-13. It currently has the public landing page and
+> a live **System status** page that reads the backend's health endpoints; the
+> project workspace, uploads and review screens arrive in later phases. The
+> visual specification is [`DESIGN.md`](DESIGN.md).
 
 **Status: under active development, not production-ready.** See
 [Limitations](#limitations) before relying on anything here. Statements in this
@@ -20,7 +20,7 @@ evidence base, and `CLAUDE.md` records the current phase.
 ## Architecture
 
 ```
-Client (none at present - frontend being redesigned)
+Browser - Next.js frontend (:3000)
         │  JWT in Authorization header
         ▼
 FastAPI API (:8000)  ─── accepts uploads, queues jobs, serves results
@@ -42,10 +42,12 @@ job survives an API restart — there is no in-memory handoff to lose. The queue
 is the `videos` collection itself, not a separate queue service; see
 `docs/PIPELINE_ARCHITECTURE.md` §8 for why, including why SQS was rejected.
 
-**Frontend** — none. The previous Next.js 16 / React 19 dashboard was removed
-for a redesign; `docs/FRONTEND_MIGRATION.md` records its API contract, user
-journeys, wording rules and acceptance criteria. CORS still defaults to
-`http://localhost:3000` (`CORS_ALLOWED_ORIGINS`) for the replacement.
+**Frontend** — Next.js 16.5 (App Router), React 19.3, TypeScript 6 (`strict`),
+Tailwind CSS 4, Radix UI primitives, zod. Two areas exist: the landing page and
+`/status`, which shows live answers from `/health/live`, `/health/ready` and
+`/health/worker`. Details, commands and rules: `frontend/README.md`; visual
+specification: `DESIGN.md`. The removed dashboard's contract and acceptance
+criteria remain in `docs/FRONTEND_MIGRATION.md` for the phases that rebuild it.
 
 **Backend** — FastAPI + Uvicorn, `python-jose` JWT (HS256), Argon2id password
 hashing, `motor` (async MongoDB), `boto3`, `ffmpeg-python`. Tests run on pytest.
@@ -197,7 +199,7 @@ whose `${PLACEHOLDER}` values must be substituted first.
 ```bash
 # API
 cd backend
-pip install -r requirements.txt -r requirements-dev.txt
+pip install --require-hashes -r requirements-dev.lock   # hashed, cross-platform lock (ADR 0004)
 uvicorn app:app --host 0.0.0.0 --port 8000
 
 # Worker - a second process. Required when JOB_EXECUTION_MODE=worker (the
@@ -206,8 +208,16 @@ uvicorn app:app --host 0.0.0.0 --port 8000
 cd backend && python worker.py
 ```
 
-There is no frontend to run at present. In development `/docs` serves the
-interactive OpenAPI UI (`EXPOSE_API_DOCS` governs it in production).
+Frontend (Windows PowerShell; Node 20.9+):
+
+```powershell
+cd frontend
+npm ci
+npm run dev        # http://localhost:3000 - /status reads the backend at :8000
+```
+
+In development the backend's `/docs` serves the interactive OpenAPI UI
+(`EXPOSE_API_DOCS` governs it in production).
 
 | `JOB_EXECUTION_MODE` | Processes needed | Durable? |
 | :-- | :-- | :-- |
@@ -231,7 +241,7 @@ through `POST /auth/signup`. Public signup always assigns the `client` role; the
 ## Tests
 
 ```bash
-# Backend  (1218 passed, 29 skipped without MongoDB; 1247 passed, 0 skipped
+# Backend  (1233 passed, 29 skipped without MongoDB; 1262 passed, 0 skipped
 #           with a disposable mongo:7 — measured 2026-12-13)
 cd backend && pytest
 pytest --cov=. --cov-branch --cov-report=term-missing   # 90% statements
@@ -239,9 +249,18 @@ pytest -m requires_mongodb                # needs MONGODB_TEST_URL
 pytest -m requires_ffmpeg                 # 46 tests; needs ffmpeg on PATH
 ```
 
-The 391 frontend unit tests and 52 Playwright journeys were removed with the
-frontend on 2026-12-13. Their acceptance criteria are summarised in
-`docs/FRONTEND_MIGRATION.md` §4 for the replacement to re-establish.
+```powershell
+# Frontend  (see frontend/README.md)
+cd frontend
+npm test                        # Vitest unit and component tests
+npm run test:e2e                # Playwright, backend MOCKED, desktop + mobile
+npm run test:e2e:integration    # Playwright against the REAL local backend
+```
+
+The browser suites run against a production build and fail on any console
+error, Content-Security-Policy violation or axe (WCAG 2.2 A/AA) violation.
+Exactly one journey uses the real backend; it touches only the health
+endpoints, so it never reaches AWS.
 
 There is **no test against real AWS or Bedrock**.
 
@@ -261,13 +280,14 @@ No test calls real AWS or incurs cost. Every external service is stubbed.
 
 `.github/workflows/ci.yml` runs the backend suite on Python 3.11 and 3.14 (the
 range `requirements.txt` declares, 3.11 being the Dockerfile's base image) with
-FFmpeg and a MongoDB service installed. The frontend and Playwright jobs were
-removed with the frontend; add jobs for its replacement when it exists.
+FFmpeg and a MongoDB service installed, the frontend's lint, format, type,
+unit and build checks on Node 20 and 24, the mocked Playwright suites, and one
+Playwright journey against the real backend with a disposable MongoDB.
 
 `.github/workflows/security.yml` runs `pip-audit` (advisory-only, with the
 known findings documented inline) and a gitleaks scan of the full commit
-history and working tree, weekly as well as per push. The `npm audit` job was
-removed with the frontend.
+history and working tree, weekly as well as per push, plus `npm audit`
+(blocking for the shipped tree, advisory for development tooling).
 
 Neither workflow needs a secret, and no job can reach AWS, Bedrock, or a real
 database.
@@ -307,9 +327,9 @@ These are current and deliberate to state plainly.
   evaluation.
 - **Upload validation does not prove a file is a safe video.** There is no
   content scanning.
-- **There is no frontend.** The previous one was removed on 2026-12-13 for a
-  redesign. `POST /execute` still returns placeholder text, so no future UI
-  control may be wired to it until its scope is decided (`CLAUDE.md` §9).
+- **The frontend is a foundation only.** It has a landing page and a live
+  system-status page; there is no sign-in, upload or review UI yet.
+  `POST /execute` and `POST /projects/{id}/chat` answer 501 Not Implemented.
 - **Remediation can now build a corrected video, from an image you supply.**
   Phase 9 resolved whether reconstruction is in scope
   (`docs/REMEDIATION.md` §9): an owner approves a proposal, uploads the
@@ -355,6 +375,8 @@ code has never executed against the real FFmpeg binary.
 backend/            FastAPI service and the pipeline
 backend/worker.py   the durable analysis worker (run as its own process)
 backend/tests/      pytest suite
+frontend/           Next.js frontend (landing page, application shell, status)
+DESIGN.md           the authoritative visual specification
 infra/              CloudFormation storage template + IAM policy template
 docs/               audit, roadmap, architecture and operations documents
 analyzer_nova.py    standalone single-frame Nova Pro CLI
@@ -367,6 +389,11 @@ prompts.py          prompt used by analyzer_nova.py (backend/prompts.py is the
 | Document | What it is |
 | :-- | :-- |
 | `CLAUDE.md` | Operational guide and current phase status. Start here. |
+| `DESIGN.md` | Visual specification: tokens, type, layout, components, motion, accessibility. |
+| `docs/architecture/` | System, API, data and AI architecture, plus decision records (ADRs). |
+| `frontend/README.md` | Frontend commands, structure and rules. |
+| `docs/security/FRONTEND_SECURITY.md` | Frontend headers, CSP (and its inline-script limitation), configuration and bundle checks. |
+| `docs/design/ACCESSIBILITY_REVIEW.md` | Accessibility findings and a screen-reader test script. |
 | `docs/PROJECT_AUDIT.md` | Evidence-based audit with file:line references. |
 | `docs/IMPLEMENTATION_ROADMAP.md` | Phased plan to a releasable state. |
 | `docs/PIPELINE_ARCHITECTURE.md` | Job state machine and pipeline stages. |

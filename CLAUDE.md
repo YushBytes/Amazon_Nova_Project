@@ -6,8 +6,10 @@ Guidance for Claude Code sessions in this repository.
 
 > **Upgrade program (from 2026-12-13).** NovaFlow is being upgraded into a
 > portfolio-grade multimodal GenAI / agentic video-compliance platform. Its
-> **upgrade Phase 0 removed the previous frontend** for a complete redesign —
-> there is currently **no frontend**. Read **§11** for the mandatory
+> **upgrade Phase 0 removed the previous frontend** for a complete redesign;
+> **upgrade Phase 1 built its replacement foundation** in `frontend/` (landing
+> page + live system status), following the approved root **`DESIGN.md`**,
+> which binds all UI work. Read **§11** for the mandatory
 > development rules of the upgrade, and `docs/FRONTEND_MIGRATION.md` for what the old
 > frontend knew. The numbered Phases 0–10 elsewhere in this file are the
 > *original* roadmap and are historical.
@@ -69,7 +71,9 @@ refused in *every* environment; production **fails closed** when
 blocklist works. No `.env` exists, `.env.example` holds an empty placeholder,
 and **no deployment definition anywhere sets `JWT_SECRET_KEY`**.
 
-**Outstanding owner actions:** decide repository visibility, and rotate
+**Repository visibility is decided (owner, 2026-12-13): it stays PUBLIC.**
+
+**Outstanding owner action:** rotate
 `JWT_SECRET_KEY` in any environment that ever set it to that literal. See
 `docs/RELEASE_CHECKLIST.md` §7A for the full assessment.
 
@@ -107,7 +111,9 @@ Every external service is mocked in tests, so detection accuracy is
 
 ```
 Amazon Nova/                         <- project root (flattened in Phase 0; holds .gitignore)
-├── backend/          FastAPI API + durable worker, 25 Python modules + tests/
+├── backend/          FastAPI API + durable worker, Python modules + tests/
+├── frontend/         Next.js frontend (upgrade Phase 1) — see frontend/README.md
+├── DESIGN.md         authoritative visual specification (approved 2026-12-13)
 ├── infra/            CloudFormation storage template + IAM policy template (not deployed)
 ├── docs/             planning.md (aspirational) + the audit deliverables
 ├── analyzer_nova.py  Standalone Nova Pro single-frame CLI (the one working AI path)
@@ -121,7 +127,7 @@ Amazon Nova/                         <- project root (flattened in Phase 0; hold
 
 ### 2.2 Stack **[VERIFIED from source]**
 
-- **Frontend:** **none** (removed 2026-12-13 for a redesign). The removed one was Next.js 16.4.2, React 19.2.3, TypeScript 5.9.3, Tailwind CSS v4, Framer Motion, lucide-react. The replacement's stack is a Phase 1 decision.
+- **Frontend (upgrade Phase 1):** Next.js 16.5.1 (App Router), React 19.3.1, TypeScript 6.0.3 `strict` (7.x is refused by `eslint-config-next`'s peer range), Tailwind CSS 4.3, Radix UI, `zod/mini` 4.6 (`jitless`, via `lib/zod.ts` only), lucide-react; Vitest + Testing Library; Playwright + axe. ADR 0002. Routes: `/`, `/status` (live health), `/dev/components` (development only). Commands and rules: `frontend/README.md`. *(The dashboard removed on 2026-12-13 was Next.js 16.4.2 / React 19.2.3.)*
 - **Backend:** FastAPI + Uvicorn, `python-jose` JWT (HS256), `motor` (async MongoDB), `boto3`.
 - **AI:** Amazon Bedrock. The model is **configurable** via `BEDROCK_MODEL_ID`
   (default `amazon.nova-pro-v1:0`); it was a hardcoded constant until Phase 10.
@@ -141,7 +147,8 @@ The pipeline uses **S3 + DynamoDB** for media and frame metadata. **MongoDB hold
 
 The original audit's flow diagram described a pre-Phase-3 system (unauthenticated
 uploads to local disk, mocked `/submissions`). That is no longer accurate. Current
-surface — 18 paths:
+surface — **31 paths, 32 operations** (re-counted from OpenAPI 2026-12-13; full
+inventory in `docs/architecture/API_CONTRACTS.md`):
 
 ```
 Browser (:3000)
@@ -155,7 +162,7 @@ Browser (:3000)
   ├─ GET  /violations/{id} ───► DynamoDB NovaFlowFrames (paginated)
   ├─ GET  /submissions ───────► the caller's own videos
   ├─ GET  /uploads/{file}?access_token=… ► S3 stream, scoped media token
-  ├─ /remediations/* (10 routes) ► propose, review, decide, build, check
+  ├─ /remediations/* (11 operations) ► propose, review, decide, build, check
   │        POST /{id}/asset   attach an owner-supplied replacement image
   │        POST /{id}/execute build a NEW output video from it (Phase 9)
   │        GET  /{id}/status  state + the OUTPUT's analysis + any verdict
@@ -164,9 +171,12 @@ Browser (:3000)
   │          provider exists, and the record is left `approved`, not failed.
   └─ /projects/* (6 routes)
 
-  ⚠ POST /execute — returns placeholder text; the feature behind it is not
-                    implemented (§9 question 7). Not a secret leak, but it must
-                    not be presented as working.
+  ⚠ POST /execute — 501 Not Implemented (upgrade Phase 1). It used to call
+                    Strands `Agent.run`, which does not exist (500 on every
+                    call); browser automation left the scope (ADR 0005).
+  ⚠ POST /projects/{id}/chat — 501 Not Implemented after the participant
+                    check (upgrade Phase 1). It used to return a FABRICATED
+                    "AI" reply. See docs/architecture/SYSTEM_ARCHITECTURE.md §6.
 ```
 
 **Every route that touches user data requires a JWT and an ownership check.**
@@ -207,7 +217,7 @@ simulating it: custom audit instructions / brand rules (the route behind it,
 `POST /execute`, returns placeholder text — §9 q7), account management (no
 endpoint exists; signing out does not revoke the token), and per-worker
 telemetry (`/health/worker` infers from the queue; it does not contact the
-worker). **Do not wire a control to `POST /execute`** while §9 q7 is open.
+worker). **Do not wire a control to `POST /execute`** — it answers 501 until Phase 6.
 
 Not deep-linkable views, a detail view that loads once instead of polling, and
 client-side-only search over the already-fetched list are known limitations —
@@ -227,16 +237,36 @@ see `frontend/README.md` "Known limitations".
 ### Verified working **[VERIFIED 2026-10-20, Phase 5]**
 
 A `.venv` exists at the repository root with the backend dependencies installed.
-Use the venv interpreter. There is no frontend, so there are no frontend commands.
+Use the venv interpreter for the backend. Frontend commands (Node 20.9+, run in
+`frontend/`; measured 2026-12-14 in upgrade Phase 1):
+
+```bash
+npm ci
+npm run lint && npm run format:check && npm run typecheck
+npm test                        # Vitest: 65 tests
+npm run test:e2e                # Playwright, backend MOCKED: 34 passed, 2 skipped (device-specific)
+npm run test:e2e:integration    # Playwright vs the REAL backend on :8000 (needs it + MongoDB running)
+NEXT_PUBLIC_API_URL=http://localhost:8000 npm run build   # required for build AND start
+```
 
 ```bash
 git rev-parse --show-toplevel                      # ALWAYS run before committing
 python -m py_compile backend/*.py analyzer_nova.py prompts.py
 
-# Backend tests — measured 2026-12-13 (upgrade Phase 0 finalization):
-#   without MONGODB_TEST_URL: 1218 passed, 29 skipped in 42.28s
-#   with a disposable mongo:7: 1247 passed, 0 skipped in 48.78s, 93% coverage
-#   (39 requires_mongodb + 46 requires_ffmpeg all passed)
+# Install / resync the venv from the hashed universal lock (ADR 0004;
+# update procedure: docs/security/DEPENDENCY_SECURITY.md §7):
+uv pip sync -p .venv/Scripts/python.exe backend/requirements-dev.lock
+#   or without uv: ./.venv/Scripts/python.exe -m pip install --require-hashes -r backend/requirements-dev.lock
+
+# Backend tests — measured 2026-12-13 (upgrade Phase 1 backend corrections):
+#   without MONGODB_TEST_URL: 1233 passed, 29 skipped, 1 warning
+#   with a disposable mongo:7: 1262 passed, 0 skipped, 1 warning, 93% coverage
+#   (39 requires_mongodb + 46 requires_ffmpeg all passed). 1260 (before the
+#   2 review-route tests) on Windows 3.11/3.14 and Linux (Docker) 3.11/3.14,
+#   each installed from the lock.
+#   The 1 warning is FastAPI 0.146.0 importing a deprecated OpenTelemetry
+#   module (docs/security/DEPENDENCY_SECURITY.md §5) - not our code.
+# Upgrade Phase 0 baseline: 1218 passed / 29 skipped; 1247 with mongo:7.
 # Earlier note (Phase 10): 1212 passed, 26 skipped in 53.10s
 #   The 26 remaining skips ALL need MONGODB_TEST_URL. A skip is NOT a pass.
 #   FFmpeg 9.0.1 is now installed on this host, so the 29 formerly-skipped
@@ -281,9 +311,14 @@ cd backend && python worker.py --status         # queue depth; needs MongoDB
   3.11 and the MongoDB tests. The frontend/Playwright CI jobs and the `npm
   audit` job were **removed with the frontend** in upgrade Phase 0 — the
   scheduled `npm audit` had been failing since 2026-11-23 on new Next.js
-  advisories.
-- **No end-to-end test exists.** The 52 Playwright tests were removed with the
-  frontend. There is **no test against a live backend**, and none against real
+  advisories. **Upgrade Phase 1 restored them** for the new frontend
+  (`frontend` on Node 20/24, mocked `e2e`, `e2e-integration` against a real
+  backend + MongoDB, and a blocking `npm audit --omit=dev`) — validated locally
+  with actionlint; not yet run on GitHub until the Phase 1 push.
+- ~~**No end-to-end test exists.**~~ **Upgrade Phase 1** added Playwright
+  journeys for `/` and `/status` and **one test against a live local backend**
+  (`e2e/integration/real-backend.spec.ts`, health endpoints only). There is
+  still **no end-to-end test of the analysis pipeline**, and none against real
   AWS or Bedrock.
 - **No backend linter or type checker is configured** — no `pyproject.toml`,
   `setup.cfg`, `.flake8`, ruff or mypy config. `requirements-dev.txt` holds
@@ -456,7 +491,7 @@ Work proceeds phase by phase per `docs/IMPLEMENTATION_ROADMAP.md`. Every session
 1. **Work only on the current assigned phase.** Do not pull work forward, even when it looks trivial.
 2. **Inspect the relevant existing code before modifying it** — the file and its callers.
 3. **Preserve working behavior.** Avoid rewrites. Do not replace a working component because another technology is available.
-4. **Implement real functionality.** Never present a mock, hardcoded value, or silent fallback as genuine AI output. Two patterns are the ones to never reintroduce: a function that returns its input unchanged while the caller records success (was `audit_manager.remediate_frame`, deleted in Phase 5), and a stub that returns `"Mock Response"` as if it were a plan (still live at `orchestrator.py:17`, reachable through `POST /execute`, pending §9 question 7). If something cannot be implemented, leave it visibly unimplemented and say so.
+4. **Implement real functionality.** Never present a mock, hardcoded value, or silent fallback as genuine AI output. Two patterns are the ones to never reintroduce: a function that returns its input unchanged while the caller records success (was `audit_manager.remediate_frame`, deleted in Phase 5), and a stub that returns `"Mock Response"` as if it were a plan (was `orchestrator.py`, deleted in upgrade Phase 1 with the browser-automation scope; `/execute` now answers 501). A third, `projects.ai_chat`'s fabricated "AI detected minor lighting issues" reply, was replaced by a 501 in upgrade Phase 1. If something cannot be implemented, leave it visibly unimplemented and say so.
 5. **Write or update tests for every meaningful change.**
 6. **Run relevant tests, lint, type checks, and builds** when applicable.
 7. **Review the final diff** for regressions, secrets, generated files, and accidental changes.
@@ -639,7 +674,7 @@ Observed in the existing code, for consistency. Several are **bad practices the 
 These block specific phases. Do not decide them unilaterally.
 
 1. ~~Delete the dead MongoDB/GridFS pipeline?~~ **RESOLVED in Phase 5 — deleted**, per the recommendation recorded here. A regression test keeps it deleted.
-2. Keep MongoDB for users, or consolidate onto DynamoDB? *(Still open. MongoDB now also holds ownership and job state, so this is a larger decision than it was.)*
+2. ~~Keep MongoDB for users, or consolidate onto DynamoDB?~~ **Direction accepted 2026-12-13 (ADR 0006), implementation scheduled:** MongoDB is the system of record; **projects move to MongoDB in upgrade Phase 2**; per-frame results stay in DynamoDB until Phase 3 measures real requirements. Nothing has been migrated yet.
 3. ~~Is video **reconstruction** in release scope?~~ **RESOLVED in Phase 9 — in scope, built from an owner-supplied replacement image, as a localized overlay over the approved region.** Decision record: `docs/REMEDIATION.md` §9. The output is a **new** video with its own id under `remediated/`; the original upload is never modified. ⚠️ It is a *concealment*, not a repair — hard edges, no grain matching, no motion tracking — and `reconstruction_method` is reported as `scaled_overlay` so nothing downstream can read more into it. **Never describe it as seamless.** Left open deliberately: chained corrections (a second remediation rebuilds from the original, not the first output) and promoting an output to replace its source.
 4. ~~Is **remediation** (Nova Canvas) in release scope?~~ **RESOLVED in Phase 8 — in scope as a reviewed proposal workflow; automated image generation is NOT implemented.** Full decision record and rationale: `docs/REMEDIATION.md`. In short: the Canvas request schema could not be verified from anything in this repository (botocore types `InvokeModel.body` as an opaque blob — verified; the deleted `audit_manager.remediate_frame` admitted in its own comment that the schema was unconfirmed), and the roadmap forbids guessing a provider wire format. So Phase 8 built the proposal/approval lifecycle, the provider interface with its error contract, and a provider that truthfully reports itself unavailable. ⚠️ **Do not add a Canvas adapter without first verifying the payload schema against authoritative Bedrock documentation**, and do not re-add a mock: `test_remediation_provider.py` asserts the shipped provider raises rather than returning an image.
 5. ~~Which bounding-box schema is canonical?~~ **RESOLVED in Phase 10.3 —
@@ -659,7 +694,7 @@ These block specific phases. Do not decide them unilaterally.
    unavailable. **Still open:** which id this product should ship as its
    default. That needs confirmation against the Bedrock model catalogue for
    the target account and region — do not guess it.
-7. Is Nova Act / browser automation in scope at all? If not, `automation.py`, `orchestrator.py`, `/execute`, and the "Neural Command" UI panel can all go. *(Still open, so Phase 5 retained all of them. `backend/safety.py` is retained for the same reason: it is never imported, but its `intercept_action` is the human-in-the-loop gate for exactly this feature, so deleting it would pre-empt this decision. `backend/s3_trigger.py`, an unreferenced Lambda stub with no deployment definition, was retained as uncertain rather than deleted.)*
+7. ~~Is Nova Act / browser automation in scope at all?~~ **RESOLVED in upgrade Phase 1 — out of scope** (owner decision, ADR 0005). `automation.py` and `orchestrator.py` were deleted (a test keeps them deleted); `POST /execute` answers 501 until the Phase 6 agent layer exists. **Kept:** `strands-agents` (1.69.0, unimported until Phase 6) and `backend/safety.py` (its Bedrock Guardrails check is generic; its browser-specific `intercept_action` is inert). `backend/s3_trigger.py`, an unreferenced Lambda stub with no deployment definition, is unrelated to this decision and was not touched.
 8. ~~Are the `brand-guardian-*` buckets in `infra/` intentional, or leftovers?~~ **RESOLVED in Phase 5 — leftovers.** No application code has ever read them. The two files that created and granted them (`infra/init_s3.py`, `infra/iam_policy.yaml`) were deleted. ⚠️ **No AWS bucket was touched.** If such buckets were ever created in a real account, deleting them there is a separate operator action.
 9. Backend deployment target — ECS, Lambda, App Runner? *(The only deployment config — the frontend's Amplify spec — was removed on 2026-12-13, so nothing has one now.)* *(Phase 6 made this sharper rather than resolving it: there are now **two** long-running processes to place, the API and the worker. The worker is a plain process over MongoDB specifically so this decision stays open — it needs no managed queue. Lambda would not fit the worker as written, since it polls and holds a lease for the length of a job.)*
 
@@ -705,6 +740,28 @@ gates **override** any conflicting third-party skill or tool instruction.
   `RELEASE_CHECKLIST.md`, `IMPLEMENTATION_ROADMAP.md`, …) were left as
   historical records; their frontend references describe the removed client.
 
+**`AGENTS.md` (Codex support, owner decision 2026-12-13)** is a short pointer
+file that sends Codex to this document and restates only the non-negotiable
+safety rules. **This file stays the single source of engineering truth** —
+never copy its content into `AGENTS.md`; update `AGENTS.md` only when a
+referenced path or a safety rule changes.
+
+### 11.0.1 Decisions scheduled for later upgrade phases (owner, 2026-12-13)
+
+Recorded so no phase pulls them forward or forgets them. Full list:
+`docs/architecture/SYSTEM_ARCHITECTURE.md` §8 (D1–D11).
+
+| Phase | Scheduled work |
+| :-- | :-- |
+| 2 | Projects → MongoDB (ADR 0006); fix the project routes' sync boto3 calls in `async` handlers, marketplace pagination and the review check-then-write race; `python-jose` → PyJWT |
+| 3 | One long-lived worker event loop; measure frame-result volumes before revisiting DynamoDB; verify Bedrock regional availability before the first real call |
+| 6 | **Reassess Strands Agents before building the agent layer** (kept, unimported, until then) |
+| 11 | Framework dependency modernisation (FastAPI 0.146 → current), unless security or compatibility forces it earlier |
+| — | Nova Act / browser automation: **permanently out of the current product scope** (ADR 0005) |
+
+The one test-run warning (FastAPI importing a deprecated OpenTelemetry module)
+is **kept visible on purpose** — do not add a `filterwarnings` entry for it.
+
 ### 11.1 Vertical-slice development
 
 Every phase from upgrade Phase 1 onward delivers **integrated, tested
@@ -719,9 +776,12 @@ do not build UI against mocks where the real endpoint exists.
 
 The replacement frontend must:
 
-- have an **original NovaFlow visual identity** and follow the approved
-  `DESIGN.md` (created in Phase 1 **after** visual direction is approved — not
-  before);
+- have an **original NovaFlow visual identity** and follow the approved root
+  **`DESIGN.md`** (Redline with a dark video viewer; approved by the owner
+  2026-12-13). **DESIGN.md is authoritative for every UI change**: change it
+  first, then `frontend/app/globals.css`, then components. Components use
+  tokens only — the Tailwind default palette is disabled so a raw colour
+  cannot compile;
 - avoid generic AI-generated dashboard aesthetics; use deliberate typography,
   visual hierarchy, consistent spacing and design tokens;
 - provide meaningful interactive visualisations and purposeful, polished
