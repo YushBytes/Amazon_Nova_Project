@@ -9,10 +9,11 @@ name: CI
 # sets its own dummy environment). No job can reach a production resource or
 # incur a billed call.
 #
-# FRONTEND JOBS REMOVED (upgrade Phase 0, 2026-12-13). The previous Next.js
-# frontend was intentionally deleted for a complete redesign, so its
-# `frontend` (Node 20/24) and `e2e` (Playwright) jobs went with it. Add jobs
-# for the replacement when it exists. See docs/FRONTEND_MIGRATION.md.
+# FRONTEND (upgrade Phase 1). The replacement frontend has three jobs:
+# `frontend` (static checks, unit tests, production build on Node 20 and 24),
+# `e2e` (Playwright with the backend MOCKED) and `e2e-integration` (Playwright
+# against the REAL FastAPI backend and a disposable MongoDB). None of them
+# needs a secret or reaches AWS: the health endpoints touch no AWS service.
 #
 # First remote execution: run 39964107245 (2026-10-23). The backend legs,
 # including Python 3.11 and the MongoDB service, have passed on GitHub Actions
@@ -72,9 +73,7 @@ jobs:
         with:
           python-version: ${{ matrix.python-version }}
           cache: pip
-          cache-dependency-path: |
-            backend/requirements.txt
-            backend/requirements-dev.txt
+          cache-dependency-path: backend/requirements-dev.lock
 
       - name: Install FFmpeg
         # 46 tests are marked `requires_ffmpeg` and SKIP without the binary.
@@ -87,9 +86,13 @@ jobs:
           ffprobe -version | head -1
 
       - name: Install dependencies
+        # The hashed, universal lock (ADR 0004): every transitive version is
+        # fixed and every download is hash-checked, so CI runs exactly what a
+        # developer's synced venv runs. Plain pip installs it - uv is only
+        # needed to regenerate it (docs/security/DEPENDENCY_SECURITY.md §7).
         run: |
           python -m pip install --upgrade pip
-          pip install -r backend/requirements.txt -r backend/requirements-dev.txt
+          pip install --require-hashes -r backend/requirements-dev.lock
 
       - name: Compile every module
         # Catches a syntax error on a Python version the developer does not
@@ -112,5 +115,171 @@ jobs:
         with:
           name: backend-coverage-py${{ matrix.python-version }}
           path: backend/.coverage*
+          if-no-files-found: ignore
+          retention-days: 7
+
+  frontend:
+    name: Frontend (Node ${{ matrix.node-version }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        # 20 is the floor Next.js 16 declares (engines.node >= 20.9.0); 24 is
+        # the development environment.
+        node-version: ["20", "24"]
+    defaults:
+      run:
+        working-directory: frontend
+    env:
+      NEXT_TELEMETRY_DISABLED: "1"
+      # Public, non-secret: compiled into the bundle and the CSP.
+      NEXT_PUBLIC_API_URL: http://localhost:8000
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Node ${{ matrix.node-version }}
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ matrix.node-version }}
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Check formatting
+        run: npm run format:check
+
+      - name: Type-check
+        run: npm run typecheck
+
+      - name: Unit and component tests
+        run: npm run test:coverage
+
+      - name: Production build
+        run: npm run build
+
+  e2e:
+    name: Browser tests (mocked backend)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: frontend
+    env:
+      NEXT_TELEMETRY_DISABLED: "1"
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Install Chromium
+        run: npx playwright install --with-deps chromium
+
+      - name: Run the mocked browser suites (desktop and mobile)
+        # Playwright builds and starts the production server itself; every
+        # backend request is intercepted (e2e/fixtures.ts).
+        run: npm run test:e2e
+
+      - name: Upload the Playwright report
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: playwright-report-mocked
+          path: |
+            frontend/playwright-report/
+            frontend/test-results/
+          if-no-files-found: ignore
+          retention-days: 7
+
+  e2e-integration:
+    name: Browser test (real backend)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    services:
+      mongodb:
+        image: mongo:7
+        ports:
+          - 27017:27017
+        options: >-
+          --health-cmd "mongosh --quiet --eval 'db.runCommand({ ping: 1 }).ok'"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      NEXT_TELEMETRY_DISABLED: "1"
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: backend/requirements.lock
+
+      - name: Install the backend
+        run: pip install --require-hashes -r backend/requirements.lock
+
+      - name: Start the backend
+        # Development mode: an ephemeral JWT key, inline job execution. The
+        # health endpoints read MongoDB only - no AWS call is made.
+        working-directory: backend
+        env:
+          MONGODB_URL: mongodb://localhost:27017
+          MONGODB_DB_NAME: novaflow_e2e_test
+          RECOVER_JOBS_ON_STARTUP: "false"
+        run: |
+          nohup python -m uvicorn app:app --host 127.0.0.1 --port 8000 > "$RUNNER_TEMP/backend.log" 2>&1 &
+          for _ in $(seq 1 30); do
+            curl -sf http://127.0.0.1:8000/health/ready && exit 0
+            sleep 1
+          done
+          cat "$RUNNER_TEMP/backend.log"
+          exit 1
+
+      - name: Set up Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install frontend dependencies
+        working-directory: frontend
+        run: npm ci
+
+      - name: Install Chromium
+        working-directory: frontend
+        run: npx playwright install --with-deps chromium
+
+      - name: Run the real-backend journey
+        working-directory: frontend
+        run: npm run test:e2e:integration
+
+      - name: Upload logs and report
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: playwright-report-integration
+          path: |
+            frontend/playwright-report/
+            frontend/test-results/
+            ${{ runner.temp }}/backend.log
           if-no-files-found: ignore
           retention-days: 7

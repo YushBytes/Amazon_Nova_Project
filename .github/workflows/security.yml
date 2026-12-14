@@ -6,14 +6,12 @@ name: Security
 # code changing, so this also runs on a schedule. A new CVE in a pinned
 # dependency should surface on its own, not wait for the next push.
 #
-# WHAT LEAVES THE RUNNER. `pip-audit` sends package names and versions to its
-# advisory API - dependency metadata, not source code.
+# WHAT LEAVES THE RUNNER. `pip-audit` and `npm audit` send package names and
+# versions to their advisory APIs - dependency metadata, not source code.
 #
-# JAVASCRIPT AUDIT REMOVED (upgrade Phase 0, 2026-12-13) together with the
-# frontend it audited. Its last three scheduled runs (from 2026-11-23) failed
-# on new Next.js advisories against next 16.4.2 - a reason the replacement
-# frontend must start from a patched release. Re-add an `npm audit --omit=dev`
-# gate when a JavaScript package exists again.
+# JAVASCRIPT AUDIT RESTORED (upgrade Phase 1) for the replacement frontend,
+# which starts on next 16.5.1 - past every advisory that failed the old
+# frontend's scheduled runs from 2026-11-23.
 # gitleaks runs entirely offline from a pinned binary, so no private source is
 # submitted to any external scanning service.
 #
@@ -54,22 +52,26 @@ jobs:
         run: pip install pip-audit==2.9.0
 
       - name: Audit the runtime manifest
-        # Audits the PINNED manifest rather than the resolved environment, so
-        # the result describes what a deployment would actually install.
+        # Audits the runtime LOCK (ADR 0004): the exact transitive versions a
+        # deployment installs. `--disable-pip` is valid because every line is
+        # pinned and hashed, so pip-audit needs no resolver.
         #
-        # Known findings as of 2026-10-23, each assessed in the Phase 10.2
-        # report and none exploitable in this application:
+        # Known findings as of 2026-12-13 (upgrade Phase 1). Each is assessed
+        # in docs/security/DEPENDENCY_SECURITY.md, which is the record to
+        # update - not this comment:
         #   python-jose 3.5.0  PYSEC-2026-4298  (no fix published)
         #   ecdsa       0.19.2 PYSEC-2026-1325  (no fix planned, upstream)
-        #   mcp         2.1.1  GHSA-84m7-p3x7-pcfv (transitive, unused path)
+        # Both leave with the PyJWT migration approved for upgrade Phase 2.
+        # Resolved in Phase 1: dnspython (pinned 2.9.2) and five mcp GHSAs
+        # (strands-agents 1.69.0 admits mcp 2.3.0).
         #
-        # `continue-on-error` because two of the three have NO available fix:
+        # `continue-on-error` because both have NO available fix:
         # failing the build would make this permanently red and train everyone
         # to ignore it. The step still prints every finding, and the summary
         # below is what a reviewer reads. Revisit when fixes ship.
         continue-on-error: true
         run: |
-          pip-audit -r backend/requirements.txt --desc --progress-spinner off \
+          pip-audit -r backend/requirements.lock --disable-pip --desc --progress-spinner off \
             --format columns | tee python-audit.txt
 
       - name: Summarise
@@ -82,6 +84,39 @@ jobs:
             cat python-audit.txt || echo "no output"
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
+
+  javascript-dependencies:
+    name: JavaScript dependency audit
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Audit the shipped dependency tree
+        # THE GATE: what reaches a browser. Clean (0 vulnerabilities) on
+        # 2026-12-14, so a failure here is a real new advisory and SHOULD
+        # break the run.
+        run: npm audit --omit=dev --audit-level=low
+
+      - name: Audit development dependencies (reported, not enforced)
+        # Test and build tooling never ships to users. Also 0 on 2026-12-14;
+        # advisory only so a dev-tool CVE is visible without blocking work.
+        continue-on-error: true
+        run: npm audit --audit-level=moderate
 
   secret-scan:
     name: Committed-secret scan
