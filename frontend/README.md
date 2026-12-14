@@ -28,7 +28,9 @@ canvas libraries — each arrives with the phase that needs it.
 
 ## Prerequisites
 
-- Node.js **20.9+** (developed on 24) and npm
+- Node.js `^22.22.2 || ^24.15.0 || >=26.0.0` and npm. **Node 24 is recommended**
+  (the development version); CI tests 22 and 24. Node 20 is not supported: the
+  test toolchain (jsdom, undici, Vitest) requires Node 22 or later.
 - For live data on `/status`: the NovaFlow backend running locally (see the
   root README). Without it the page shows "Backend unreachable", truthfully.
 

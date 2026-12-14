@@ -27,7 +27,7 @@ with no AWS credentials in the browser.
 | Unit tests | Vitest + React Testing Library + jsdom | 5.1.2 / 16.3.3 / 31.3.0 | |
 | Browser tests | Playwright + @axe-core/playwright | 1.66.0 / 4.14.1 | Mocked desktop + mobile projects, plus one real-backend project |
 | Format / lint | Prettier, ESLint (next core-web-vitals + typescript) | 3.10.2 / 10.17.0 | |
-| Node | 24 for development; CI on 20 and 24 | — | Proves the declared floor |
+| Node | 24 for development; CI on 22 and 24 | `^22.22.2 \|\| ^24.15.0 \|\| >=26.0.0` | The intersection of every installed package's `engines.node` (jsdom 31 and w3c-xmlserializer set it); Next.js alone allows 20.9+ |
 
 **Deferred, not installed** (YAGNI; each arrives with the feature that needs it):
 

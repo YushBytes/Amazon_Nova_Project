@@ -237,7 +237,8 @@ see `frontend/README.md` "Known limitations".
 ### Verified working **[VERIFIED 2026-10-20, Phase 5]**
 
 A `.venv` exists at the repository root with the backend dependencies installed.
-Use the venv interpreter for the backend. Frontend commands (Node 20.9+, run in
+Use the venv interpreter for the backend. Frontend commands (Node
+`^22.22.2 || ^24.15.0 || >=26.0.0`, 24 recommended; run in
 `frontend/`; measured 2026-12-14 in upgrade Phase 1):
 
 ```bash
@@ -312,7 +313,7 @@ cd backend && python worker.py --status         # queue depth; needs MongoDB
   audit` job were **removed with the frontend** in upgrade Phase 0 — the
   scheduled `npm audit` had been failing since 2026-11-23 on new Next.js
   advisories. **Upgrade Phase 1 restored them** for the new frontend
-  (`frontend` on Node 20/24, mocked `e2e`, `e2e-integration` against a real
+  (`frontend` on Node 22/24, mocked `e2e`, `e2e-integration` against a real
   backend + MongoDB, and a blocking `npm audit --omit=dev`) — validated locally
   with actionlint; not yet run on GitHub until the Phase 1 push.
 - ~~**No end-to-end test exists.**~~ **Upgrade Phase 1** added Playwright

@@ -10,7 +10,7 @@ name: CI
 # incur a billed call.
 #
 # FRONTEND (upgrade Phase 1). The replacement frontend has three jobs:
-# `frontend` (static checks, unit tests, production build on Node 20 and 24),
+# `frontend` (static checks, unit tests, production build on Node 22 and 24),
 # `e2e` (Playwright with the backend MOCKED) and `e2e-integration` (Playwright
 # against the REAL FastAPI backend and a disposable MongoDB). None of them
 # needs a secret or reaches AWS: the health endpoints touch no AWS service.
@@ -125,9 +125,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # 20 is the floor Next.js 16 declares (engines.node >= 20.9.0); 24 is
-        # the development environment.
-        node-version: ["20", "24"]
+        # 22 is the oldest supported line (engines.node in package.json); the test
+        # toolchain (jsdom 31, undici 8, Vitest 5) does not run on Node 20.
+        # 24 is the development environment.
+        node-version: ["22", "24"]
     defaults:
       run:
         working-directory: frontend

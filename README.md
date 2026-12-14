@@ -208,7 +208,7 @@ uvicorn app:app --host 0.0.0.0 --port 8000
 cd backend && python worker.py
 ```
 
-Frontend (Windows PowerShell; Node 20.9+):
+Frontend (Windows PowerShell; Node 22.22.2+ or 24.15+; 24 recommended):
 
 ```powershell
 cd frontend
@@ -281,7 +281,7 @@ No test calls real AWS or incurs cost. Every external service is stubbed.
 `.github/workflows/ci.yml` runs the backend suite on Python 3.11 and 3.14 (the
 range `requirements.txt` declares, 3.11 being the Dockerfile's base image) with
 FFmpeg and a MongoDB service installed, the frontend's lint, format, type,
-unit and build checks on Node 20 and 24, the mocked Playwright suites, and one
+unit and build checks on Node 22 and 24, the mocked Playwright suites, and one
 Playwright journey against the real backend with a disposable MongoDB.
 
 `.github/workflows/security.yml` runs `pip-audit` (advisory-only, with the
