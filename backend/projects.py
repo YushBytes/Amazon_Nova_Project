@@ -102,11 +102,10 @@ async def create_project(data: ProjectCreate, user: dict = Depends(require_clien
     
     try:
         table.put_item(Item=item)
-    except Exception as e:
-        # In a real scenario, check if table exists or use fallback
-        print(f"DynamoDB Error: {e}")
-        # For POC/Dev without real table, we might just return the object
-        # raise HTTPException(status_code=500, detail="Failed to persist to DynamoDB")
+    except (BotoCoreError, ClientError):
+        # A project that was not saved must not be reported as created.
+        logger.exception("DynamoDB put_item failed for a new project")
+        raise HTTPException(status_code=502, detail="Project store unavailable")
 
     return ProjectResponse(**item)
 
@@ -118,10 +117,11 @@ async def get_marketplace(user: dict = Depends(get_current_user)):
         response = table.scan(
             FilterExpression=Attr("status").eq("SUBMITTED")
         )
-        return [ProjectResponse(**item) for item in response.get("Items", [])]
-    except Exception as e:
-        print(f"DynamoDB Error: {e}")
-        return []
+    except (BotoCoreError, ClientError):
+        # An unreadable store is an error, not an empty marketplace.
+        logger.exception("DynamoDB scan failed for the marketplace")
+        raise HTTPException(status_code=502, detail="Project store unavailable")
+    return [ProjectResponse(**item) for item in response.get("Items", [])]
 
 @router.patch("/{project_id}/accept")
 async def accept_project(project_id: str, user: dict = Depends(require_agent)):
@@ -231,28 +231,26 @@ async def client_review(project_id: str, data: ReviewAction, user: dict = Depend
             ExpressionAttributeValues=expr_vals,
             ExpressionAttributeNames={"#s": "status"}
         )
-        return {"status": new_status, "message": f"Project {data.action.lower()}ed"}
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+    except (BotoCoreError, ClientError):
+        # Never echo the exception: botocore messages carry table names, ARNs
+        # and account ids. Anything that is not an AWS error propagates to the
+        # app's catch-all handler, which logs it and answers a generic 500.
+        logger.exception("DynamoDB update_item failed for a project review")
+        raise HTTPException(status_code=502, detail="Project store unavailable")
+    return {"status": new_status, "message": f"Project {data.action.lower()}ed"}
 
 class ChatRequest(BaseModel):
     message: str
 
-@router.post("/{project_id}/chat")
+@router.post("/{project_id}/chat", responses={501: {"description": "Not implemented"}})
 async def ai_chat(project_id: str, request: ChatRequest, user: dict = Depends(get_current_user)):
+    """Not implemented. Returns 501.
+
+    This route used to return a hardcoded "AI" assessment of the project with
+    no model call (upgrade Phase 1 audit). Until a real model-backed chat
+    exists it says so. The participant check still runs first, so a
+    non-participant gets the same 404 as for a project that does not exist.
     """
-    Simulates a chat with Amazon Nova about the project/video quality.
-    """
-    # 1. Get project context, but only for a participant in this project.
-    #    Without this check any authenticated user could read any project's
-    #    requirements by supplying its id.
     item = _fetch_project(project_id)
     _require_participant(item, user)
-
-    # 2. Construct Prompt for Nova Pro (Placeholder for Bedrock call)
-    # The prompt would include the video requirements, the analysis report, and the user's message.
-    # For now, we return a simulated agentic response.
-    
-    response_msg = f"Based on the video requirements: '{item.get('requirements')}', the reel seems to align well. Regarding your question: '{request.message}', the AI detected minor lighting issues in the intro but they are within compliance range."
-
-    return {"response": response_msg}
+    raise HTTPException(status_code=501, detail="Project chat is not implemented")

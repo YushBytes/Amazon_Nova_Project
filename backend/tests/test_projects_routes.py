@@ -165,6 +165,70 @@ def test_marketplace_requires_authentication(client, table):
 
 
 # --------------------------------------------------------------------------
+# store failures must not look like success (upgrade Phase 1)
+# --------------------------------------------------------------------------
+#
+# POST /projects/ used to print a DynamoDB failure and return the project as
+# if it had been saved; GET /projects/marketplace returned [] on any error,
+# indistinguishable from "no projects". Both now fail with the same generic
+# 502 the rest of the API uses for an AWS failure.
+
+def _client_error(operation):
+    from botocore.exceptions import ClientError
+
+    return ClientError(
+        {"Error": {"Code": "ResourceNotFoundException",
+                   "Message": "Requested resource not found: Table: NovaFlowProjects"}},
+        operation,
+    )
+
+
+def test_create_project_reports_a_failed_write(client, client_headers, table):
+    table.put_item.side_effect = _client_error("PutItem")
+    r = client.post(
+        "/projects/", json={"title": "x", "requirements": "y"}, headers=client_headers
+    )
+
+    assert r.status_code == 502
+    assert r.json() == {"detail": "Project store unavailable"}
+    assert "NovaFlowProjects" not in r.text  # no botocore detail leaks
+
+
+def test_create_project_reports_an_unreachable_store(client, client_headers, table):
+    from botocore.exceptions import EndpointConnectionError
+
+    table.put_item.side_effect = EndpointConnectionError(endpoint_url="https://x")
+    r = client.post(
+        "/projects/", json={"title": "x", "requirements": "y"}, headers=client_headers
+    )
+
+    assert r.status_code == 502
+
+
+@pytest.mark.parametrize("make_error", [
+    lambda: _client_error("Scan"),
+    lambda: __import__("botocore.exceptions", fromlist=["x"]).EndpointConnectionError(
+        endpoint_url="https://x"
+    ),
+])
+def test_marketplace_failure_is_not_an_empty_list(client, agent_headers, table, make_error):
+    table.scan.side_effect = make_error()
+    r = client.get("/projects/marketplace", headers=agent_headers)
+
+    assert r.status_code == 502
+    assert r.json() == {"detail": "Project store unavailable"}
+
+
+def test_an_empty_marketplace_is_still_a_success(client, agent_headers, table):
+    """The fix must not turn a genuinely empty result into an error."""
+    table.scan.return_value = {"Items": []}
+    r = client.get("/projects/marketplace", headers=agent_headers)
+
+    assert r.status_code == 200
+    assert r.json() == []
+
+
+# --------------------------------------------------------------------------
 # route 3/6 — PATCH /projects/{id}/accept
 # --------------------------------------------------------------------------
 
@@ -270,22 +334,76 @@ def test_review_rejects_project_not_in_review_state(client, client_headers, tabl
     assert r.status_code != 200
 
 
+# Upgrade Phase 1: the review route used to answer any update failure with
+# `HTTPException(500, detail=str(e))`, sending raw exception text - botocore
+# messages carry table names, ARNs and account ids - to the client.
+
+_SENSITIVE = (
+    "arn:aws:dynamodb:us-east-1:123456789012:table/NovaFlowProjects "
+    "is not authorized for UpdateItem"
+)
+
+
+def _reviewable(table):
+    table.get_item.return_value = {
+        "Item": _project_item(status="CLIENT_REVIEW", client_id="client_user")
+    }
+
+
+def test_review_store_failure_is_sanitized(client, client_headers, table, caplog):
+    from botocore.exceptions import ClientError
+
+    _reviewable(table)
+    table.update_item.side_effect = ClientError(
+        {"Error": {"Code": "AccessDeniedException", "Message": _SENSITIVE}},
+        "UpdateItem",
+    )
+    with caplog.at_level("ERROR", logger="projects"):
+        r = client.post(
+            f"/projects/{PROJECT_ID}/review",
+            json={"action": "APPROVE"},
+            headers=client_headers,
+        )
+
+    assert r.status_code == 502
+    assert r.json() == {"detail": "Project store unavailable"}
+    for fragment in ("arn:aws", "123456789012", "NovaFlowProjects", "AccessDenied"):
+        assert fragment not in r.text
+    # Diagnosed on the server instead: a logged traceback, not a client message.
+    assert any(rec.exc_info for rec in caplog.records if rec.name == "projects")
+
+
+def test_review_unexpected_failure_is_a_generic_500(client_headers, table):
+    """A non-AWS error must reach the app's catch-all handler, not the client."""
+    _reviewable(table)
+    table.update_item.side_effect = RuntimeError(f"internal detail: {_SENSITIVE}")
+    quiet_client = TestClient(app_module.app, raise_server_exceptions=False)
+
+    r = quiet_client.post(
+        f"/projects/{PROJECT_ID}/review",
+        json={"action": "APPROVE"},
+        headers=client_headers,
+    )
+
+    assert r.status_code == 500
+    assert r.json() == {"detail": "Internal server error"}
+    assert "internal detail" not in r.text and "arn:aws" not in r.text
+
+
 # --------------------------------------------------------------------------
 # route 6/6 — POST /projects/{id}/chat
 # --------------------------------------------------------------------------
 
-def test_chat_returns_a_response_for_an_authenticated_user(
-    client, client_headers, table
-):
+def test_chat_is_not_implemented_for_a_participant(client, client_headers, table):
+    """Upgrade Phase 1: this used to return a fabricated "AI" reply (200)."""
     r = client.post(
         f"/projects/{PROJECT_ID}/chat",
         json={"message": "Is the intro on brand?"},
         headers=client_headers,
     )
 
-    assert r.status_code == 200, r.text
-    assert isinstance(r.json()["response"], str)
-    assert r.json()["response"]
+    assert r.status_code == 501, r.text
+    assert "response" not in r.json()
 
 
 def test_chat_requires_authentication(client, table):

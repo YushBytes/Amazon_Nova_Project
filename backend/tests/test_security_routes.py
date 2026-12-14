@@ -344,23 +344,51 @@ def test_non_participant_cannot_read_a_project_brief_via_chat(
     assert "30s vertical cut" not in response.text
 
 
-def test_participant_can_use_chat(client, fake_db, alice_client, project_table):
+def test_participant_is_told_chat_is_not_implemented(
+    client, fake_db, alice_client, project_table
+):
+    """Upgrade Phase 1: chat used to return a fabricated 'AI' assessment.
+
+    No model is called anywhere on this path, so the only truthful answer is
+    501. The ownership check still runs first (see the 404 test above).
+    """
     response = client.post(
         f"/projects/{PROJECT_ID}/chat",
         json={"message": "how is it looking?"},
         headers=alice_client,
     )
-    assert response.status_code == 200
-    assert response.json()["response"]
+    assert response.status_code == 501
+    assert response.json() == {"detail": "Project chat is not implemented"}
+    # The exact fabricated phrases must never come back.
+    for invented in ("lighting issues", "align well", "within compliance range"):
+        assert invented not in response.text
+    # Nothing from the project leaks into the refusal either.
+    assert "30s vertical cut" not in response.text
 
 
-def test_assigned_agent_can_use_chat(client, fake_db, agent_headers, project_table):
+def test_assigned_agent_is_told_chat_is_not_implemented(
+    client, fake_db, agent_headers, project_table
+):
     response = client.post(
         f"/projects/{PROJECT_ID}/chat",
         json={"message": "any notes?"},
         headers=agent_headers,
     )
-    assert response.status_code == 200
+    assert response.status_code == 501
+
+
+def test_execute_is_not_implemented_for_an_authenticated_caller(client, alice_client):
+    """Upgrade Phase 1: /execute called a Strands method that does not exist
+    and returned a 500 on every request. Until Phase 6 builds a real agent it
+    says so plainly - and never reaches a model."""
+    response = client.post("/execute", json={"goal": "do a thing"}, headers=alice_client)
+    assert response.status_code == 501
+    assert response.json() == {"detail": "Agent execution is not implemented"}
+    assert "steps" not in response.json()
+
+
+def test_execute_still_requires_authentication(client):
+    assert client.post("/execute", json={"goal": "x"}).status_code == 401
 
 
 def test_non_owning_client_cannot_review_a_project(client, fake_db, project_table):

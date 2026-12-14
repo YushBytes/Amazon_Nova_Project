@@ -26,12 +26,7 @@ from fastapi import (
 from fastapi.concurrency import run_in_threadpool
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
-from pydantic import BaseModel
 import uvicorn
-
-# Actual imports for orchestrator and automation
-from orchestrator import NovaFlowOrchestrator
-from automation import NovaFlowAutomation
 
 # Import routers
 import aws_clients
@@ -223,9 +218,6 @@ app.include_router(projects_router)
 # policy and appears in one OpenAPI schema.
 app.include_router(remediation_router)
 
-orchestrator = NovaFlowOrchestrator()
-automation = NovaFlowAutomation()
-
 
 # ---------------------------------------------------------------------------
 # Error handling
@@ -410,18 +402,18 @@ async def health_worker(response: Response):
 
 
 # ---------------------------------------------------------------------------
-# Goal decomposition
+# Agent execution - not implemented until upgrade Phase 6
 # ---------------------------------------------------------------------------
+#
+# This route used to hand the goal to orchestrator.py, which called a Strands
+# method that does not exist (500 on every call) and was designed to plan
+# browser steps - a scope the owner removed (ADR 0005). It stays authenticated
+# and answers 501 so no client can mistake it for a working agent.
 
-class GoalRequest(BaseModel):
-    goal: str
-
-
-@app.post("/execute")
-async def execute_goal(request: GoalRequest, user: dict = Depends(get_current_user)):
-    """Decompose a goal. Authenticated: it spends model capacity."""
-    steps = await orchestrator.decompose_goal(request.goal)
-    return {"goal": request.goal, "steps": steps, "status": "plan_generated"}
+@app.post("/execute", responses={501: {"description": "Not implemented"}})
+async def execute_goal(user: dict = Depends(get_current_user)):
+    """Not implemented. Returns 501 until the Phase 6 agent layer exists."""
+    raise HTTPException(status_code=501, detail="Agent execution is not implemented")
 
 
 # ---------------------------------------------------------------------------

@@ -76,6 +76,38 @@ def test_multipart_declared_for_file_uploads():
     assert "python-multipart" in _declared_packages()
 
 
+def _pins(path):
+    """{package: version} for every `name==version` line (extras stripped)."""
+    pins = {}
+    for raw in path.read_text(encoding="utf-8").splitlines():
+        m = re.match(r"^([A-Za-z0-9._-]+)(?:\[[^\]]*\])?==([^\s;\\]+)", raw.strip())
+        if m:
+            pins[m.group(1).lower()] = m.group(2)
+    return pins
+
+
+@pytest.mark.parametrize("source,lock", [
+    ("requirements.txt", "requirements.lock"),
+    ("requirements.txt", "requirements-dev.lock"),
+    ("requirements-dev.txt", "requirements-dev.lock"),
+])
+def test_lock_files_match_the_declared_pins(source, lock):
+    """ADR 0004: CI, Docker and local setup install from the hashed locks.
+
+    Editing a pin in a .txt file without regenerating the locks would leave
+    every install on the OLD version while the manifest claims the new one.
+    Regenerate with the commands in docs/security/DEPENDENCY_SECURITY.md §7.
+    """
+    declared = _pins(REQUIREMENTS.parent / source)
+    locked = _pins(REQUIREMENTS.parent / lock)
+    stale = {
+        name: (version, locked.get(name))
+        for name, version in declared.items()
+        if locked.get(name) != version
+    }
+    assert not stale, f"{lock} is out of date with {source}: {stale}"
+
+
 def test_every_requirement_is_version_pinned():
     """Direct dependencies are pinned so builds are reproducible."""
     unpinned = []
@@ -111,7 +143,6 @@ def test_dependency_module_imports(module):
         "extractor",
         "image_provider",
         "job_state",
-        "orchestrator",
         "ownership",
         "pipeline",
         "projects",
@@ -232,6 +263,16 @@ REMOVED_MODULES = {
     "check_count.py": "throwaway debug script hardcoded to video_id='test_8k_v2'",
     "debug_probe.py": "throwaway FFmpeg probe debug script",
     "aws_config.py": "never imported; built an unused Step Functions client at import time",
+    # Upgrade Phase 1: browser automation was removed from the product scope.
+    "automation.py": (
+        "Nova Act browser automation; nova_act was never installed, so it ran a "
+        "mock that reported every action as a success"
+    ),
+    "orchestrator.py": (
+        "decomposed goals into browser steps via Strands Agent.run, which does "
+        "not exist - /execute returned 500 on every call. Phase 6 builds a real "
+        "agent layer; see docs/architecture/decisions/0005"
+    ),
 }
 
 
@@ -240,7 +281,7 @@ def test_removed_module_is_absent(filename):
     """A deleted legacy module must not reappear."""
     path = BACKEND_DIR / filename
     assert not path.exists(), (
-        f"{filename} was removed in Phase 5 ({REMOVED_MODULES[filename]}); "
+        f"{filename} was deliberately removed ({REMOVED_MODULES[filename]}); "
         f"it is back at {path}. If it is genuinely needed again, that is a "
         f"decision to record, not a file to restore quietly."
     )
