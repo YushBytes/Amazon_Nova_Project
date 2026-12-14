@@ -1,0 +1,175 @@
+/* NovaFlow design tokens — the implementation of DESIGN.md. Change DESIGN.md
+   first, then this file. Components use these tokens only. */
+@import "tailwindcss";
+
+@theme {
+  /* Remove Tailwind's default palette: a raw colour utility (bg-blue-500)
+     cannot compile, so only the tokens below exist. */
+  --color-*: initial;
+  --color-transparent: transparent;
+  --color-current: currentColor;
+
+  /* §2.1 Paper */
+  --color-canvas: #f5f3ee;
+  --color-sunken: #ece9e1;
+  --color-raised: #fbfaf7;
+  --color-ink: #15140f;
+  --color-ink-2: #3a3830;
+  --color-muted: #625e54;
+  --color-rule: #d8d3c7;
+  --color-control: #807a6e;
+  --color-accent: #b82d1b;
+  --color-accent-soft: rgb(184 45 27 / 0.09);
+  --color-success: #1b6e45;
+  --color-warning: #935700;
+  --color-danger: #b82d1b;
+  --color-info: #2949a8;
+  --color-focus: #15140f;
+  --color-scrim: rgb(21 20 15 / 0.45);
+
+  /* §2.2 Viewer (video surfaces only) */
+  --color-viewer: #0a0b0d;
+  --color-viewer-raised: #15181d;
+  --color-viewer-text: #ecedee;
+  --color-viewer-muted: #9ba1aa;
+  --color-viewer-dim: #80868f;
+  --color-viewer-rule: #646a74;
+  --color-viewer-finding: #ff5a36;
+  --color-viewer-focus: #f5f3ee;
+
+  /* §3 Families (set by next/font in app/layout.tsx) */
+  --font-serif: var(--font-newsreader), Georgia, "Times New Roman", serif;
+  --font-sans: var(--font-plex-sans), system-ui, sans-serif;
+  --font-mono: var(--font-plex-mono), ui-monospace, "Cascadia Mono", monospace;
+
+  /* §5 Shape */
+  --radius-none: 0;
+  --radius-sm: 2px;
+  --radius-full: 9999px;
+  --shadow-overlay: 0 1px 2px rgb(21 20 15 / 0.08), 0 12px 32px rgb(21 20 15 / 0.16);
+
+  /* §7 Motion */
+  --duration-micro: 120ms;
+  --duration-base: 200ms;
+  --duration-enter: 320ms;
+  --duration-exit: 160ms;
+  --ease-out: cubic-bezier(0.2, 0.7, 0.1, 1);
+  --ease-in: cubic-bezier(0.4, 0, 1, 1);
+
+  /* §4 Layout */
+  --container-marketing: 1200px;
+  --container-app: 1280px;
+  --container-prose: 68ch;
+}
+
+/* §3 Type roles. One utility per role keeps family, size, leading and
+   tracking together so they cannot drift apart. */
+@utility type-display {
+  font-family: var(--font-serif);
+  font-size: clamp(2.75rem, 6vw + 1rem, 5.5rem);
+  line-height: 0.98;
+  letter-spacing: -0.025em;
+  font-weight: 400;
+}
+@utility type-h1 {
+  font-family: var(--font-serif);
+  font-size: clamp(2.25rem, 3vw + 1rem, 3.5rem);
+  line-height: 1.05;
+  letter-spacing: -0.02em;
+  font-weight: 400;
+}
+@utility type-h2 {
+  font-family: var(--font-serif);
+  font-size: clamp(1.75rem, 2vw + 1rem, 2.75rem);
+  line-height: 1.1;
+  letter-spacing: -0.015em;
+  font-weight: 400;
+}
+@utility type-h3 {
+  font-family: var(--font-serif);
+  font-size: 1.375rem;
+  line-height: 1.25;
+  font-weight: 500;
+}
+@utility type-h4 {
+  font-family: var(--font-sans);
+  font-size: 1.0625rem;
+  line-height: 1.35;
+  font-weight: 600;
+}
+@utility type-lede {
+  font-family: var(--font-serif);
+  font-size: 1.25rem;
+  line-height: 1.5;
+}
+@utility type-body {
+  font-family: var(--font-sans);
+  font-size: 1rem;
+  line-height: 1.6;
+}
+@utility type-small {
+  font-family: var(--font-sans);
+  font-size: 0.875rem;
+  line-height: 1.5;
+}
+@utility type-label {
+  font-family: var(--font-sans);
+  font-size: 0.875rem;
+  line-height: 1.25;
+  font-weight: 500;
+}
+@utility type-caption {
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  line-height: 1.3;
+  font-weight: 500;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+@utility type-data {
+  font-family: var(--font-mono);
+  font-size: 0.8125rem;
+  line-height: 1.4;
+  font-variant-numeric: tabular-nums;
+}
+
+@layer base {
+  html {
+    background: var(--color-canvas);
+    color: var(--color-ink);
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+  body {
+    font-family: var(--font-sans);
+    font-size: 1rem;
+    line-height: 1.6;
+    min-height: 100dvh;
+  }
+  ::selection {
+    background: var(--color-accent-soft);
+  }
+  /* §6 Focus: always visible, never removed without replacement. */
+  :focus-visible {
+    outline: 2px solid var(--color-focus);
+    outline-offset: 2px;
+  }
+  .viewer :focus-visible {
+    outline-color: var(--color-viewer-focus);
+  }
+  a {
+    color: inherit;
+  }
+}
+
+/* §7 Reduced motion: remove transforms and loops; state changes are instant. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
