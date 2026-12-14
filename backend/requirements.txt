@@ -41,7 +41,7 @@ argon2-cffi==25.1.0
 
 # --- AWS (S3, DynamoDB, Bedrock) ---
 # Imported by analyzer.py, app.py, extractor.py, projects.py, source_store.py,
-# video_stitcher.py, safety.py and automation.py. Its absence from this manifest
+# video_stitcher.py and safety.py. Its absence from this manifest
 # previously made the backend unimportable from a clean install, because app.py
 # imports projects.py which imports boto3.
 boto3==1.43.114
@@ -54,7 +54,8 @@ boto3==1.43.114
 # removed in Phase 5.
 motor==3.7.1
 pymongo==4.19.0
-dnspython==2.9.0
+# 2.9.2 fixes GHSA-vvf4-9x63-8xvv (zone-file WKS parsing); pymongo needs >=2.7,<3.
+dnspython==2.9.2
 
 # --- video processing ---
 # Pillow was removed in Phase 5. Its only importer was audit_manager.py, the
@@ -66,8 +67,11 @@ ffmpeg-python==0.2.0
 # --- configuration ---
 python-dotenv==1.2.4
 
-# --- agent orchestration ---
-# Used by orchestrator.py for the /execute route. orchestrator.py falls back to
-# stub classes when this import fails; that fallback is a known issue tracked
-# for a later phase. Retained here because it was already a declared dependency.
-strands-agents==1.61.1
+# --- agent orchestration (reserved for upgrade Phase 6) ---
+# Nothing imports this today: orchestrator.py (browser-step planning, broken)
+# was removed with the browser-automation scope in upgrade Phase 1 (ADR 0005),
+# and /execute answers 501. Kept, by owner decision, as the candidate agent
+# framework for Phase 6. 1.69.0 allows mcp<2.4, which admits the fixed mcp
+# 2.2+ (five GHSAs); 1.61.1 capped mcp<2.2. A passing suite says nothing about
+# agent behaviour - no test exercises Strands.
+strands-agents==1.69.0
