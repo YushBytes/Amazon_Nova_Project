@@ -1,0 +1,78 @@
+import { Badge } from "@/components/ui/badge";
+import type { Tone } from "@/components/ui/tone";
+import { Section } from "./section";
+
+// Each state is the truth as of upgrade Phase 1 (docs/architecture/*).
+const STEPS: ReadonlyArray<{ n: string; title: string; body: string; state: string; tone: Tone }> =
+  [
+    {
+      n: "01",
+      title: "Upload",
+      body: "The video is stored privately under your account. Ids cannot be guessed, and another user cannot read it.",
+      state: "Built",
+      tone: "success",
+    },
+    {
+      n: "02",
+      title: "Analyze",
+      body: "Frames are sampled once per second and each is examined by Amazon Nova Pro through Amazon Bedrock.",
+      state: "Built · not yet run on live AWS",
+      tone: "warning",
+    },
+    {
+      n: "03",
+      title: "Review",
+      body: "Every finding keeps its timestamp, region and the confidence the model reported — or says none was given.",
+      state: "Built (API)",
+      tone: "success",
+    },
+    {
+      n: "04",
+      title: "Remediate",
+      body: "You approve a correction; NovaFlow renders a new video with the region covered by a scaled overlay. It does not inpaint, and the original is never modified.",
+      state: "Built · overlay only",
+      tone: "success",
+    },
+    {
+      n: "05",
+      title: "Verify",
+      body: "The corrected video is analysed again from scratch. Only that evidence can mark a correction verified.",
+      state: "Built",
+      tone: "success",
+    },
+    {
+      n: "06",
+      title: "Policies & knowledge",
+      body: "Your own brand rules and guideline documents shaping the analysis, with retrieval over them.",
+      state: "Planned · Phases 4–5",
+      tone: "neutral",
+    },
+  ];
+
+export function Method() {
+  return (
+    <Section
+      id="method"
+      number="01"
+      label="Method"
+      title="Five stages, each with a state you can read."
+      intro="Compliance work fails quietly when a tool guesses. NovaFlow records what it did at every step, and a person approves every change."
+    >
+      <ol className="border-ink border-t">
+        {STEPS.map((step) => (
+          <li
+            key={step.n}
+            className="border-rule grid gap-x-6 gap-y-2 border-b py-5 md:grid-cols-[3rem_14rem_1fr] md:items-baseline"
+          >
+            <span className="type-data text-muted">{step.n}</span>
+            <div className="flex flex-col items-start gap-2">
+              <h3 className="type-h3">{step.title}</h3>
+              <Badge tone={step.tone}>{step.state}</Badge>
+            </div>
+            <p className="type-body text-ink-2 max-w-prose">{step.body}</p>
+          </li>
+        ))}
+      </ol>
+    </Section>
+  );
+}
