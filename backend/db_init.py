@@ -117,7 +117,13 @@ async def ensure_user_indexes(database=None, *, strict: bool = False) -> bool:
 
     # Safe to create. create_index is idempotent for an identical spec.
     await collection.create_index("username", unique=True)
-    logger.info("users.username unique index is in place")
+    # Phase 2: email is the sign-in identifier for new accounts. Partial,
+    # because pre-Phase 2 accounts have no email and a plain unique index
+    # would treat every missing value as the same duplicate null.
+    await collection.create_index(
+        "email", unique=True, partialFilterExpression={"email": {"$type": "string"}}
+    )
+    logger.info("users.username and users.email unique indexes are in place")
     return True
 
 
@@ -179,6 +185,14 @@ async def initialize_database(*, strict: bool = False) -> dict[str, bool]:
     except Exception:
         results["remediation_indexes"] = False
         logger.warning("Could not create remediation indexes", exc_info=False)
+
+    for step, module_name in (("session_indexes", "sessions"), ("project_indexes", "project_repo")):
+        try:
+            results[step] = True
+            await __import__(module_name).ensure_indexes(database)
+        except Exception:
+            results[step] = False
+            logger.warning("Could not create %s", step.replace("_", " "), exc_info=False)
 
     try:
         results["user_index"] = await ensure_user_indexes(database, strict=strict)

@@ -23,6 +23,7 @@ from fastapi.testclient import TestClient
 import app as app_module
 import auth
 import video_repo
+from conftest import media_token_for, session_headers
 
 GOOD_PASSWORD = "a-sufficiently-long-password"
 
@@ -42,8 +43,8 @@ def client():
 
 
 @pytest.fixture
-def alice():
-    return {"Authorization": f"Bearer {auth.create_access_token('alice', 'client')}"}
+def alice(fake_db):
+    return session_headers(None, 'alice', 'client')
 
 
 def _upload(client, headers, filename, content=b"fake-video-bytes", content_type="video/mp4"):
@@ -277,7 +278,7 @@ def test_another_users_media_token_cannot_read_this_video(
     client, upload_dir, fake_db, alice
 ):
     body = _upload(client, alice, "clip.mp4").json()
-    mallory_token = auth.create_media_token("mallory", body["video_id"])
+    mallory_token = media_token_for("mallory", body["video_id"])
 
     response = client.get(
         f"/uploads/{body['filename']}?access_token={mallory_token}"
@@ -291,7 +292,7 @@ def test_media_token_for_one_video_cannot_read_another(
     first = _upload(client, alice, "one.mp4").json()
     second = _upload(client, alice, "two.mp4").json()
 
-    token_for_first = auth.create_media_token("alice", first["video_id"])
+    token_for_first = media_token_for("alice", first["video_id"])
     response = client.get(
         f"/uploads/{second['filename']}?access_token={token_for_first}"
     )
@@ -303,7 +304,8 @@ def test_session_token_is_not_accepted_as_a_media_token(
 ):
     """Scope separation at the HTTP layer."""
     body = _upload(client, alice, "clip.mp4").json()
-    session_token = auth.create_access_token("alice", "client")
+    # The raw session cookie value - the browser's credential for the API.
+    session_token = alice["Cookie"].split("=", 1)[1]
 
     response = client.get(
         f"/uploads/{body['filename']}?access_token={session_token}"
@@ -312,7 +314,7 @@ def test_session_token_is_not_accepted_as_a_media_token(
 
 
 def test_media_path_traversal_is_refused(client, upload_dir, fake_db, alice):
-    token = auth.create_media_token("alice", "vid_abcd1234")
+    token = media_token_for("alice", "vid_abcd1234")
     for probe in ["../config.py", "..%2fconfig.py", "vid_abcd1234.mp4/../../x"]:
         response = client.get(f"/uploads/{probe}?access_token={token}")
         assert response.status_code == 404, f"{probe} -> {response.status_code}"

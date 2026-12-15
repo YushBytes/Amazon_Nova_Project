@@ -27,7 +27,8 @@ OBJECT PREFIX LAYOUT
 
     sources/{video_id}/source.{ext}            uploaded source video (4.1)
     frames/{video_id}/frame_{n:04d}.jpg        extracted frames
-    raw/{project_id}/{agent}/reel.mp4          agent reel upload (projects.py)
+    raw/{project_id}/{agent}/reel.mp4          retired agent reel upload; nothing
+                                               writes here since upgrade Phase 2
     remediation-assets/{rem_id}/asset.{ext}    replacement image (Phase 9)
     remediated/{out_video_id}/output.{ext}     reconstructed video (Phase 9)
 
@@ -136,11 +137,6 @@ def frame_key(video_id: str, frame_number: int) -> str:
     return f"{FRAME_PREFIX}/{video_id}/frame_{frame_number:04d}.jpg"
 
 
-def raw_reel_key(project_id: str, agent_id: str) -> str:
-    """Object key for an agent's reel upload against a project."""
-    return f"{RAW_PREFIX}/{project_id}/{agent_id}/reel.mp4"
-
-
 def remediation_asset_key(remediation_id: str, extension: str) -> str:
     """Object key for one remediation's replacement asset (Phase 9).
 
@@ -175,11 +171,10 @@ def frames_table_name() -> str:
 
 
 def projects_table_name() -> str:
-    """Projects and their submissions. PK project_id (S), SK sk (S).
+    """The retired DynamoDB project table. PK project_id (S), SK sk (S).
 
-    Previously hardcoded in `projects.py`. Now overridable like every other
-    resource name, so a staging deployment does not have to share the
-    production table.
+    Since upgrade Phase 2 the API stores projects in MongoDB; only
+    `migrate_projects.py` reads this table, to copy old records across.
     """
     return (os.getenv("DYNAMODB_PROJECTS_TABLE") or DEFAULT_PROJECTS_TABLE).strip()
 
@@ -202,6 +197,5 @@ __all__ = (
     "frames_table_name",
     "media_bucket",
     "projects_table_name",
-    "raw_reel_key",
     "source_key",
 )

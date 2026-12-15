@@ -22,7 +22,10 @@ SYNTHETIC_GOOD_KEY = "unit-test-signing-key-long-enough-0123456789abcdef"
 
 @pytest.fixture(autouse=True)
 def _clean_settings(monkeypatch):
-    """Each test resolves configuration from scratch."""
+    """Each test resolves configuration from scratch. A production deployment
+    must also declare its project-store cutover; the tests about OTHER settings
+    declare the common case so that requirement does not mask what they test."""
+    monkeypatch.setenv("PROJECT_STORE_CUTOVER", "none")
     config.reset_settings_cache()
     yield
     config.reset_settings_cache()
@@ -512,3 +515,27 @@ def test_the_model_id_error_names_the_variable_not_a_guess(monkeypatch):
     with pytest.raises(config.ConfigurationError) as excinfo:
         config.load_bedrock_model_id()
     assert "BEDROCK_MODEL_ID" in str(excinfo.value)
+
+
+# ---------------------------------------------------------------------------
+# Upgrade Phase 2: no silent switch to an empty project store
+# ---------------------------------------------------------------------------
+
+def test_production_requires_a_declared_project_store_cutover(monkeypatch):
+    monkeypatch.setenv("NOVAFLOW_ENV", "production")
+    monkeypatch.setenv("JWT_SECRET_KEY", SYNTHETIC_GOOD_KEY)
+    monkeypatch.setenv("S3_BUCKET_NAME", "novaflow-prod-media-example")
+    monkeypatch.delenv("PROJECT_STORE_CUTOVER")
+    with pytest.raises(config.ConfigurationError, match="PROJECT_STORE_CUTOVER"):
+        config.Settings()
+    monkeypatch.setenv("PROJECT_STORE_CUTOVER", "maybe")
+    with pytest.raises(config.ConfigurationError):
+        config.Settings()
+    for value in ("none", "verified", " Verified "):
+        monkeypatch.setenv("PROJECT_STORE_CUTOVER", value)
+        assert config.Settings().project_store_cutover == value.strip().lower()
+
+
+def test_development_defaults_to_no_legacy_project_store(monkeypatch):
+    monkeypatch.delenv("PROJECT_STORE_CUTOVER")
+    assert config.Settings().project_store_cutover == "none"

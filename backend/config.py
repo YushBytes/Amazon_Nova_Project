@@ -6,13 +6,15 @@ hardcoded, logged, or written to disk.
 Environment variables (names only; never commit values):
 
     NOVAFLOW_ENV            "development" (default) | "production"
-    JWT_SECRET_KEY          HMAC signing key for access tokens.
+    JWT_SECRET_KEY          HMAC signing key for media-playback tokens.
                             REQUIRED in production. In development, an
                             ephemeral per-process key is generated when unset.
+                            Browser sessions are opaque random values and are
+                            not signed with it.
     JWT_ALGORITHM           Optional. Default HS256. Restricted to an allowlist.
-    ACCESS_TOKEN_EXPIRE_MINUTES
-                            Optional. Default 1440 (24h), preserving the
-                            previous session lifetime.
+    SESSION_IDLE_MINUTES    Optional. Default 1440 (24h) without activity.
+    SESSION_ABSOLUTE_MINUTES
+                            Optional. Default 10080 (7 days) after sign-in.
     MAX_UPLOAD_BYTES        Optional. Default 104857600 (100 MiB).
     MAX_VIDEO_DURATION_SECONDS
                             Optional. Longest clip accepted for analysis.
@@ -43,6 +45,12 @@ Environment variables (names only; never commit values):
                             Default "5/minute;20/hour".
     RATE_LIMIT_SIGNUP       Optional. Limit string for POST /auth/signup.
                             Default "3/minute;10/hour".
+    RATE_LIMIT_PASSWORD     Optional. Limit string for POST /auth/password.
+                            Default "5/minute;20/hour".
+    LOGIN_FAILURES_PER_ACCOUNT
+                            Optional. Failed sign-ins allowed per login
+                            identifier, from any address. Default
+                            "10/15 minutes" (a moving window, not a lockout).
     TRUSTED_PROXY_COUNT     Optional. Number of trusted reverse proxies in
                             front of the app. 0 (default) means
                             X-Forwarded-For is IGNORED entirely.
@@ -180,7 +188,7 @@ def load_jwt_secret() -> str:
 
     logger.warning(
         "JWT_SECRET_KEY is not set; generated an ephemeral development key. "
-        "Sessions will not survive a restart. Set JWT_SECRET_KEY for stable "
+        "Video playback links will not survive a restart. Set JWT_SECRET_KEY for stable "
         "local sessions, and always set it outside development."
     )
     return secrets.token_urlsafe(48)
@@ -220,10 +228,33 @@ def load_media_token_ttl_minutes() -> int:
     return _int_env("MEDIA_TOKEN_TTL_MINUTES", 15, minimum=1)
 
 
-def load_token_lifetime_minutes() -> int:
-    # Default preserves the previous 24-hour session so existing logins behave
-    # the same way.
-    return _int_env("ACCESS_TOKEN_EXPIRE_MINUTES", 60 * 24)
+# ---------------------------------------------------------------------------
+# Browser sessions (upgrade Phase 2, ADR 0007)
+# ---------------------------------------------------------------------------
+
+# A session ends at whichever comes first: no activity for the idle lifetime,
+# or the absolute lifetime since sign-in. Activity never extends the absolute
+# lifetime.
+DEFAULT_SESSION_IDLE_MINUTES = 24 * 60
+DEFAULT_SESSION_ABSOLUTE_MINUTES = 7 * 24 * 60
+
+
+def load_session_idle_minutes() -> int:
+    return _int_env("SESSION_IDLE_MINUTES", DEFAULT_SESSION_IDLE_MINUTES, minimum=5)
+
+
+def load_session_absolute_minutes() -> int:
+    return _int_env(
+        "SESSION_ABSOLUTE_MINUTES", DEFAULT_SESSION_ABSOLUTE_MINUTES, minimum=5
+    )
+
+
+def session_cookie_name(production: bool) -> str:
+    """The `__Host-` prefix makes the browser refuse the cookie unless it is
+    Secure, host-only (no Domain) and Path=/. Browsers will not store a Secure
+    cookie set over plain http, so development uses an unprefixed name.
+    """
+    return "__Host-novaflow_session" if production else "novaflow_session"
 
 
 # ---------------------------------------------------------------------------
@@ -806,6 +837,12 @@ ALLOWED_UPLOAD_CONTENT_TYPES = frozenset(
 # walk around. Signup is lower still: a legitimate visitor registers once.
 DEFAULT_RATE_LIMIT_LOGIN = "5/minute;20/hour"
 DEFAULT_RATE_LIMIT_SIGNUP = "3/minute;10/hour"
+DEFAULT_RATE_LIMIT_PASSWORD = "5/minute;20/hour"
+# Failed sign-ins against ONE login identifier, from any address. Bounds a
+# distributed guessing attack on a single account. It is a moving window, not a
+# lockout: the account is usable again as soon as old failures age out, so an
+# attacker can delay a victim's sign-in for at most the window, never lock it.
+DEFAULT_LOGIN_FAILURES_PER_ACCOUNT = "10/15 minutes"
 
 
 def _bool_env(name: str, default: bool) -> bool:
@@ -862,6 +899,47 @@ def load_rate_limit_signup() -> str:
     )
 
 
+def load_rate_limit_password() -> str:
+    return _validate_limit_string(
+        "RATE_LIMIT_PASSWORD",
+        os.getenv("RATE_LIMIT_PASSWORD") or DEFAULT_RATE_LIMIT_PASSWORD,
+    )
+
+
+def load_login_failures_per_account() -> str:
+    return _validate_limit_string(
+        "LOGIN_FAILURES_PER_ACCOUNT",
+        os.getenv("LOGIN_FAILURES_PER_ACCOUNT") or DEFAULT_LOGIN_FAILURES_PER_ACCOUNT,
+    )
+
+
+# Phase 2 moved projects from DynamoDB to MongoDB. An environment that held
+# DynamoDB projects must not start serving from an empty MongoDB store, so a
+# production deployment has to declare which case it is.
+PROJECT_STORE_CUTOVER_VALUES = frozenset({"none", "verified"})
+
+
+def load_project_store_cutover() -> str:
+    """'none': this environment never stored projects in DynamoDB.
+    'verified': `migrate_projects.py --verify` exited 0 here.
+
+    Required in production (fails closed); development defaults to 'none'.
+    See docs/architecture/PROJECT_PERSISTENCE.md section 4.
+    """
+    raw = (os.getenv("PROJECT_STORE_CUTOVER") or "").strip().lower()
+    if not raw:
+        if is_production():
+            raise ConfigurationError(
+                "PROJECT_STORE_CUTOVER is required in production: 'none' if this "
+                "environment never stored projects in DynamoDB, or 'verified' after "
+                "`python migrate_projects.py --verify` exits 0."
+            )
+        return "none"
+    if raw not in PROJECT_STORE_CUTOVER_VALUES:
+        raise ConfigurationError("PROJECT_STORE_CUTOVER must be 'none' or 'verified'.")
+    return raw
+
+
 def load_trusted_proxy_count() -> int:
     """How many reverse proxies sit in front of this app.
 
@@ -908,7 +986,23 @@ class Settings:
         self.is_production = is_production()
         self.jwt_secret = load_jwt_secret()
         self.jwt_algorithm = load_algorithm()
-        self.access_token_expire_minutes = load_token_lifetime_minutes()
+        # RFC 7518 §3.2: an HMAC key must be at least as long as the hash
+        # output (32/48/64 bytes for HS256/384/512).
+        needed = {"HS256": 32, "HS384": 48, "HS512": 64}[self.jwt_algorithm]
+        if len(self.jwt_secret.encode("utf-8")) < needed:
+            raise ConfigurationError(
+                f"JWT_SECRET_KEY must be at least {needed} bytes for {self.jwt_algorithm}."
+            )
+        self.session_idle_minutes = load_session_idle_minutes()
+        self.session_absolute_minutes = load_session_absolute_minutes()
+        if self.session_idle_minutes > self.session_absolute_minutes:
+            raise ConfigurationError(
+                "SESSION_IDLE_MINUTES must not exceed SESSION_ABSOLUTE_MINUTES."
+            )
+        # Secure cookies whenever the deployment is production. Development
+        # runs over plain http on localhost, where a Secure cookie is refused.
+        self.session_cookie_secure = self.is_production
+        self.session_cookie_name = session_cookie_name(self.is_production)
         self.media_token_ttl_minutes = load_media_token_ttl_minutes()
         self.max_upload_bytes = load_max_upload_bytes()
         self.s3_bucket = load_s3_bucket()
@@ -942,7 +1036,10 @@ class Settings:
         self.rate_limit_enabled = load_rate_limit_enabled()
         self.rate_limit_login = load_rate_limit_login()
         self.rate_limit_signup = load_rate_limit_signup()
+        self.rate_limit_password = load_rate_limit_password()
+        self.login_failures_per_account = load_login_failures_per_account()
         self.trusted_proxy_count = load_trusted_proxy_count()
+        self.project_store_cutover = load_project_store_cutover()
         # API docs expose the full route surface; keep them off in production
         # unless an operator explicitly opts in.
         self.expose_docs = not self.is_production or (
@@ -955,7 +1052,9 @@ class Settings:
         return (
             f"Settings(environment={self.environment!r}, "
             f"jwt_algorithm={self.jwt_algorithm!r}, "
-            f"access_token_expire_minutes={self.access_token_expire_minutes}, "
+            f"session_idle_minutes={self.session_idle_minutes}, "
+            f"session_absolute_minutes={self.session_absolute_minutes}, "
+            f"session_cookie_name={self.session_cookie_name!r}, "
             f"media_token_ttl_minutes={self.media_token_ttl_minutes}, "
             f"max_upload_bytes={self.max_upload_bytes}, "
             f"s3_bucket={self.s3_bucket!r}, "

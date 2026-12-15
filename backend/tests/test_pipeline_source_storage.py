@@ -27,6 +27,7 @@ import source_store
 import video_repo
 from extractor import ExtractionResult
 from job_state import JobState
+from conftest import media_token_for, session_headers
 
 
 # ---------------------------------------------------------------------------
@@ -39,13 +40,13 @@ def client():
 
 
 @pytest.fixture
-def alice():
-    return {"Authorization": f"Bearer {auth.create_access_token('alice', 'client')}"}
+def alice(fake_db):
+    return session_headers(None, 'alice', 'client')
 
 
 @pytest.fixture
-def mallory():
-    return {"Authorization": f"Bearer {auth.create_access_token('mallory', 'client')}"}
+def mallory(fake_db):
+    return session_headers(None, 'mallory', 'client')
 
 
 @pytest.fixture
@@ -660,7 +661,7 @@ def test_playback_denies_another_user(client, fake_db, upload_dir, alice, mallor
     path = body["video_url"].split("/uploads/", 1)[1].split("?")[0]
 
     # Mallory's own media token for someone else's video id.
-    stolen = auth.create_media_token("mallory", body["video_id"])
+    stolen = media_token_for("mallory", body["video_id"])
     response = client.get(f"/uploads/{path}?access_token={stolen}")
     assert response.status_code == 404
 

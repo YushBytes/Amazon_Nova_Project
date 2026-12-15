@@ -957,7 +957,7 @@ async def get_output_playback(
     import os as _os
 
     base_url = _os.getenv("API_URL", "http://localhost:8000")
-    token = create_media_token(owner, str(output_video_id))
+    token = create_media_token(owner, str(output_video_id), user["sid"])
     stored_filename = (
         f"{output_video_id}.{remediation_executor.OUTPUT_EXTENSION}"
     )

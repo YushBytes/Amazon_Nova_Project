@@ -42,6 +42,7 @@ import source_store
 import video_repo
 from conftest import real_jpeg, real_png
 from remediation_state import RemediationState
+from conftest import media_token_for, session_headers
 
 VIDEO_ID = "vid_abcd1234"
 SOURCE_KEY = f"sources/{VIDEO_ID}/source.mp4"
@@ -66,16 +67,16 @@ def client():
 
 
 def _bearer(username: str, role: str = "client") -> dict:
-    return {"Authorization": f"Bearer {auth.create_access_token(username, role)}"}
+    return session_headers(None, username, role)
 
 
 @pytest.fixture
-def alice():
+def alice(fake_db):
     return _bearer("alice")
 
 
 @pytest.fixture
-def bob():
+def bob(fake_db):
     return _bearer("bob")
 
 
@@ -1112,7 +1113,7 @@ def test_another_user_cannot_read_the_output_video_itself(
     assert client.get(f"/jobs/{output_id}", headers=bob).status_code == 404
 
     # And a media token minted for Alice cannot be replayed by Bob.
-    token = auth.create_media_token("alice", output_id)
+    token = media_token_for("alice", output_id)
     served = client.get(f"/uploads/{output_id}.mp4?access_token={token}")
     # Bob has no session here at all; the token binds to Alice's subject and
     # the record's owner, so this is the token's own scope being enforced.

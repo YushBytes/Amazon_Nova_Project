@@ -541,6 +541,32 @@ def replacement_png() -> bytes:
 # In-memory MongoDB substitute
 # ---------------------------------------------------------------------------
 
+def _get_path(doc, key):
+    """Dotted-path lookup ("legacy.agent_id"), like MongoDB."""
+    value = doc
+    for part in key.split("."):
+        if not isinstance(value, dict) or part not in value:
+            return None
+        value = value[part]
+    return value
+
+
+def _has_path(doc, key):
+    value = doc
+    for part in key.split("."):
+        if not isinstance(value, dict) or part not in value:
+            return False
+        value = value[part]
+    return True
+
+
+def _apply_update(doc, update):
+    for key, value in update.get("$set", {}).items():
+        doc[key] = value
+    for key, value in update.get("$inc", {}).items():
+        doc[key] = doc.get(key, 0) + value
+
+
 class FakeCursor:
     """Supports the ``find(...).sort(...).limit(...)`` async-iteration chain."""
 
@@ -548,7 +574,11 @@ class FakeCursor:
         self._docs = list(docs)
 
     def sort(self, field, direction=1):
-        self._docs.sort(key=lambda d: d.get(field) or 0, reverse=direction == -1)
+        # Accepts sort("a", -1) and sort([("a", -1), ("b", -1)]); applied
+        # last key first so the earlier keys dominate (stable sort).
+        keys = field if isinstance(field, list) else [(field, direction)]
+        for name, order in reversed(keys):
+            self._docs.sort(key=lambda d: _get_path(d, name) or 0, reverse=order == -1)
         return self
 
     def limit(self, count):
@@ -576,6 +606,7 @@ class FakeCollection:
         self.name = name
         self.docs = []
         self.indexes = []
+        self.partial = set()
         self._counter = 0
 
     def _matches(self, doc, query):
@@ -598,10 +629,20 @@ class FakeCollection:
                 if not all(self._matches(doc, clause) for clause in expected):
                     return False
                 continue
-            actual = doc.get(key)
-            if isinstance(expected, dict):
+            actual = _get_path(doc, key)
+            if isinstance(expected, dict) and all(k.startswith("$") for k in expected):
                 for op, operand in expected.items():
-                    if op == "$in":
+                    if op == "$options":
+                        continue
+                    if op == "$regex":
+                        import re as _re
+                        flags = _re.IGNORECASE if "i" in expected.get("$options", "") else 0
+                        if not (isinstance(actual, str) and _re.search(operand, actual, flags)):
+                            return False
+                    elif op == "$type":
+                        if operand != "string" or not isinstance(actual, str):
+                            return False
+                    elif op == "$in":
                         if actual not in operand:
                             return False
                     elif op == "$nin":
@@ -611,7 +652,7 @@ class FakeCollection:
                         if actual == operand:
                             return False
                     elif op == "$exists":
-                        if (key in doc) is not bool(operand):
+                        if _has_path(doc, key) is not bool(operand):
                             return False
                     elif op == "$gt":
                         if not (actual is not None and actual > operand):
@@ -653,6 +694,8 @@ class FakeCollection:
             if not unique:
                 continue
             value = stored.get(field)
+            if field in self.partial and not isinstance(value, str):
+                continue  # partial index: only string values are indexed
             if any(d.get(field) == value for d in self.docs):
                 raise DuplicateKeyError(f"E11000 duplicate key error: {field}")
         self.docs.append(stored)
@@ -662,21 +705,48 @@ class FakeCollection:
 
         return Result()
 
-    async def update_one(self, query, update):
+    async def update_one(self, query, update, upsert=False):
         matched = modified = 0
+        upserted = None
         for doc in self.docs:
             if self._matches(doc, query):
                 matched = 1
-                for key, value in update.get("$set", {}).items():
-                    doc[key] = value
+                _apply_update(doc, update)
                 modified = 1
                 break
+        if not matched and upsert:
+            fresh = {k: v for k, v in query.items() if not k.startswith("$")}
+            fresh.update(update.get("$setOnInsert", {}))
+            _apply_update(fresh, update)
+            upserted = (await self.insert_one(fresh)).inserted_id
 
         class Result:
             matched_count = matched
             modified_count = modified
+            upserted_id = upserted
 
         return Result()
+
+    async def update_many(self, query, update):
+        count = 0
+        for doc in self.docs:
+            if self._matches(doc, query):
+                _apply_update(doc, update)
+                count += 1
+
+        class Result:
+            matched_count = count
+            modified_count = count
+
+        return Result()
+
+    async def find_one_and_update(self, query, update, return_document=False, **_):
+        for doc in self.docs:
+            if self._matches(doc, query):
+                before = dict(doc)
+                _apply_update(doc, update)
+                return dict(doc) if return_document else before
+        return None
 
     async def delete_one(self, query):
         for index, doc in enumerate(self.docs):
@@ -703,7 +773,7 @@ class FakeCollection:
             [dict(doc) for doc in self.docs if self._matches(doc, query)]
         )
 
-    async def create_index(self, field, unique=False):
+    async def create_index(self, field, unique=False, partialFilterExpression=None, **_):
         """Declare an index.
 
         Mirrors the real driver in the way that matters here: creating a
@@ -711,10 +781,18 @@ class FakeCollection:
         """
         from pymongo.errors import DuplicateKeyError
 
+        if isinstance(field, list):
+            # Compound index: only its existence matters to the fake.
+            field = tuple(name for name, _ in field)
+            unique = False
+        if partialFilterExpression is not None:
+            self.partial.add(field)
         if unique:
             seen = set()
             for doc in self.docs:
                 value = doc.get(field)
+                if partialFilterExpression is not None and not isinstance(value, str):
+                    continue
                 if value in seen:
                     raise DuplicateKeyError(
                         f"E11000 duplicate key error: {field} already duplicated"
@@ -761,6 +839,9 @@ class FakeDatabase:
         return {"ok": 1, "command": name}
 
 
+_CURRENT_FAKE_DB = [None]
+
+
 @pytest.fixture
 def fake_db(monkeypatch):
     """Patch ``db.get_database`` so every consumer sees one in-memory database.
@@ -772,6 +853,7 @@ def fake_db(monkeypatch):
     import db as db_module
 
     database = FakeDatabase()
+    _CURRENT_FAKE_DB[0] = database
 
     async def _get_database():
         return database
@@ -782,10 +864,98 @@ def fake_db(monkeypatch):
     # own reference. Phase 8 added remediation_repo; a module missing from
     # this list silently reaches the real MongoDB and the test fails with a
     # connection timeout rather than an assertion.
-    for module_name in ("auth", "video_repo", "db_init", "remediation_repo"):
+    for module_name in ("auth", "video_repo", "db_init", "remediation_repo",
+                        "sessions", "project_repo"):
         if module_name in sys.modules:
             monkeypatch.setattr(
                 sys.modules[module_name], "get_database", _get_database, raising=False
             )
 
     return database
+
+
+# ---------------------------------------------------------------------------
+# Browser-like test clients and sessions (upgrade Phase 2)
+# ---------------------------------------------------------------------------
+
+TRUSTED_ORIGIN = "http://localhost:3000"
+
+
+def _default_origin_client():
+    """Every TestClient sends the frontend's Origin by default, as a browser
+    does. The API refuses unsafe requests without a trusted Origin, so a test
+    that wants to prove that refusal overrides or removes the header."""
+    from starlette.testclient import TestClient
+
+    original = TestClient.__init__
+    if getattr(original, "_novaflow_origin", False):
+        return
+
+    def __init__(self, *args, headers=None, **kwargs):
+        merged = {"Origin": TRUSTED_ORIGIN}
+        merged.update(headers or {})
+        original(self, *args, headers=merged, **kwargs)
+
+    __init__._novaflow_origin = True
+    TestClient.__init__ = __init__
+
+
+_default_origin_client()
+
+
+def session_headers(database, username, role="client", **user_fields):
+    """Create (or reuse) an account and a valid session in the fake database.
+
+    Returns request headers carrying the session cookie and its CSRF token,
+    the drop-in replacement for the bearer header the pre-Phase 2 tests used.
+    """
+    import secrets
+    from datetime import datetime, timedelta, timezone
+
+    import sessions
+    from config import get_settings
+
+    if database is None:
+        database = _CURRENT_FAKE_DB[0]
+        assert database is not None, "session_headers(None, ...) needs the fake_db fixture"
+    users = database["users"]
+    user = next((u for u in users.docs if u.get("username") == username), None)
+    if user is None:
+        user = users.insert_raw({"username": username, "role": role, "auth_epoch": 0,
+                                 "password": "!", "created_at": datetime.now(timezone.utc),
+                                 **user_fields})
+    token = secrets.token_urlsafe(32)
+    csrf = secrets.token_urlsafe(32)
+    now = datetime.now(timezone.utc)
+    from bson import ObjectId
+
+    database[sessions.COLLECTION].insert_raw({
+        "_id": ObjectId(),
+        "token_hash": sessions.token_digest(token), "username": username,
+        "auth_epoch": user.get("auth_epoch", 0), "csrf_token": csrf,
+        "created_at": now, "last_seen_at": now,
+        "expires_at": now + timedelta(days=7), "revoked_at": None,
+    })
+    name = get_settings().session_cookie_name
+    return {"Cookie": f"{name}={token}", "X-CSRF-Token": csrf}
+
+
+@pytest.fixture(autouse=True)
+def _reset_account_throttle():
+    import auth
+
+    auth.reset_account_throttle()
+    yield
+    auth.reset_account_throttle()
+
+
+def media_token_for(username, video_id, role="client"):
+    """A media token bound to a fresh, valid session of `username`, exactly as
+    a signed-in browser would receive it. Needs the fake_db fixture."""
+    import auth
+
+    database = _CURRENT_FAKE_DB[0]
+    assert database is not None, "media_token_for needs the fake_db fixture"
+    session_headers(database, username, role)
+    session_id = str(database["sessions"].docs[-1]["_id"])
+    return auth.create_media_token(username, video_id, session_id)

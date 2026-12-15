@@ -19,6 +19,7 @@ import app as app_module
 import auth
 import db_init
 import video_repo
+from conftest import media_token_for, session_headers
 
 GOOD_PASSWORD = "a-sufficiently-long-password"
 
@@ -29,7 +30,7 @@ def client():
 
 
 def _alice():
-    return {"Authorization": f"Bearer {auth.create_access_token('alice', 'client')}"}
+    return session_headers(None, 'alice', 'client')
 
 
 # ---------------------------------------------------------------------------
@@ -147,12 +148,15 @@ async def test_initialize_database_on_a_clean_database(fake_db):
 
     Asserted as an exact set, deliberately: a new step must be added here
     consciously, so an initialization step cannot be introduced without a test
-    acknowledging it exists. Phase 8 added `remediation_indexes`.
+    acknowledging it exists. Phase 8 added `remediation_indexes`; upgrade
+    Phase 2 added sessions and projects.
     """
     results = await db_init.initialize_database(strict=False)
     assert results == {
         "video_indexes": True,
         "remediation_indexes": True,
+        "session_indexes": True,
+        "project_indexes": True,
         "user_index": True,
     }
 
@@ -161,100 +165,72 @@ async def test_initialize_database_on_a_clean_database(fake_db):
 # signup and the uniqueness race
 # ---------------------------------------------------------------------------
 
-def test_duplicate_signup_is_rejected_cleanly(client, fake_db):
-    first = client.post(
-        "/auth/signup", json={"username": "taken", "password": GOOD_PASSWORD}
-    )
-    assert first.status_code == 200
+SIGNUP = {"email": "taken@example.com", "password": GOOD_PASSWORD, "display_name": "T"}
 
-    second = client.post(
-        "/auth/signup", json={"username": "taken", "password": GOOD_PASSWORD}
-    )
-    assert second.status_code == 400
+
+def test_duplicate_signup_is_rejected_cleanly(client, fake_db):
+    import anyio
+
+    anyio.run(db_init.ensure_user_indexes, fake_db)
+    assert client.post("/auth/signup", json=SIGNUP).status_code == 201
+    second = TestClient(app_module.app, raise_server_exceptions=False).post(
+        "/auth/signup", json=SIGNUP)
+    assert second.status_code == 409
     assert "already exists" in second.json()["detail"].lower()
 
 
-async def test_signup_survives_a_duplicate_key_race(fake_db, monkeypatch):
-    """The find_one check is not atomic; the index is the real guarantee.
-
-    Simulates the losing side of a race: the existence check passes, then the
-    insert is rejected by the unique index. That must become a clean 400, not
-    an unhandled 500.
-    """
-    from fastapi import HTTPException
-
-    from auth import SignupRequest, signup
+def test_signup_survives_a_duplicate_key_race(client, fake_db, monkeypatch):
+    """The find_one check is not atomic; the unique email index is the real
+    guarantee. The losing side of a race must be a clean 409, not a 500."""
 
     async def always_duplicate(_document):
-        raise DuplicateKeyError("E11000 duplicate key error: username")
+        raise DuplicateKeyError("E11000 duplicate key error", details={"keyPattern": {"email": 1}})
 
     monkeypatch.setattr(fake_db["users"], "insert_one", always_duplicate)
-
-    with pytest.raises(HTTPException) as excinfo:
-        await signup(SignupRequest(username="racer", password=GOOD_PASSWORD))
-
-    assert excinfo.value.status_code == 400
-    assert "already exists" in excinfo.value.detail.lower()
+    response = client.post("/auth/signup", json=SIGNUP)
+    assert response.status_code == 409
+    assert response.json()["code"] == "email_taken"
 
 
-async def test_duplicate_key_race_does_not_log_credentials(fake_db, monkeypatch, caplog):
-    from fastapi import HTTPException
+def test_an_internal_id_collision_draws_a_new_id(client, fake_db, monkeypatch):
+    """A generated id that hits an existing username is retried, not fatal."""
+    real_insert = fake_db["users"].insert_one
+    calls = []
 
-    from auth import SignupRequest, signup
+    async def collide_once(document):
+        calls.append(document["username"])
+        if len(calls) == 1:
+            raise DuplicateKeyError("E11000 duplicate key error", details={"keyPattern": {"username": 1}})
+        return await real_insert(document)
 
+    monkeypatch.setattr(fake_db["users"], "insert_one", collide_once)
+    assert client.post("/auth/signup", json=SIGNUP).status_code == 201
+    assert len(calls) == 2 and calls[0] != calls[1]
+
+
+def test_duplicate_key_race_does_not_log_credentials(client, fake_db, monkeypatch, caplog):
     async def always_duplicate(_document):
-        raise DuplicateKeyError("E11000 duplicate key error: username")
+        raise DuplicateKeyError("E11000 duplicate key error", details={"keyPattern": {"email": 1}})
 
     monkeypatch.setattr(fake_db["users"], "insert_one", always_duplicate)
-
     with caplog.at_level("DEBUG"):
-        with pytest.raises(HTTPException):
-            await signup(SignupRequest(username="racer2", password=GOOD_PASSWORD))
-
+        client.post("/auth/signup", json=SIGNUP)
     assert GOOD_PASSWORD not in caplog.text
     assert "$argon2" not in caplog.text
 
 
-@pytest.mark.parametrize("username", [" alice", "alice ", " alice ", "\talice"])
-def test_new_usernames_with_surrounding_whitespace_are_rejected(
-    client, fake_db, username
-):
-    """Prevents creating " alice" alongside "alice".
-
-    Existing records are matched exactly and never rewritten, so this guards
-    the future without touching stored data.
-    """
-    response = client.post(
-        "/auth/signup", json={"username": username, "password": GOOD_PASSWORD}
-    )
-    assert response.status_code == 422
-
-
-def test_ordinary_usernames_are_unaffected(client, fake_db):
-    response = client.post(
-        "/auth/signup", json={"username": "normal.user-1", "password": GOOD_PASSWORD}
-    )
-    assert response.status_code == 200
-
-
-async def test_existing_untrimmed_username_can_still_log_in(fake_db):
+def test_existing_untrimmed_username_can_still_log_in(client, fake_db):
     """A stored " legacy" account must remain reachable.
 
     This is why usernames are not normalised on read: trimming would make this
-    account impossible to authenticate.
+    account impossible to authenticate. (New accounts no longer choose a
+    username at all; they sign up with an email.)
     """
-    from auth import LoginRequest, login
-
     fake_db["users"].insert_raw(
-        {
-            "username": " legacy",
-            "password": auth.hash_password(GOOD_PASSWORD),
-            "role": "client",
-        }
+        {"username": " legacy", "password": auth.hash_password(GOOD_PASSWORD), "role": "client"}
     )
-
-    result = await login(LoginRequest(username=" legacy", password=GOOD_PASSWORD))
-    assert result.access_token
+    response = client.post("/auth/login", json={"login": " legacy", "password": GOOD_PASSWORD})
+    assert response.status_code == 200
 
 
 # ---------------------------------------------------------------------------
@@ -299,9 +275,7 @@ def test_ownership_cannot_be_claimed_by_supplying_an_id(client, fake_db, upload_
 
     victim = _upload(client, _alice()).json()
 
-    mallory = {
-        "Authorization": f"Bearer {auth.create_access_token('mallory', 'client')}"
-    }
+    mallory = session_headers(None, 'mallory', 'client')
     attacker = _upload(client, mallory).json()
 
     assert attacker["video_id"] != victim["video_id"]
@@ -369,7 +343,7 @@ def test_missing_ownership_metadata_denies_access(client, fake_db, upload_dir):
         method = client.get if path.startswith("/violations") else client.post
         assert method(path, headers=_alice()).status_code == 404
 
-    token = auth.create_media_token("alice", "vid_99999999")
+    token = media_token_for("alice", "vid_99999999")
     assert (
         client.get(f"/uploads/vid_99999999.mp4?access_token={token}").status_code
         == 404
@@ -378,14 +352,12 @@ def test_missing_ownership_metadata_denies_access(client, fake_db, upload_dir):
 
 def test_ownership_is_enforced_on_every_video_route(client, fake_db, upload_dir):
     body = _upload(client, _alice()).json()
-    mallory = {
-        "Authorization": f"Bearer {auth.create_access_token('mallory', 'client')}"
-    }
+    mallory = session_headers(None, 'mallory', 'client')
 
     assert client.get(f"/violations/{body['video_id']}", headers=mallory).status_code == 404
     assert client.post(f"/analyze/{body['video_id']}", headers=mallory).status_code == 404
 
-    mallory_media = auth.create_media_token("mallory", body["video_id"])
+    mallory_media = media_token_for("mallory", body["video_id"])
     assert (
         client.get(f"/uploads/{body['filename']}?access_token={mallory_media}").status_code
         == 404

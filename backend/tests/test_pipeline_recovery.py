@@ -28,6 +28,7 @@ import video_repo
 from extractor import ExtractionResult
 from job_state import MAX_ATTEMPTS, InvalidTransition, JobState
 from video_repo import ClaimLost
+from conftest import session_headers
 
 
 # ---------------------------------------------------------------------------
@@ -40,13 +41,13 @@ def client():
 
 
 @pytest.fixture
-def alice():
-    return {"Authorization": f"Bearer {auth.create_access_token('alice', 'client')}"}
+def alice(fake_db):
+    return session_headers(None, 'alice', 'client')
 
 
 @pytest.fixture
-def mallory():
-    return {"Authorization": f"Bearer {auth.create_access_token('mallory', 'client')}"}
+def mallory(fake_db):
+    return session_headers(None, 'mallory', 'client')
 
 
 @pytest.fixture

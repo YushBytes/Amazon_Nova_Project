@@ -22,6 +22,7 @@ import video_repo
 from detections import Detection, FrameAnalysis, failed_analysis
 from extractor import ExtractionError, ExtractionResult
 from job_state import JobState
+from conftest import session_headers
 
 
 # ---------------------------------------------------------------------------
@@ -34,13 +35,13 @@ def client():
 
 
 @pytest.fixture
-def alice():
-    return {"Authorization": f"Bearer {auth.create_access_token('alice', 'client')}"}
+def alice(fake_db):
+    return session_headers(None, 'alice', 'client')
 
 
 @pytest.fixture
-def mallory():
-    return {"Authorization": f"Bearer {auth.create_access_token('mallory', 'client')}"}
+def mallory(fake_db):
+    return session_headers(None, 'mallory', 'client')
 
 
 @pytest.fixture

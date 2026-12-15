@@ -25,6 +25,7 @@ from fastapi import (
 )
 from fastapi.concurrency import run_in_threadpool
 from fastapi.middleware.cors import CORSMiddleware
+from starlette.datastructures import Headers, MutableHeaders
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 import uvicorn
 
@@ -37,7 +38,10 @@ import ownership
 import pipeline
 import source_store
 import video_repo
+import sessions
+from api_errors import ApiError
 from auth import (
+    SAFE_METHODS,
     create_media_token,
     decode_media_token,
     get_current_user,
@@ -171,6 +175,53 @@ app = FastAPI(
     openapi_url="/openapi.json" if settings.expose_docs else None,
 )
 
+class OriginGuard:
+    """Refuse unsafe requests from untrusted origins; default to no-store.
+
+    Every POST/PUT/PATCH/DELETE must carry an `Origin` header naming one of
+    the exact CORS origins. A missing or `null` Origin is refused too (fail
+    closed): browsers always send it on these methods, and a non-browser
+    client can send it explicitly. Together with SameSite=Strict cookies and
+    the session-bound CSRF token this stops cross-site requests, including
+    login CSRF on /auth/login and /auth/signup, which have no session yet.
+
+    Responses that set no Cache-Control get `no-store`: authenticated data and
+    session responses must never be stored by a browser or a shared cache.
+    """
+
+    def __init__(self, app, allowed_origins):
+        self.app = app
+        self.allowed = frozenset(allowed_origins)
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+        if scope["method"] not in SAFE_METHODS:
+            origin = Headers(scope=scope).get("origin")
+            if origin not in self.allowed:
+                logger.warning("Refused an unsafe request from an untrusted origin")
+                response = JSONResponse(
+                    status_code=403,
+                    content={"detail": "Request origin is not allowed", "code": "origin_rejected"},
+                    headers={"Cache-Control": "no-store"},
+                )
+                await response(scope, receive, send)
+                return
+
+        async def send_with_cache_policy(message):
+            if message["type"] == "http.response.start":
+                headers = MutableHeaders(scope=message)
+                if "cache-control" not in headers:
+                    headers["Cache-Control"] = "no-store"
+            await send(message)
+
+        await self.app(scope, receive, send_with_cache_policy)
+
+
+# Innermost: runs after CORS and the rate limiter have seen the request.
+app.add_middleware(OriginGuard, allowed_origins=settings.cors_origins)
+
 # Throttle the credential endpoints. Added before CORS so the limit applies to
 # the request regardless of origin, and implemented as ASGI middleware so a
 # malformed body cannot slip past the counter (a route decorator runs only
@@ -182,14 +233,15 @@ app.add_middleware(
     enabled=settings.rate_limit_enabled,
 )
 
-# Exact origins only. A wildcard would let any site call the API with a
-# victim's token; config rejects "*" outright.
+# Exact origins only: credentialed CORS with a wildcard would let any site read
+# a signed-in user's data; config rejects "*" outright. Only the methods and
+# request headers the frontend sends are allowed.
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_origins,
     allow_credentials=True,
-    allow_methods=["GET", "POST", "PATCH", "OPTIONS"],
-    allow_headers=["Authorization", "Content-Type"],
+    allow_methods=["GET", "POST", "PATCH"],
+    allow_headers=["Content-Type", "X-CSRF-Token"],
     # `Retry-After` is NOT a CORS-safelisted response header, so without this
     # the browser hides it from JavaScript even though the 429 carries it.
     # The frontend has dedicated code to turn it into "Please wait N seconds"
@@ -222,6 +274,16 @@ app.include_router(remediation_router)
 # ---------------------------------------------------------------------------
 # Error handling
 # ---------------------------------------------------------------------------
+
+@app.exception_handler(ApiError)
+async def api_error_handler(request: Request, exc: ApiError):
+    """The structured error shape for Phase 2 routes: {detail, code}."""
+    return JSONResponse(
+        status_code=exc.status_code,
+        content={"detail": exc.detail, "code": exc.code},
+        headers=exc.headers,
+    )
+
 
 @app.exception_handler(Exception)
 async def unhandled_exception_handler(request: Request, exc: Exception):
@@ -613,7 +675,7 @@ async def upload_reel(
     base_url = os.getenv("API_URL", "http://localhost:8000")
     # A browser <video> element cannot send an Authorization header, so the
     # playback URL carries a short-lived token scoped to this one video.
-    media_token = create_media_token(user["sub"], video_id)
+    media_token = create_media_token(user["sub"], video_id, user["sid"])
 
     return {
         "video_id": video_id,
@@ -662,6 +724,17 @@ async def serve_upload(
     if claims.get("vid") != video_id:
         # A media token is bound to one video and cannot be replayed for another.
         raise HTTPException(status_code=404, detail="Not found")
+    # ...and to the session that minted it: signing out, changing the password
+    # or signing out other sessions ends playback access immediately.
+    try:
+        session_active = await sessions.is_active(claims["sid"])
+    except sessions.SessionStoreUnavailable:
+        raise HTTPException(status_code=503, detail="Video unavailable")
+    if not session_active:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Could not validate credentials",
+        )
 
     try:
         record = await video_repo.get_video(video_id)
@@ -983,7 +1056,7 @@ async def get_all_submissions(user: dict = Depends(get_current_user)):
     submissions = []
     for record in records:
         video_id = record["video_id"]
-        media_token = create_media_token(user["sub"], video_id)
+        media_token = create_media_token(user["sub"], video_id, user["sid"])
         created = record.get("created_at")
         submissions.append(
             {

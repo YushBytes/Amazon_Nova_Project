@@ -1,7 +1,7 @@
 """Phase 8: the remediation API - authorization, state, concurrency, honesty.
 
-Tokens are real JWTs minted by `auth.create_access_token`, so no test can pass
-by bypassing authentication. MongoDB is the in-memory fake, DynamoDB is mocked,
+Callers hold real server-side sessions (conftest.session_headers), so no test
+can pass by bypassing authentication. MongoDB is the in-memory fake, DynamoDB is mocked,
 and nothing contacts AWS or Bedrock.
 
 What these tests are for, in order of importance:
@@ -34,6 +34,7 @@ import remediation_repo
 import video_repo
 from remediation_state import RemediationState, UNREACHABLE_IN_THIS_BUILD
 from conftest import real_png
+from conftest import media_token_for, session_headers
 
 VIDEO_ID = "vid_abcd1234"
 OTHER_VIDEO_ID = "vid_ffff0000"
@@ -55,16 +56,16 @@ def client():
 
 
 def _bearer(username: str, role: str = "client") -> dict:
-    return {"Authorization": f"Bearer {auth.create_access_token(username, role)}"}
+    return session_headers(None, username, role)
 
 
 @pytest.fixture
-def alice():
+def alice(fake_db):
     return _bearer("alice")
 
 
 @pytest.fixture
-def bob():
+def bob(fake_db):
     return _bearer("bob")
 
 
@@ -167,12 +168,15 @@ def test_every_route_rejects_an_anonymous_caller(client, method, path, body):
 
 
 @pytest.mark.parametrize("method,path,body", PROTECTED)
-def test_every_route_rejects_a_media_token(client, method, path, body):
-    """Scope separation: a playback token must not reach the API."""
-    token = auth.create_media_token("alice", VIDEO_ID)
+def test_every_route_rejects_a_media_token(client, fake_db, method, path, body):
+    """Scope separation: a playback token must not reach the API, even when
+    presented where the session cookie goes."""
+    from config import get_settings
+
+    token = media_token_for("alice", VIDEO_ID)
     kwargs = {"json": body} if body is not None else {}
     response = getattr(client, method)(
-        path, headers={"Authorization": f"Bearer {token}"}, **kwargs
+        path, headers={"Cookie": f"{get_settings().session_cookie_name}={token}"}, **kwargs
     )
     assert response.status_code == 401, f"{method} {path} -> {response.status_code}"
 

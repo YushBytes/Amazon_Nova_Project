@@ -34,6 +34,7 @@ import video_repo
 import worker as worker_module
 from extractor import ExtractionResult
 from job_state import JobState
+from conftest import session_headers
 
 
 # ---------------------------------------------------------------------------
@@ -46,8 +47,8 @@ def client():
 
 
 @pytest.fixture
-def alice():
-    return {"Authorization": f"Bearer {auth.create_access_token('alice', 'client')}"}
+def alice(fake_db):
+    return session_headers(None, 'alice', 'client')
 
 
 @pytest.fixture

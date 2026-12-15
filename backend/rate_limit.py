@@ -54,6 +54,7 @@ logger = logging.getLogger(__name__)
 # not limited by this middleware.
 LOGIN_PATH = "/auth/login"
 SIGNUP_PATH = "/auth/signup"
+PASSWORD_PATH = "/auth/password"
 
 
 def parse_limits(spec: str) -> list[RateLimitItem]:
@@ -203,7 +204,7 @@ class RateLimitMiddleware:
 
 
 def build_credential_rules(settings) -> dict[tuple[str, str], str]:
-    """Rules for the two credential endpoints.
+    """Rules for the credential endpoints (sign-in, sign-up, password change).
 
     Kept separate from the middleware so tests can build it with custom specs,
     and so the limits remain configuration rather than code.
@@ -211,6 +212,7 @@ def build_credential_rules(settings) -> dict[tuple[str, str], str]:
     return {
         ("POST", LOGIN_PATH): settings.rate_limit_login,
         ("POST", SIGNUP_PATH): settings.rate_limit_signup,
+        ("POST", PASSWORD_PATH): settings.rate_limit_password,
     }
 
 
@@ -252,4 +254,5 @@ __all__: Iterable[str] = (
     "redact_query_string",
     "LOGIN_PATH",
     "SIGNUP_PATH",
+    "PASSWORD_PATH",
 )

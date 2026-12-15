@@ -1,256 +1,327 @@
-import os
-import uuid
-import logging
+"""Project workspace routes (upgrade Phase 2).
 
-import boto3
-from boto3.dynamodb.conditions import Attr
-from botocore.exceptions import BotoCoreError, ClientError
+Projects live in MongoDB (`project_repo.py`) and are private to their owner.
+Any signed-in account may create projects. A migrated legacy project is
+readable, never writable, by the agent it was assigned to.
+
+Error policy: a project the caller cannot read is "404 Project not found",
+identical for a malformed id, a missing project and someone else's project,
+so ids cannot be probed. Conflict details (current revision, state) are only
+returned after the caller is established as the owner.
+
+The DynamoDB marketplace workflow (`/marketplace`, `/{id}/accept`,
+`/{id}/upload-init`, `/{id}/review`, `/{id}/chat`) is retired (ADR 0008).
+Those paths answer 410 Gone with a stable code, so an old client fails
+loudly instead of being routed to something else.
+"""
+
+from __future__ import annotations
+
+import logging
+import unicodedata
 from datetime import datetime, timezone
-from fastapi import APIRouter, HTTPException, Depends
-from pydantic import BaseModel
-from typing import List, Optional
-import aws_resources
-import aws_clients
-from auth import get_current_user, require_roles
+from typing import Literal
+
+from fastapi import APIRouter, Depends, Query
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pymongo.errors import PyMongoError
+
+import project_repo
+from api_errors import ApiError
+from auth import get_current_user
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/projects", tags=["projects"])
 
-# AWS Configuration. Resolved through aws_resources (Phase 4.1) so the
-# projects table is overridable per environment like every other resource
-# name; it was previously the one hardcoded name in the codebase.
-REGION = aws_resources.aws_region()
-TABLE_NAME = aws_resources.projects_table_name()
+NAME_MAX = 120
+DESCRIPTION_MAX = 2000
 
-# AWS clients come from aws_clients (Phase 6), which applies finite connect and
-# read timeouts plus a bounded retry budget. Built at module scope as before, so
-# the names below stay patchable by the test fakes.
-dynamodb = aws_clients.get_resource("dynamodb")
-table = aws_clients.dynamodb_table(TABLE_NAME)
 
-# --- Schemas ---
+def _clean_name(value: str) -> str:
+    name = value.strip()
+    if not 1 <= len(name) <= NAME_MAX:
+        raise ValueError(f"name must be 1 to {NAME_MAX} characters")
+    if any(unicodedata.category(ch) in ("Cc", "Cf") for ch in name):
+        raise ValueError("name must not contain control characters")
+    return name
+
+
+def _clean_description(value: str) -> str:
+    text = value.strip()
+    if len(text) > DESCRIPTION_MAX:
+        raise ValueError(f"description must be at most {DESCRIPTION_MAX} characters")
+    if any(unicodedata.category(ch) == "Cc" and ch not in "\n\t" for ch in text):
+        raise ValueError("description must not contain control characters")
+    return text
+
+
+_STRICT = ConfigDict(extra="forbid")
+
 
 class ProjectCreate(BaseModel):
-    title: str
-    requirements: str
+    model_config = _STRICT
+    name: str = Field(max_length=NAME_MAX * 2)
+    description: str = Field(default="", max_length=DESCRIPTION_MAX * 2)
+
+    @field_validator("name")
+    @classmethod
+    def _name(cls, value: str) -> str:
+        return _clean_name(value)
+
+    @field_validator("description")
+    @classmethod
+    def _description(cls, value: str) -> str:
+        return _clean_description(value)
+
+
+class ProjectUpdate(BaseModel):
+    """Only name and description are editable. Owner, lifecycle, revision and
+    id are server-controlled; the model refuses any other field."""
+
+    model_config = _STRICT
+    revision: int = Field(ge=1)
+    name: str | None = Field(default=None, max_length=NAME_MAX * 2)
+    description: str | None = Field(default=None, max_length=DESCRIPTION_MAX * 2)
+
+    @field_validator("name")
+    @classmethod
+    def _name(cls, value: str | None) -> str | None:
+        return None if value is None else _clean_name(value)
+
+    @field_validator("description")
+    @classmethod
+    def _description(cls, value: str | None) -> str | None:
+        return None if value is None else _clean_description(value)
+
+
+class RevisionBody(BaseModel):
+    model_config = _STRICT
+    revision: int = Field(ge=1)
+
 
 class ProjectResponse(BaseModel):
     project_id: str
-    title: str
-    requirements: str
-    client_id: str
-    agent_id: Optional[str] = None
-    status: str
-    created_at: str
-
-# --- Helpers ---
-
-# get_current_user and require_roles are defined once in auth.py so every
-# router enforces authentication the same way. Role checks below are made from
-# the token's role claim, which is derived from stored account data at login;
-# request bodies are never consulted for authorization.
-require_client = require_roles("client")
-require_agent = require_roles("agent")
+    name: str
+    description: str
+    lifecycle: Literal["active", "archived"]
+    created_at: datetime
+    updated_at: datetime
+    archived_at: datetime | None
+    revision: int
+    # "assigned": a migrated project this account may read but not change.
+    access: Literal["owner", "assigned"]
+    migrated: bool
 
 
-def _fetch_project(project_id: str) -> dict:
-    """Load a project's metadata, or raise 404.
+class ProjectPage(BaseModel):
+    items: list[ProjectResponse]
+    next_cursor: str | None
 
-    Separated from authorization so that a storage failure cannot be confused
-    with an authorization decision.
-    """
+
+class ProjectSummary(BaseModel):
+    active: int
+    archived: int
+    assigned: int
+
+
+def _utc(value):
+    if isinstance(value, datetime) and value.tzinfo is None:
+        return value.replace(tzinfo=timezone.utc)
+    return value
+
+
+def _view(doc: dict, username: str) -> ProjectResponse:
+    return ProjectResponse(
+        project_id=doc["project_id"],
+        name=doc["name"],
+        description=doc.get("description") or "",
+        lifecycle=doc["lifecycle"],
+        created_at=_utc(doc["created_at"]),
+        updated_at=_utc(doc["updated_at"]),
+        archived_at=_utc(doc.get("archived_at")),
+        revision=doc["revision"],
+        access=project_repo.access_of(doc, username),
+        migrated="legacy" in doc,
+    )
+
+
+def _not_found() -> ApiError:
+    return ApiError(404, "project_not_found", "Project not found")
+
+
+def _store_unavailable() -> ApiError:
+    return ApiError(503, "store_unavailable", "Projects are temporarily unavailable. Try again shortly.")
+
+
+_ERRORS = {
+    401: {"description": "Not signed in"},
+    404: {"description": "Project not found or not accessible"},
+    503: {"description": "Project store unavailable"},
+}
+
+
+@router.post("", response_model=ProjectResponse, status_code=201, responses=_ERRORS)
+async def create_project(body: ProjectCreate, user: dict = Depends(get_current_user)):
     try:
-        item = table.get_item(
-            Key={"project_id": project_id, "sk": "metadata"}
-        ).get("Item")
-    except (BotoCoreError, ClientError):
-        logger.exception("DynamoDB read failed for project %s", project_id)
-        raise HTTPException(status_code=502, detail="Project store unavailable")
-    if not item:
-        raise HTTPException(status_code=404, detail="Project not found")
-    return item
+        doc = await project_repo.create(user["sub"], body.name, body.description)
+    except PyMongoError:
+        # A project that was not saved is never reported as created.
+        logger.exception("Project insert failed")
+        raise _store_unavailable()
+    return _view(doc, user["sub"])
 
 
-def _require_participant(item: dict, user: dict) -> None:
-    """Allow only the owning client or the assigned agent.
+@router.get("", response_model=ProjectPage, responses={**_ERRORS, 400: {"description": "Invalid cursor"}})
+async def list_projects(
+    user: dict = Depends(get_current_user),
+    lifecycle: Literal["active", "archived"] = "active",
+    scope: Literal["owned", "assigned"] = "owned",
+    sort: Literal["updated", "name"] = "updated",
+    q: str = Query(default="", max_length=project_repo.MAX_QUERY_LENGTH),
+    limit: int = Query(default=project_repo.DEFAULT_PAGE_SIZE, ge=1, le=project_repo.MAX_PAGE_SIZE),
+    cursor: str | None = Query(default=None, max_length=project_repo.MAX_CURSOR_LENGTH),
+):
+    """A page of the caller's projects. Search matches a substring of the name,
+    case-insensitively; it is an escaped literal, never a pattern."""
+    try:
+        docs, next_cursor = await project_repo.list_page(
+            user["sub"], scope=scope, lifecycle=lifecycle, sort=sort,
+            q=q.strip(), limit=limit, cursor=cursor,
+        )
+    except project_repo.InvalidCursor:
+        raise ApiError(400, "invalid_cursor", "This list position is no longer valid. Start again from the first page.")
+    except PyMongoError:
+        logger.exception("Project list failed")
+        raise _store_unavailable()
+    return ProjectPage(items=[_view(d, user["sub"]) for d in docs], next_cursor=next_cursor)
 
-    Guards against reading another tenant's project by supplying its id. 404
-    rather than 403 so the endpoint cannot confirm that an id exists.
-    """
+
+@router.get("/summary", response_model=ProjectSummary, responses=_ERRORS)
+async def project_summary(user: dict = Depends(get_current_user)):
+    """Counts of the caller's own projects per state, plus legacy projects
+    assigned to them. Real counts from the store; nothing is estimated."""
+    try:
+        return ProjectSummary(**await project_repo.summary(user["sub"]))
+    except PyMongoError:
+        logger.exception("Project summary failed")
+        raise _store_unavailable()
+
+
+# --- retired marketplace workflow (ADR 0008) ---------------------------------
+
+def _retired() -> ApiError:
+    return ApiError(
+        410, "endpoint_retired",
+        "This endpoint was retired with the project marketplace in upgrade Phase 2 "
+        "(docs/architecture/decisions/0008-retire-project-marketplace.md).",
+    )
+
+
+@router.get("/marketplace", deprecated=True, status_code=410)
+async def retired_marketplace():
+    raise _retired()
+
+
+@router.patch("/{project_id}/accept", deprecated=True, status_code=410)
+@router.post("/{project_id}/upload-init", deprecated=True, status_code=410)
+@router.post("/{project_id}/review", deprecated=True, status_code=410)
+@router.post("/{project_id}/chat", deprecated=True, status_code=410)
+async def retired_project_action(project_id: str):
+    raise _retired()
+
+
+# --- one project --------------------------------------------------------------
+
+async def _readable_or_404(project_id: str, username: str) -> dict:
+    if not project_repo.is_project_id(project_id):
+        raise _not_found()
+    try:
+        doc = await project_repo.get_readable(project_id, username)
+    except PyMongoError:
+        logger.exception("Project read failed")
+        raise _store_unavailable()
+    if doc is None:
+        raise _not_found()
+    return doc
+
+
+@router.get("/{project_id}", response_model=ProjectResponse, responses=_ERRORS)
+async def get_project(project_id: str, user: dict = Depends(get_current_user)):
+    return _view(await _readable_or_404(project_id, user["sub"]), user["sub"])
+
+
+async def _mutate(project_id: str, user: dict, *, revision: int, lifecycle: str,
+                  changes: dict) -> ProjectResponse:
+    """Conditional write; on a miss, explain it only to someone allowed to know."""
     username = user["sub"]
-    if username not in (item.get("client_id"), item.get("agent_id")):
-        logger.warning("Denied cross-user access attempt to a project")
-        raise HTTPException(status_code=404, detail="Project not found")
-
-# --- Routes ---
-
-@router.post("/", response_model=ProjectResponse)
-async def create_project(data: ProjectCreate, user: dict = Depends(require_client)):
-    
-    project_id = str(uuid.uuid4())
-    item = {
-        "project_id": project_id,
-        "sk": "metadata",
-        "title": data.title,
-        "requirements": data.requirements,
-        "client_id": user["sub"],
-        "agent_id": None,
-        "status": "SUBMITTED",
-        "created_at": datetime.now(timezone.utc).isoformat()
-    }
-    
+    if not project_repo.is_project_id(project_id):
+        raise _not_found()
     try:
-        table.put_item(Item=item)
-    except (BotoCoreError, ClientError):
-        # A project that was not saved must not be reported as created.
-        logger.exception("DynamoDB put_item failed for a new project")
-        raise HTTPException(status_code=502, detail="Project store unavailable")
-
-    return ProjectResponse(**item)
-
-@router.get("/marketplace", response_model=List[ProjectResponse])
-async def get_marketplace(user: dict = Depends(get_current_user)):
-    # In production, use a GSI for status=SUBMITTED
-    # For now, we'll scan (limited for POC)
-    try:
-        response = table.scan(
-            FilterExpression=Attr("status").eq("SUBMITTED")
+        doc = await project_repo.conditional_update(
+            project_id, username, revision=revision, lifecycle=lifecycle, changes=changes
         )
-    except (BotoCoreError, ClientError):
-        # An unreadable store is an error, not an empty marketplace.
-        logger.exception("DynamoDB scan failed for the marketplace")
-        raise HTTPException(status_code=502, detail="Project store unavailable")
-    return [ProjectResponse(**item) for item in response.get("Items", [])]
-
-@router.patch("/{project_id}/accept")
-async def accept_project(project_id: str, user: dict = Depends(require_agent)):
-    
-    try:
-        table.update_item(
-            Key={"project_id": project_id, "sk": "metadata"},
-            UpdateExpression="SET agent_id = :a, #s = :s",
-            ExpressionAttributeValues={
-                ":a": user["sub"],
-                ":s": "IN_PROGRESS",
-                ":submitted": "SUBMITTED"
-            },
-            ExpressionAttributeNames={
-                "#s": "status"
-            },
-            ConditionExpression="attribute_exists(project_id) AND #s = :submitted"
+        if doc is not None:
+            return _view(doc, username)
+        current = await project_repo.get_readable(project_id, username)
+    except PyMongoError:
+        logger.exception("Project update failed")
+        raise _store_unavailable()
+    if current is None:
+        logger.warning("Denied a project change by a non-participant")
+        raise _not_found()
+    if current.get("owner") != username:
+        raise ApiError(403, "read_only", "This project is shared with you read-only.")
+    if current["lifecycle"] != lifecycle:
+        raise ApiError(
+            409, "lifecycle_conflict",
+            "This project is archived. Restore it before editing."
+            if current["lifecycle"] == project_repo.ARCHIVED
+            else "This project is already active.",
+            headers={"X-Current-Revision": str(current["revision"])},
         )
-        return {"message": "Project accepted successfully"}
-    except Exception as e:
-        print(f"Error accepting project: {e}")
-        raise HTTPException(status_code=400, detail="Could not accept project. It might be already taken.")
+    raise ApiError(
+        409, "revision_conflict",
+        "This project was changed elsewhere. Reload it and try again.",
+        headers={"X-Current-Revision": str(current["revision"])},
+    )
 
-# --- Upload & Analysis ---
 
-class UploadInitResponse(BaseModel):
-    upload_url: str
-    s3_key: str
+_MUTATION_ERRORS = {**_ERRORS, 403: {"description": "Read-only access"},
+                    409: {"description": "Stale revision or wrong state"}}
 
-@router.post("/{project_id}/upload-init", response_model=UploadInitResponse)
-async def initialize_upload(project_id: str, user: dict = Depends(require_agent)):
-    """
-    Called by Agent to get a pre-signed URL to upload the Reel to S3.
-    """
-    
-    # 1. Verify project assignment.
-    item = _fetch_project(project_id)
-    if item.get("agent_id") != user["sub"]:
-        logger.warning("Denied upload-init by an agent not assigned to the project")
-        raise HTTPException(status_code=404, detail="Project not found")
 
-    # 2. Generate S3 Pre-signed URL
-    s3_client = aws_clients.get_client("s3")
-    BUCKET_NAME = aws_resources.media_bucket()
-    s3_key = aws_resources.raw_reel_key(project_id, user['sub'])
-    
-    try:
-        upload_url = s3_client.generate_presigned_url(
-            'put_object',
-            Params={
-                'Bucket': BUCKET_NAME,
-                'Key': s3_key,
-                'ContentType': 'video/mp4'
-            },
-            ExpiresIn=3600
-        )
-        
-        # 3. Update Status to AI_AUDITING (simulating immediate transition after upload)
-        table.update_item(
-            Key={"project_id": project_id, "sk": "metadata"},
-            UpdateExpression="SET #s = :s, reel_s3_key = :k",
-            ExpressionAttributeValues={":s": "AI_AUDITING", ":k": s3_key},
-            ExpressionAttributeNames={"#s": "status"}
-        )
-        
-        return UploadInitResponse(upload_url=upload_url, s3_key=s3_key)
-    except Exception as e:
-        print(f"S3 Error: {e}")
-        raise HTTPException(status_code=500, detail="Failed to generate upload URL")
+@router.patch("/{project_id}", response_model=ProjectResponse, responses=_MUTATION_ERRORS)
+async def update_project(project_id: str, body: ProjectUpdate,
+                         user: dict = Depends(get_current_user)):
+    """Edit name and/or description. Archived projects must be restored first."""
+    changes: dict = {}
+    if body.name is not None:
+        changes["name"] = body.name
+        changes["name_key"] = project_repo.name_key(body.name)
+    if body.description is not None:
+        changes["description"] = body.description
+    if not changes:
+        raise ApiError(422, "nothing_to_update", "Provide a name or a description to change.")
+    return await _mutate(project_id, user, revision=body.revision,
+                         lifecycle=project_repo.ACTIVE, changes=changes)
 
-# --- Client Review & AI Chat ---
 
-class ReviewAction(BaseModel):
-    action: str # "APPROVE" | "CONVEY_REPORT" | "REJECT"
-    feedback: Optional[str] = None
-    post_time: Optional[str] = None # For schedule post
+@router.post("/{project_id}/archive", response_model=ProjectResponse, responses=_MUTATION_ERRORS)
+async def archive_project(project_id: str, body: RevisionBody,
+                          user: dict = Depends(get_current_user)):
+    """Archive: hidden from the active list, kept intact, restorable. Nothing
+    attached to the project is deleted (there is no permanent delete)."""
+    return await _mutate(
+        project_id, user, revision=body.revision, lifecycle=project_repo.ACTIVE,
+        changes={"lifecycle": project_repo.ARCHIVED, "archived_at": project_repo._now()},
+    )
 
-@router.post("/{project_id}/review")
-async def client_review(project_id: str, data: ReviewAction, user: dict = Depends(require_client)):
-    
-    # 1. Verify project ownership and status. These HTTPExceptions must not be
-    #    caught and converted to a 500: that previously masked the
-    #    authorization decision behind a generic "Database error".
-    item = _fetch_project(project_id)
-    if item.get("client_id") != user["sub"]:
-        logger.warning("Denied cross-user review attempt on a project")
-        raise HTTPException(status_code=404, detail="Project not found")
-    if item.get("status") != "CLIENT_REVIEW":
-        raise HTTPException(status_code=400, detail="Project not ready for review")
 
-    # 2. Update status based on action
-    new_status = "COMPLETED" if data.action in ["APPROVE", "REJECT"] else "IN_PROGRESS"
-    update_expr = "SET #s = :s"
-    expr_vals = {":s": new_status}
-    
-    if data.action == "CONVEY_REPORT":
-        update_expr += ", feedback = :f"
-        expr_vals[":f"] = data.feedback or "Please refer to previous discussion."
-    elif data.action == "APPROVE":
-        update_expr += ", post_time = :p"
-        expr_vals[":p"] = data.post_time or "INSTANT"
-
-    try:
-        table.update_item(
-            Key={"project_id": project_id, "sk": "metadata"},
-            UpdateExpression=update_expr,
-            ExpressionAttributeValues=expr_vals,
-            ExpressionAttributeNames={"#s": "status"}
-        )
-    except (BotoCoreError, ClientError):
-        # Never echo the exception: botocore messages carry table names, ARNs
-        # and account ids. Anything that is not an AWS error propagates to the
-        # app's catch-all handler, which logs it and answers a generic 500.
-        logger.exception("DynamoDB update_item failed for a project review")
-        raise HTTPException(status_code=502, detail="Project store unavailable")
-    return {"status": new_status, "message": f"Project {data.action.lower()}ed"}
-
-class ChatRequest(BaseModel):
-    message: str
-
-@router.post("/{project_id}/chat", responses={501: {"description": "Not implemented"}})
-async def ai_chat(project_id: str, request: ChatRequest, user: dict = Depends(get_current_user)):
-    """Not implemented. Returns 501.
-
-    This route used to return a hardcoded "AI" assessment of the project with
-    no model call (upgrade Phase 1 audit). Until a real model-backed chat
-    exists it says so. The participant check still runs first, so a
-    non-participant gets the same 404 as for a project that does not exist.
-    """
-    item = _fetch_project(project_id)
-    _require_participant(item, user)
-    raise HTTPException(status_code=501, detail="Project chat is not implemented")
+@router.post("/{project_id}/restore", response_model=ProjectResponse, responses=_MUTATION_ERRORS)
+async def restore_project(project_id: str, body: RevisionBody,
+                          user: dict = Depends(get_current_user)):
+    return await _mutate(
+        project_id, user, revision=body.revision, lifecycle=project_repo.ARCHIVED,
+        changes={"lifecycle": project_repo.ACTIVE, "archived_at": None},
+    )

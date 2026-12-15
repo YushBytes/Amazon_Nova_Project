@@ -19,11 +19,12 @@ from datetime import datetime, timedelta, timezone
 import pytest
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
-from jose import jwt
+import jwt
 
 import app as app_module
 import auth
 import config
+from conftest import media_token_for, session_headers
 from logging_setup import RedactQueryStringFilter, install_log_redaction
 
 
@@ -41,8 +42,8 @@ def client():
 
 
 @pytest.fixture
-def alice():
-    return {"Authorization": f"Bearer {auth.create_access_token('alice', 'client')}"}
+def alice(fake_db):
+    return session_headers(fake_db, "alice")
 
 
 def _upload(client, headers, filename="clip.mp4"):
@@ -58,7 +59,7 @@ def _upload(client, headers, filename="clip.mp4"):
 # ---------------------------------------------------------------------------
 
 def test_media_token_names_exactly_one_video():
-    claims = auth.decode_media_token(auth.create_media_token("alice", "vid_abcd1234"))
+    claims = auth.decode_media_token(auth.create_media_token("alice", "vid_abcd1234", "0" * 24))
     assert claims["vid"] == "vid_abcd1234"
     assert claims["scope"] == auth.SCOPE_MEDIA
     assert claims["sub"] == "alice"
@@ -71,7 +72,7 @@ def test_media_token_grants_read_only(client, fake_db, upload_dir, alice):
     analysis or read results even for its own video.
     """
     body = _upload(client, alice).json()
-    media = auth.create_media_token("alice", body["video_id"])
+    media = media_token_for("alice", body["video_id"])
 
     # Not accepted as a session credential anywhere.
     for method, path in [
@@ -89,7 +90,7 @@ def test_token_for_one_video_cannot_fetch_another(client, fake_db, upload_dir, a
     first = _upload(client, alice, "one.mp4").json()
     second = _upload(client, alice, "two.mp4").json()
 
-    token = auth.create_media_token("alice", first["video_id"])
+    token = media_token_for("alice", first["video_id"])
     response = client.get(f"/uploads/{second['filename']}?access_token={token}")
     assert response.status_code == 404
 
@@ -97,7 +98,7 @@ def test_token_for_one_video_cannot_fetch_another(client, fake_db, upload_dir, a
 def test_token_cannot_fetch_arbitrary_files(client, fake_db, upload_dir, alice):
     """A valid token must not become a general file-read primitive."""
     body = _upload(client, alice).json()
-    token = auth.create_media_token("alice", body["video_id"])
+    token = media_token_for("alice", body["video_id"])
 
     # Plant a file the token must never reach.
     (upload_dir / "secret.txt").write_bytes(b"not yours")
@@ -115,7 +116,7 @@ def test_token_cannot_fetch_arbitrary_files(client, fake_db, upload_dir, alice):
 
 def test_wrong_user_token_is_rejected(client, fake_db, upload_dir, alice):
     body = _upload(client, alice).json()
-    mallory = auth.create_media_token("mallory", body["video_id"])
+    mallory = media_token_for("mallory", body["video_id"])
 
     response = client.get(f"/uploads/{body['filename']}?access_token={mallory}")
     assert response.status_code == 404
@@ -125,9 +126,11 @@ def test_forged_media_token_is_rejected(client, fake_db, upload_dir, alice):
     body = _upload(client, alice).json()
     forged = jwt.encode(
         {
+            "iss": "novaflow", "aud": "novaflow-playback", "sid": "0" * 24,
             "sub": "alice",
             "scope": auth.SCOPE_MEDIA,
             "vid": body["video_id"],
+            "iat": datetime.now(timezone.utc),
             "exp": datetime.now(timezone.utc) + timedelta(minutes=5),
         },
         "a-different-signing-key-0123456789abcdefgh",
@@ -143,9 +146,11 @@ def test_expired_media_token_is_rejected(client, fake_db, upload_dir, alice):
     settings = config.get_settings()
     expired = jwt.encode(
         {
+            "iss": "novaflow", "aud": "novaflow-playback", "sid": "0" * 24,
             "sub": "alice",
             "scope": auth.SCOPE_MEDIA,
             "vid": body["video_id"],
+            "iat": datetime.now(timezone.utc) - timedelta(minutes=6),
             "exp": datetime.now(timezone.utc) - timedelta(minutes=1),
         },
         settings.jwt_secret,
@@ -169,7 +174,7 @@ def test_media_token_lifetime_is_short_by_default():
     settings = config.get_settings()
     assert settings.media_token_ttl_minutes == 15
     # Much shorter than a session, because it travels in a URL.
-    assert settings.media_token_ttl_minutes < settings.access_token_expire_minutes
+    assert settings.media_token_ttl_minutes < settings.session_idle_minutes
 
 
 def test_media_token_lifetime_is_configurable(monkeypatch):
@@ -182,7 +187,7 @@ def test_media_token_lifetime_is_configurable(monkeypatch):
 
 def test_media_token_expiry_matches_the_configured_ttl():
     settings = config.get_settings()
-    claims = auth.decode_media_token(auth.create_media_token("alice", "vid_abcd1234"))
+    claims = auth.decode_media_token(auth.create_media_token("alice", "vid_abcd1234", "0" * 24))
 
     lifetime = claims["exp"] - claims["iat"]
     assert lifetime == settings.media_token_ttl_minutes * 60
@@ -341,3 +346,78 @@ def test_submissions_mints_fresh_tokens_rather_than_reusing_stored_ones(
     # create_media_token at request time, not from persisted state.
     stored_token = first.split("access_token=")[1]
     assert auth.decode_media_token(stored_token)["vid"]
+
+
+# ---------------------------------------------------------------------------
+# bound to the session that minted it (upgrade Phase 2)
+# ---------------------------------------------------------------------------
+
+def test_signing_out_ends_playback_immediately(client, fake_db, upload_dir, alice):
+    """Revocation policy: a playback link dies with its session, not merely at
+    its own 15-minute expiry."""
+    body = _upload(client, alice).json()
+    path = body["video_url"].split("/uploads/", 1)[1]
+    assert client.get(f"/uploads/{path}").status_code == 200
+
+    client.post("/auth/logout", headers=alice)
+    assert client.get(f"/uploads/{path}").status_code == 401
+
+
+def test_a_password_change_ends_playback(client, fake_db, upload_dir, alice):
+    body = _upload(client, alice).json()
+    path = body["video_url"].split("/uploads/", 1)[1]
+    fake_db["users"].docs[-1]["auth_epoch"] = 1  # what a password change does
+    assert client.get(f"/uploads/{path}").status_code == 401
+
+
+def test_a_session_outage_is_503_for_playback(client, fake_db, upload_dir, alice, monkeypatch):
+    from pymongo.errors import ServerSelectionTimeoutError
+
+    import sessions
+
+    body = _upload(client, alice).json()
+    path = body["video_url"].split("/uploads/", 1)[1]
+
+    async def down():
+        raise ServerSelectionTimeoutError("no servers")
+
+    monkeypatch.setattr(sessions, "get_database", down)
+    assert client.get(f"/uploads/{path}").status_code == 503
+
+
+@pytest.mark.parametrize("field,age", [("expires_at", timedelta(seconds=1)),
+                                       ("last_seen_at", timedelta(hours=25))])
+def test_an_expired_session_ends_playback(client, fake_db, upload_dir, alice, field, age):
+    """Absolute expiry (expires_at past) and idle expiry (no activity for
+    over 24 h) both end the media token's session, so playback stops."""
+    body = _upload(client, alice).json()
+    path = body["video_url"].split("/uploads/", 1)[1]
+    assert client.get(f"/uploads/{path}").status_code == 200
+    session = fake_db["sessions"].docs[0]
+    session[field] = datetime.now(timezone.utc) - age
+    assert client.get(f"/uploads/{path}").status_code == 401
+
+
+def test_signing_out_other_sessions_ends_their_playback(client, fake_db, upload_dir, alice):
+    """A playback link minted in session A stops working when session B signs
+    out everywhere else. Bytes the browser already downloaded or buffered are
+    outside the server's reach and are not affected."""
+    body = _upload(client, alice).json()
+    path = body["video_url"].split("/uploads/", 1)[1]
+    other = session_headers(fake_db, "alice")
+    assert client.post("/auth/sessions/revoke-others", headers=other).status_code == 200
+    assert client.get(f"/uploads/{path}").status_code == 401
+
+
+def test_a_media_token_from_another_issuer_or_audience_is_refused(client, fake_db, upload_dir, alice):
+    body = _upload(client, alice).json()
+    settings = config.get_settings()
+    now = datetime.now(timezone.utc)
+    session_id = str(fake_db["sessions"].docs[0]["_id"])
+    base = {"sub": "alice", "scope": "media", "vid": body["video_id"], "sid": session_id,
+            "iat": now, "exp": now + timedelta(minutes=5)}
+    for override in ({"iss": "someone-else", "aud": "novaflow-playback"},
+                     {"iss": "novaflow", "aud": "another-service"},
+                     {"iss": "novaflow", "aud": "novaflow-playback", "scope": "access"}):
+        token = jwt.encode({**base, **override}, settings.jwt_secret, algorithm=settings.jwt_algorithm)
+        assert client.get(f"/uploads/{body['filename']}?access_token={token}").status_code == 401

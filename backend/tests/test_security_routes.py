@@ -9,7 +9,7 @@ the caller. A user who knew or guessed another user's `video_id` could read
 their violations, start billable analysis on their footage, and download the
 file; any authenticated user could read any project's brief.
 
-Tokens here are real JWTs minted by `auth.create_access_token`, so no test can
+Callers hold real server-side sessions (conftest.session_headers), so no test can
 pass by bypassing authentication. MongoDB is the in-memory fake; DynamoDB and
 S3 are mocked. Nothing contacts AWS.
 """
@@ -21,8 +21,8 @@ from fastapi.testclient import TestClient
 
 import app as app_module
 import auth
-import projects
 import video_repo
+from conftest import session_headers
 
 PROJECT_ID = "11111111-2222-3333-4444-555555555555"
 
@@ -36,12 +36,17 @@ PROTECTED_ROUTES = [
     ("get", "/violations/vid_abcd1234", None),
     ("get", "/submissions", None),
     ("get", "/auth/me", None),
-    ("post", "/projects/", {"title": "t", "requirements": "r"}),
-    ("get", "/projects/marketplace", None),
-    ("patch", f"/projects/{PROJECT_ID}/accept", None),
-    ("post", f"/projects/{PROJECT_ID}/upload-init", None),
-    ("post", f"/projects/{PROJECT_ID}/review", {"action": "APPROVE"}),
-    ("post", f"/projects/{PROJECT_ID}/chat", {"message": "hi"}),
+    ("patch", "/auth/me", {"display_name": "x"}),
+    ("get", "/auth/session", None),
+    ("post", "/auth/password", {"current_password": "x", "new_password": "y" * 12}),
+    ("post", "/auth/sessions/revoke-others", None),
+    ("post", "/projects", {"name": "t"}),
+    ("get", "/projects", None),
+    ("get", "/projects/summary", None),
+    ("get", f"/projects/{PROJECT_ID}", None),
+    ("patch", f"/projects/{PROJECT_ID}", {"revision": 1, "name": "t"}),
+    ("post", f"/projects/{PROJECT_ID}/archive", {"revision": 1}),
+    ("post", f"/projects/{PROJECT_ID}/restore", {"revision": 1}),
 ]
 
 
@@ -51,22 +56,17 @@ def client():
 
 
 def _bearer(username: str, role: str) -> dict:
-    return {"Authorization": f"Bearer {auth.create_access_token(username, role)}"}
+    return session_headers(None, username, role)
 
 
 @pytest.fixture
-def alice_client():
+def alice_client(fake_db):
     return _bearer("alice", "client")
 
 
 @pytest.fixture
-def bob_client():
+def bob_client(fake_db):
     return _bearer("bob", "client")
-
-
-@pytest.fixture
-def agent_headers():
-    return _bearer("agent_user", "agent")
 
 
 def _call(client, method, path, body=None, headers=None):
@@ -78,27 +78,6 @@ def _call(client, method, path, body=None, headers=None):
         kwargs.pop("json", None)
         kwargs["files"] = {"file": ("clip.mp4", b"data", "video/mp4")}
     return getattr(client, method)(path, **kwargs)
-
-
-@pytest.fixture
-def project_table():
-    """Patch the module-level DynamoDB table used by projects.py."""
-    table = MagicMock()
-    table.get_item.return_value = {
-        "Item": {
-            "project_id": PROJECT_ID,
-            "sk": "metadata",
-            "title": "Spring campaign",
-            "requirements": "30s vertical cut",
-            "client_id": "alice",
-            "agent_id": "agent_user",
-            "status": "CLIENT_REVIEW",
-            "created_at": "2026-10-19T00:00:00+00:00",
-        }
-    }
-    table.scan.return_value = {"Items": []}
-    with patch.object(projects, "table", table):
-        yield table
 
 
 # ---------------------------------------------------------------------------
@@ -114,8 +93,10 @@ def test_protected_route_rejects_anonymous_caller(client, method, path, body):
 
 
 @pytest.mark.parametrize("method,path,body", PROTECTED_ROUTES)
-def test_protected_route_rejects_a_forged_token(client, method, path, body):
-    headers = {"Authorization": "Bearer not.a.real.token"}
+def test_protected_route_rejects_a_forged_session(client, fake_db, method, path, body):
+    from config import get_settings
+
+    headers = {"Cookie": f"{get_settings().session_cookie_name}=not-a-real-session"}
     response = _call(client, method, path, body, headers)
     assert response.status_code == 401
 
@@ -147,82 +128,16 @@ def test_status_does_not_leak_configuration(client):
 
 
 def test_signup_and_login_are_public(client, fake_db):
-    created = client.post(
-        "/auth/signup", json={"username": "publicuser", "password": "a-good-password"}
-    )
-    assert created.status_code == 200
+    created = client.post("/auth/signup", json={
+        "email": "public@example.com", "password": "a-good-long-password",
+        "display_name": "Public"})
+    assert created.status_code == 201
 
     logged_in = client.post(
-        "/auth/login", json={"username": "publicuser", "password": "a-good-password"}
+        "/auth/login", json={"login": "public@example.com", "password": "a-good-long-password"}
     )
     assert logged_in.status_code == 200
-    assert logged_in.json()["access_token"]
-
-
-# ---------------------------------------------------------------------------
-# 3. Role enforcement
-# ---------------------------------------------------------------------------
-
-def test_client_cannot_accept_a_project(client, alice_client, project_table):
-    """Accepting work is an agent action."""
-    response = client.patch(f"/projects/{PROJECT_ID}/accept", headers=alice_client)
-    assert response.status_code == 403
-
-
-def test_client_cannot_request_an_upload_url(client, alice_client, project_table):
-    response = client.post(
-        f"/projects/{PROJECT_ID}/upload-init", headers=alice_client
-    )
-    assert response.status_code == 403
-
-
-def test_agent_cannot_create_a_project(client, agent_headers, project_table):
-    response = client.post(
-        "/projects/",
-        json={"title": "t", "requirements": "r"},
-        headers=agent_headers,
-    )
-    assert response.status_code == 403
-
-
-def test_agent_cannot_review_a_project(client, agent_headers, project_table):
-    response = client.post(
-        f"/projects/{PROJECT_ID}/review",
-        json={"action": "APPROVE"},
-        headers=agent_headers,
-    )
-    assert response.status_code == 403
-
-
-def test_role_cannot_be_elevated_through_the_request_body(
-    client, alice_client, project_table
-):
-    """Authorization must ignore client-supplied role fields.
-
-    A "client" posting role=agent in the body must still be refused the
-    agent-only route.
-    """
-    response = client.patch(
-        f"/projects/{PROJECT_ID}/accept",
-        json={"role": "agent", "user": "agent_user", "sub": "agent_user"},
-        headers=alice_client,
-    )
-    assert response.status_code == 403
-
-
-def test_authorized_role_still_works(client, agent_headers, project_table):
-    """Hardening must not break the legitimate path."""
-    project_table.get_item.return_value = {
-        "Item": {
-            "project_id": PROJECT_ID,
-            "sk": "metadata",
-            "client_id": "alice",
-            "agent_id": None,
-            "status": "SUBMITTED",
-        }
-    }
-    response = client.patch(f"/projects/{PROJECT_ID}/accept", headers=agent_headers)
-    assert response.status_code == 200
+    assert logged_in.json()["csrf_token"]
 
 
 # ---------------------------------------------------------------------------
@@ -326,56 +241,9 @@ def test_submissions_no_longer_fabricates_status(client, fake_db, alice_client):
 
 
 # ---------------------------------------------------------------------------
-# 5. Cross-user project access (IDOR)
+# 5. Not-implemented routes stay honest. Project access control moved to
+#    test_projects_routes.py with the MongoDB rebuild (ADR 0008).
 # ---------------------------------------------------------------------------
-
-def test_non_participant_cannot_read_a_project_brief_via_chat(
-    client, fake_db, project_table
-):
-    """The chat route previously returned any project's requirements to any
-    authenticated caller."""
-    outsider = _bearer("mallory", "client")
-    response = client.post(
-        f"/projects/{PROJECT_ID}/chat",
-        json={"message": "what is this project?"},
-        headers=outsider,
-    )
-    assert response.status_code == 404
-    assert "30s vertical cut" not in response.text
-
-
-def test_participant_is_told_chat_is_not_implemented(
-    client, fake_db, alice_client, project_table
-):
-    """Upgrade Phase 1: chat used to return a fabricated 'AI' assessment.
-
-    No model is called anywhere on this path, so the only truthful answer is
-    501. The ownership check still runs first (see the 404 test above).
-    """
-    response = client.post(
-        f"/projects/{PROJECT_ID}/chat",
-        json={"message": "how is it looking?"},
-        headers=alice_client,
-    )
-    assert response.status_code == 501
-    assert response.json() == {"detail": "Project chat is not implemented"}
-    # The exact fabricated phrases must never come back.
-    for invented in ("lighting issues", "align well", "within compliance range"):
-        assert invented not in response.text
-    # Nothing from the project leaks into the refusal either.
-    assert "30s vertical cut" not in response.text
-
-
-def test_assigned_agent_is_told_chat_is_not_implemented(
-    client, fake_db, agent_headers, project_table
-):
-    response = client.post(
-        f"/projects/{PROJECT_ID}/chat",
-        json={"message": "any notes?"},
-        headers=agent_headers,
-    )
-    assert response.status_code == 501
-
 
 def test_execute_is_not_implemented_for_an_authenticated_caller(client, alice_client):
     """Upgrade Phase 1: /execute called a Strands method that does not exist
@@ -389,50 +257,3 @@ def test_execute_is_not_implemented_for_an_authenticated_caller(client, alice_cl
 
 def test_execute_still_requires_authentication(client):
     assert client.post("/execute", json={"goal": "x"}).status_code == 401
-
-
-def test_non_owning_client_cannot_review_a_project(client, fake_db, project_table):
-    other_client = _bearer("mallory", "client")
-    response = client.post(
-        f"/projects/{PROJECT_ID}/review",
-        json={"action": "APPROVE"},
-        headers=other_client,
-    )
-    assert response.status_code == 404
-
-
-def test_owning_client_can_review(client, fake_db, alice_client, project_table):
-    response = client.post(
-        f"/projects/{PROJECT_ID}/review",
-        json={"action": "APPROVE"},
-        headers=alice_client,
-    )
-    assert response.status_code == 200
-
-
-def test_unassigned_agent_cannot_get_an_upload_url(client, fake_db, project_table):
-    other_agent = _bearer("other_agent", "agent")
-    response = client.post(
-        f"/projects/{PROJECT_ID}/upload-init", headers=other_agent
-    )
-    assert response.status_code == 404
-
-
-def test_project_ownership_cannot_be_set_through_the_payload(
-    client, fake_db, alice_client, project_table
-):
-    """A client must not be able to create a project owned by someone else."""
-    response = client.post(
-        "/projects/",
-        json={
-            "title": "t",
-            "requirements": "r",
-            "client_id": "bob",
-            "agent_id": "agent_user",
-        },
-        headers=alice_client,
-    )
-    assert response.status_code == 200
-    # The server assigns the owner from the token, ignoring the body.
-    assert response.json()["client_id"] == "alice"
-    assert response.json()["agent_id"] is None

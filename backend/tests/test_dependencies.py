@@ -30,7 +30,7 @@ DIRECT_DEPENDENCIES = {
     "fastapi": "fastapi",
     "uvicorn": "uvicorn",
     "pydantic": "pydantic",
-    "python-jose": "jose",
+    "pyjwt": "jwt",
     "boto3": "boto3",
     "motor": "motor",
     "pymongo": "pymongo",
@@ -183,12 +183,19 @@ def test_app_registers_expected_routes():
         "/analyze/{video_id}",
         "/violations/{video_id}",
         "/submissions",
-        "/projects/",
-        "/projects/marketplace",
-        "/projects/{project_id}/accept",
-        "/projects/{project_id}/upload-init",
-        "/projects/{project_id}/review",
-        "/projects/{project_id}/chat",
+        # Upgrade Phase 2: sessions, accounts and the MongoDB project workspace.
+        "/auth/signup",
+        "/auth/login",
+        "/auth/logout",
+        "/auth/session",
+        "/auth/me",
+        "/auth/password",
+        "/auth/sessions/revoke-others",
+        "/projects",
+        "/projects/summary",
+        "/projects/{project_id}",
+        "/projects/{project_id}/archive",
+        "/projects/{project_id}/restore",
         # Phase 8.
         "/remediations",
         "/remediations/capabilities",
@@ -378,3 +385,19 @@ def test_the_fake_s3_fixture_binds_every_module_scope_client(fake_s3):
             f"{module_name}.s3_client is not the in-memory fake; a test "
             f"using it would call real S3."
         )
+
+
+def test_python_jose_and_its_crypto_tree_are_gone():
+    """Upgrade Phase 2 replaced python-jose with PyJWT, which also removed the
+    ecdsa (PYSEC-2026-1325) and python-jose (PYSEC-2026-4298) findings. Neither
+    may come back through a declaration, a lock, or an import."""
+    backend = REQUIREMENTS.parent
+    for lock in ("requirements.lock", "requirements-dev.lock"):
+        text = (backend / lock).read_text(encoding="utf-8").lower()
+        for package in ("python-jose==", "ecdsa==", "rsa==", "pyasn1=="):
+            assert not re.search(rf"^{re.escape(package)}", text, re.M), (
+                f"{package} is back in {lock}"
+            )
+    for source in backend.glob("*.py"):
+        code = source.read_text(encoding="utf-8")
+        assert not re.search(r"^\s*(from|import) jose\b", code, re.M), source.name

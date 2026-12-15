@@ -42,7 +42,7 @@ _FORBIDDEN_DB_NAMES = {"novaflow", "admin", "local", "config", "production", "pr
 _LOCAL_HOSTS = ("localhost", "127.0.0.1", "::1", "mongo", "mongodb")
 
 # Collections this module owns. Nothing else is read or written.
-_OWNED_COLLECTIONS = ("users", "videos")
+_OWNED_COLLECTIONS = ("users", "videos", "sessions", "projects")
 
 
 class UnsafeTestDatabase(RuntimeError):
@@ -172,7 +172,7 @@ async def patched_db(motor_db, monkeypatch):
         return motor_db
 
     monkeypatch.setattr(db_module, "get_database", _get_database)
-    for module_name in ("auth", "video_repo", "db_init"):
+    for module_name in ("auth", "video_repo", "db_init", "sessions", "project_repo"):
         if module_name in sys.modules:
             monkeypatch.setattr(
                 sys.modules[module_name], "get_database", _get_database, raising=False
@@ -323,26 +323,31 @@ async def test_video_indexes_against_a_real_server(patched_db):
 # ---------------------------------------------------------------------------
 
 async def test_duplicate_signup_against_a_real_index(patched_db):
-    """With the real unique index in place, the race path returns 400."""
-    from fastapi import HTTPException
+    """With the real unique email index in place, a duplicate is a 409."""
+    from fastapi import HTTPException, Response
 
     import db_init
+    import sessions
     from auth import SignupRequest, signup
 
     await db_init.ensure_user_indexes(patched_db)
+    await sessions.ensure_indexes(patched_db)
 
-    unique = f"user_{uuid.uuid4().hex[:8]}"
-    first = await signup(SignupRequest(username=unique, password="a-good-password"))
-    assert first.role == "client"
+    email = f"user_{uuid.uuid4().hex[:8]}@example.com"
+    body = SignupRequest(email=email, password="a-good-long-password", display_name="U")
+    first = await signup(body, Response())
+    assert first.user.role == "client"
 
     with pytest.raises(HTTPException) as excinfo:
-        await signup(SignupRequest(username=unique, password="a-good-password"))
-    assert excinfo.value.status_code == 400
+        await signup(body, Response())
+    assert excinfo.value.status_code == 409
 
 
 async def test_legacy_password_migration_against_a_real_server(patched_db):
     """The conditional update is the part the fake cannot really verify."""
     import hashlib
+
+    from fastapi import Response
 
     from auth import LoginRequest, login
 
@@ -354,8 +359,8 @@ async def test_legacy_password_migration_against_a_real_server(patched_db):
         {"username": username, "password": legacy, "role": "agent"}
     )
 
-    result = await login(LoginRequest(username=username, password=password))
-    assert result.role == "agent"
+    result = await login(LoginRequest(login=username, password=password), Response())
+    assert result.user.role == "agent"
 
     stored = await patched_db["users"].find_one({"username": username})
     assert stored["password"].startswith("$argon2id$")
@@ -366,6 +371,8 @@ async def test_failed_login_does_not_migrate_against_a_real_server(patched_db):
     import hashlib
 
     from fastapi import HTTPException
+
+    from fastapi import Response
 
     from auth import LoginRequest, login
 
@@ -378,7 +385,7 @@ async def test_failed_login_does_not_migrate_against_a_real_server(patched_db):
     )
 
     with pytest.raises(HTTPException):
-        await login(LoginRequest(username=username, password="wrong-password-x"))
+        await login(LoginRequest(login=username, password="wrong-password-x"), Response())
 
     stored = await patched_db["users"].find_one({"username": username})
     assert stored["password"] == legacy
@@ -387,6 +394,8 @@ async def test_failed_login_does_not_migrate_against_a_real_server(patched_db):
 async def test_repeated_logins_are_idempotent_against_a_real_server(patched_db):
     """The conditional update must tolerate being retried."""
     import hashlib
+
+    from fastapi import Response
 
     from auth import LoginRequest, login
 
@@ -400,7 +409,7 @@ async def test_repeated_logins_are_idempotent_against_a_real_server(patched_db):
 
     hashes = []
     for _ in range(3):
-        assert await login(LoginRequest(username=username, password=password))
+        assert await login(LoginRequest(login=username, password=password), Response())
         stored = await patched_db["users"].find_one({"username": username})
         hashes.append(stored["password"])
 
@@ -414,6 +423,8 @@ async def test_concurrent_logins_do_not_corrupt_the_record(patched_db):
     import asyncio
     import hashlib
 
+    from fastapi import Response
+
     from auth import LoginRequest, check_password, login
 
     password = "a-good-password"
@@ -425,7 +436,7 @@ async def test_concurrent_logins_do_not_corrupt_the_record(patched_db):
     )
 
     results = await asyncio.gather(
-        *(login(LoginRequest(username=username, password=password)) for _ in range(5)),
+        *(login(LoginRequest(login=username, password=password), Response()) for _ in range(5)),
         return_exceptions=True,
     )
     assert all(not isinstance(r, Exception) for r in results), results
@@ -502,6 +513,8 @@ async def test_initialize_database_against_a_real_server(patched_db):
     expected = {
         "video_indexes": True,
         "remediation_indexes": True,
+        "session_indexes": True,
+        "project_indexes": True,
         "user_index": True,
     }
 

@@ -164,7 +164,7 @@ def test_login_within_the_limit_behaves_normally(client, fake_db):
     An unknown user still gets the usual 401, not a 429.
     """
     response = client.post(
-        LOGIN_PATH, json={"username": "nobody", "password": GOOD_PASSWORD}
+        LOGIN_PATH, json={"login": "nobody@example.com", "password": GOOD_PASSWORD}
     )
     assert response.status_code == 401
     assert "Retry-After" not in response.headers
@@ -172,17 +172,18 @@ def test_login_within_the_limit_behaves_normally(client, fake_db):
 
 def test_signup_within_the_limit_still_creates_an_account(client, fake_db):
     response = client.post(
-        SIGNUP_PATH, json={"username": "ratefriendly", "password": GOOD_PASSWORD}
+        SIGNUP_PATH, json={"email": "ratefriendly@example.com", "password": GOOD_PASSWORD,
+                           "display_name": "Rate"}
     )
-    assert response.status_code == 200
-    assert response.json()["role"] == config.DEFAULT_SIGNUP_ROLE
+    assert response.status_code == 201
+    assert response.json()["user"]["role"] == config.DEFAULT_SIGNUP_ROLE
 
 
 def test_repeated_failed_logins_are_eventually_throttled(client, fake_db):
     """The real defence: brute force must stop before the budget is unbounded."""
     statuses = [
         client.post(
-            LOGIN_PATH, json={"username": "victim", "password": f"guess-{i}-long"}
+            LOGIN_PATH, json={"login": "victim@example.com", "password": f"guess-{i}-long"}
         ).status_code
         for i in range(12)
     ]
@@ -219,19 +220,19 @@ def test_signup_throttling_is_independent_of_login(client, fake_db):
     """Exhausting signup must not lock out login, and vice versa."""
     for i in range(12):
         client.post(
-            SIGNUP_PATH, json={"username": f"flood{i}", "password": GOOD_PASSWORD}
+            SIGNUP_PATH, json={"email": f"flood{i}@example.com", "password": GOOD_PASSWORD, "display_name": "F"}
         )
 
     # Signup is now throttled...
     assert (
         client.post(
-            SIGNUP_PATH, json={"username": "flooded", "password": GOOD_PASSWORD}
+            SIGNUP_PATH, json={"email": "flooded@example.com", "password": GOOD_PASSWORD, "display_name": "F"}
         ).status_code
         == 429
     )
     # ...but login has its own budget.
     assert client.post(
-        LOGIN_PATH, json={"username": "someone", "password": GOOD_PASSWORD}
+        LOGIN_PATH, json={"login": "someone@example.com", "password": GOOD_PASSWORD}
     ).status_code == 401
 
 
@@ -515,3 +516,19 @@ def test_a_cross_origin_throttle_response_advertises_retry_after(client, fake_db
         f"the 429 does not expose Retry-After (got {exposed!r}), so a browser "
         f"on another origin cannot read it"
     )
+
+
+def test_password_change_is_rate_limited_per_address(client, fake_db):
+    """Guessing the current password through /auth/password is throttled like
+    sign-in, before the request is even authenticated."""
+    from conftest import session_headers
+
+    headers = session_headers(fake_db, "alice")
+    statuses = [
+        client.post("/auth/password", headers=headers,
+                    json={"current_password": f"guess-{i}", "new_password": "x" * 12}).status_code
+        for i in range(8)
+    ]
+    assert 429 in statuses, statuses
+    first = statuses.index(429)
+    assert set(statuses[:first]) <= {400}

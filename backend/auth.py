@@ -1,20 +1,22 @@
-"""Authentication, password storage, and authorization dependencies.
+"""Accounts, browser sessions, CSRF, media tokens and authorization dependencies.
 
-Phase 3 security hardening. Changes from the previous implementation:
+Upgrade Phase 2 (ADR 0007) replaced the stateless bearer JWT with opaque
+server-side sessions (`sessions.py`) carried in an HttpOnly cookie:
 
-  * The HMAC signing key is read from the environment (config.py) instead of
-    being hardcoded. Production refuses to start without one.
-  * Passwords are stored with Argon2id (argon2-cffi) instead of unsalted
-    SHA-256. Legacy SHA-256 records are migrated transparently on the next
-    successful login.
-  * Public registration always assigns the least-privileged role server-side;
-    a client-supplied role is ignored.
-  * Token decoding restricts the algorithm, requires an expiry, and validates
-    the subject and role claims against the known role model.
-  * The auth routes are an APIRouter included under /auth rather than a mounted
-    sub-application. External URLs are unchanged, but the routes now appear in
-    the parent OpenAPI schema, share one CORS policy, and no longer expose a
-    second /auth/docs surface.
+  * Sign-in, sign-up, password change and "sign out other sessions" each issue
+    a NEW session; a session value is never accepted from the client.
+  * Every cookie-authenticated POST/PUT/PATCH/DELETE must carry the session's
+    CSRF token in `X-CSRF-Token` (compared in constant time). The trusted
+    `Origin` check for every unsafe request lives in `app.py`.
+  * A password change or "sign out other sessions" increments the account's
+    `auth_epoch` with a conditional write, which invalidates every earlier
+    session, including one created concurrently from the old password.
+  * PyJWT is used ONLY for media tokens: short-lived grants for one video,
+    bound to the session that minted them (a `<video>` element cannot send a
+    cookie-independent header, and the API host may differ from the app host).
+
+Kept from Phase 3: Argon2id hashing with transparent legacy SHA-256 upgrade,
+server-assigned roles, generic authentication failures, `require_roles`.
 """
 
 from __future__ import annotations
@@ -23,17 +25,26 @@ import hashlib
 import hmac
 import logging
 import re
+import secrets
+import unicodedata
 from datetime import datetime, timedelta, timezone
 from typing import Callable
 
+import jwt
 from argon2 import PasswordHasher
 from argon2.exceptions import HashingError, InvalidHashError, VerifyMismatchError
-from fastapi import APIRouter, Depends, HTTPException, status
-from fastapi.security import OAuth2PasswordBearer
-from jose import JWTError, jwt
-from pydantic import BaseModel, Field, field_validator
-from pymongo.errors import DuplicateKeyError
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
+from fastapi.concurrency import run_in_threadpool
+from fastapi.security import APIKeyCookie
+from limits import parse as parse_limit
+from limits.storage import MemoryStorage
+from limits.strategies import MovingWindowRateLimiter
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pymongo import ReturnDocument
+from pymongo.errors import DuplicateKeyError, PyMongoError
 
+import sessions
+from api_errors import ApiError
 from config import DEFAULT_SIGNUP_ROLE, VALID_ROLES, get_settings
 from db import get_database
 
@@ -131,47 +142,48 @@ def check_password(password: str, stored: object) -> PasswordCheck:
     return PasswordCheck(False)
 
 
+# Argon2id deliberately costs ~64 MiB and tens of milliseconds. Called directly
+# in an async route it would block the event loop, so every other request -
+# including health probes - would wait behind each sign-in. argon2-cffi releases
+# the GIL, so the thread pool also lets several hashes run in parallel.
+async def hash_password_async(password: str) -> str:
+    return await run_in_threadpool(hash_password, password)
+
+
+async def check_password_async(password: str, stored: object) -> "PasswordCheck":
+    return await run_in_threadpool(check_password, password, stored)
+
+
 def verify_password(password: str, hashed: object) -> bool:
     """Backwards-compatible boolean wrapper around check_password."""
     return bool(check_password(password, hashed))
 
-
 # ---------------------------------------------------------------------------
-# JWT
+# Media tokens (PyJWT)
 # ---------------------------------------------------------------------------
 
-# Token scopes. "access" is a normal session token. "media" is a short-lived
-# token bound to a single video id, used so a browser <video> element (which
-# cannot send an Authorization header) can still fetch a protected file.
-SCOPE_ACCESS = "access"
 SCOPE_MEDIA = "media"
+TOKEN_ISSUER = "novaflow"
+MEDIA_AUDIENCE = "novaflow-playback"
+_MEDIA_REQUIRED_CLAIMS = ["exp", "iat", "iss", "aud", "sub", "scope", "vid", "sid"]
 
 
-def create_access_token(username: str, role: str) -> str:
-    """Mint a session token. The role must come from stored account data."""
-    if role not in VALID_ROLES:
-        # Prevents an unknown role from ever being embedded in a token.
-        raise ValueError("refusing to issue a token for an unknown role")
+def create_media_token(username: str, video_id: str, session_id: str) -> str:
+    """Mint a short-lived token that grants read access to one video only.
+
+    Bound to the session that minted it: playback re-checks that session, so
+    signing out, a password change or "sign out other sessions" ends playback
+    access too, not just the media token's own expiry.
+    """
     settings = get_settings()
     now = datetime.now(timezone.utc)
     claims = {
-        "sub": username,
-        "role": role,
-        "scope": SCOPE_ACCESS,
-        "iat": now,
-        "exp": now + timedelta(minutes=settings.access_token_expire_minutes),
-    }
-    return jwt.encode(claims, settings.jwt_secret, algorithm=settings.jwt_algorithm)
-
-
-def create_media_token(username: str, video_id: str) -> str:
-    """Mint a short-lived token that grants read access to one video only."""
-    settings = get_settings()
-    now = datetime.now(timezone.utc)
-    claims = {
+        "iss": TOKEN_ISSUER,
+        "aud": MEDIA_AUDIENCE,
         "sub": username,
         "scope": SCOPE_MEDIA,
         "vid": video_id,
+        "sid": session_id,
         "iat": now,
         "exp": now + timedelta(minutes=settings.media_token_ttl_minutes),
     }
@@ -180,19 +192,18 @@ def create_media_token(username: str, video_id: str) -> str:
 
 # One generic message for every authentication failure, so responses cannot be
 # used to distinguish "expired" from "bad signature" from "unknown user".
-_CREDENTIALS_ERROR = HTTPException(
-    status_code=status.HTTP_401_UNAUTHORIZED,
-    detail="Could not validate credentials",
-    headers={"WWW-Authenticate": "Bearer"},
-)
+def _not_authenticated() -> ApiError:
+    return ApiError(
+        status.HTTP_401_UNAUTHORIZED, "not_authenticated", "Could not validate credentials"
+    )
 
 
-def _decode(token: str, expected_scope: str) -> dict:
-    """Decode and validate a token, or raise a generic 401.
+def decode_media_token(token: str) -> dict:
+    """Validate a media token and return its claims, or raise a generic 401.
 
-    The accepted algorithm is pinned to the configured one, so a token whose
-    header advertises a different algorithm (including "none") is rejected
-    before any signature check.
+    The accepted algorithm is pinned to the configured one, so a header that
+    advertises another algorithm - including "none" - is rejected before any
+    signature check. Issuer, audience and every claim are required.
     """
     settings = get_settings()
     try:
@@ -200,66 +211,85 @@ def _decode(token: str, expected_scope: str) -> dict:
             token,
             settings.jwt_secret,
             algorithms=[settings.jwt_algorithm],
-            options={"require_exp": True, "verify_exp": True, "verify_signature": True},
+            audience=MEDIA_AUDIENCE,
+            issuer=TOKEN_ISSUER,
+            options={"require": _MEDIA_REQUIRED_CLAIMS},
         )
-    except JWTError:
-        # Includes bad signature, expiry, malformed token, and algorithm
-        # mismatch. Logged without the token itself.
-        logger.info("Rejected a token that failed validation")
-        raise _CREDENTIALS_ERROR
-
-    subject = payload.get("sub")
-    if not isinstance(subject, str) or not subject.strip():
-        raise _CREDENTIALS_ERROR
-
-    # Tokens minted before scopes existed have no scope claim; treat a missing
-    # scope as "access" so existing sessions keep working, but never let a
-    # media token satisfy an access requirement or vice versa.
-    scope = payload.get("scope", SCOPE_ACCESS)
-    if scope != expected_scope:
-        raise _CREDENTIALS_ERROR
-
-    if expected_scope == SCOPE_ACCESS:
-        role = payload.get("role")
-        if not isinstance(role, str) or role not in VALID_ROLES:
-            raise _CREDENTIALS_ERROR
-
+    except jwt.PyJWTError:
+        # Logged without the token itself.
+        logger.info("Rejected a media token that failed validation")
+        raise _not_authenticated()
+    if payload.get("scope") != SCOPE_MEDIA:
+        raise _not_authenticated()
+    for claim in ("sub", "vid", "sid"):
+        value = payload.get(claim)
+        if not isinstance(value, str) or not value.strip():
+            raise _not_authenticated()
     return payload
 
 
-async def decode_token(token: str) -> dict:
-    """Validate a session token and return its claims, or raise 401."""
-    return _decode(token, SCOPE_ACCESS)
-
-
-def decode_media_token(token: str) -> dict:
-    """Validate a media token and return its claims, or raise 401."""
-    return _decode(token, SCOPE_MEDIA)
-
-
 # ---------------------------------------------------------------------------
-# Dependencies
+# Session dependencies
 # ---------------------------------------------------------------------------
 
-# tokenUrl is the externally reachable path, so the OpenAPI "Authorize" flow
-# and any OAuth2 client point at the real login route.
-oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/auth/login")
+SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
+CSRF_HEADER = "X-CSRF-Token"
+
+# Declares the cookie in OpenAPI. auto_error=False: the dependency below gives
+# the uniform 401 itself.
+session_cookie = APIKeyCookie(name=get_settings().session_cookie_name, auto_error=False)
 
 
-async def get_current_user(token: str = Depends(oauth2_scheme)) -> dict:
-    """Resolve the caller from a bearer token.
+def _service_unavailable() -> ApiError:
+    return ApiError(
+        status.HTTP_503_SERVICE_UNAVAILABLE,
+        "auth_unavailable",
+        "Sign-in is temporarily unavailable. Try again shortly.",
+    )
 
-    Returns the validated claims: {"sub": username, "role": role, ...}.
+
+def _csrf_ok(request: Request, session: sessions.Session) -> bool:
+    supplied = request.headers.get(CSRF_HEADER, "")
+    return hmac.compare_digest(supplied.encode("utf-8"), session.csrf_token.encode("utf-8"))
+
+
+async def _resolve_session(token: str | None):
+    try:
+        return await sessions.resolve(token)
+    except sessions.SessionStoreUnavailable:
+        # A database outage is not a sign-out: answer 503 so the browser keeps
+        # its session and retries, rather than treating it as expired.
+        raise _service_unavailable()
+
+
+async def get_current_user(
+    request: Request, token: str | None = Depends(session_cookie)
+) -> dict:
+    """Resolve the caller from the session cookie, or raise.
+
+    Returns {"sub": username, "role": role, "sid": session id}. The role is
+    read from the account record on every request, so a role change applies
+    immediately. Unsafe methods must also present the session's CSRF token.
     """
-    return await decode_token(token)
+    resolved = await _resolve_session(token)
+    if resolved is None:
+        raise _not_authenticated()
+    session, user = resolved
+    role = user.get("role")
+    if role not in VALID_ROLES:
+        logger.error("Account has an unrecognised stored role; refusing the session")
+        raise _not_authenticated()
+    if request.method not in SAFE_METHODS and not _csrf_ok(request, session):
+        raise ApiError(status.HTTP_403_FORBIDDEN, "csrf_failed", "CSRF token missing or invalid")
+    request.state.session = session
+    request.state.user = user
+    return {"sub": session.username, "role": role, "sid": session.id}
 
 
 def require_roles(*roles: str) -> Callable:
     """Build a dependency that admits only the given roles.
 
-    Authorization is decided from the token's role claim, which is itself
-    derived from stored account data at login. Request bodies are never
-    consulted.
+    The role comes from stored account data, never from a request body.
     """
     allowed = frozenset(roles)
     unknown = allowed - VALID_ROLES
@@ -268,78 +298,214 @@ def require_roles(*roles: str) -> Callable:
 
     async def _dependency(user: dict = Depends(get_current_user)) -> dict:
         if user.get("role") not in allowed:
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail="Insufficient role for this operation",
+            raise ApiError(
+                status.HTTP_403_FORBIDDEN, "forbidden", "Insufficient role for this operation"
             )
         return user
 
     return _dependency
 
 
+def _set_session_cookie(response: Response, token: str, expires_at: datetime) -> None:
+    settings = get_settings()
+    max_age = max(0, int((expires_at - datetime.now(timezone.utc)).total_seconds()))
+    response.set_cookie(
+        settings.session_cookie_name,
+        token,
+        max_age=max_age,
+        path="/",
+        secure=settings.session_cookie_secure,
+        httponly=True,
+        samesite="strict",
+    )
+
+
+def _clear_session_cookie(response: Response) -> None:
+    # Same attributes as when set, or some browsers keep the original cookie.
+    settings = get_settings()
+    response.delete_cookie(
+        settings.session_cookie_name,
+        path="/",
+        secure=settings.session_cookie_secure,
+        httponly=True,
+        samesite="strict",
+    )
+
+
+# ---------------------------------------------------------------------------
+# Account input rules
+# ---------------------------------------------------------------------------
+
+# New passwords: long passphrases welcome, no composition rules, never
+# truncated (Argon2 hashes the full input). The upper bound limits the work an
+# unauthenticated request can cause.
+NEW_PASSWORD_MIN = 12
+NEW_PASSWORD_MAX = 256
+# Existing passwords may predate the policy, so sign-in only bounds the size.
+LOGIN_PASSWORD_MAX = 1024
+
+EMAIL_MAX = 254
+# Conservative: ASCII local part without quoting, dotted ASCII domain with a
+# 2-63 letter TLD. Rejects some valid but rare addresses (quoted local parts,
+# IP literals, internationalised domains) rather than accepting junk. Format
+# says nothing about whether the mailbox exists or belongs to the user.
+_EMAIL_RE = re.compile(
+    r"^[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]{1,64}"
+    r"@(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z]{2,63}$"
+)
+
+DISPLAY_NAME_MAX = 80
+
+# Internal account ids for accounts created from Phase 2 on. Stored in the
+# `username` field, which is the immutable ownership key on videos, projects
+# and remediations; it is never a sign-in credential for these accounts.
+_INTERNAL_ID_RE = re.compile(r"^usr_[0-9a-f]{32}$")
+
+
+def normalize_email(value: str) -> str | None:
+    """Trim and lowercase, then validate. None if it is not an acceptable address.
+
+    Lowercasing the local part is a simplification: RFC 5321 lets a server
+    treat `Bob@` and `bob@` as different mailboxes, almost none do.
+    """
+    candidate = value.strip().lower()
+    if len(candidate) > EMAIL_MAX or not _EMAIL_RE.fullmatch(candidate):
+        return None
+    return candidate
+
+
+def clean_display_name(value: str) -> str:
+    name = value.strip()
+    if not 1 <= len(name) <= DISPLAY_NAME_MAX:
+        raise ValueError(f"display name must be 1 to {DISPLAY_NAME_MAX} characters")
+    if any(unicodedata.category(ch) in ("Cc", "Cf") for ch in name):
+        raise ValueError("display name must not contain control characters")
+    return name
+
+
+def new_internal_id() -> str:
+    return "usr_" + secrets.token_hex(16)
+
+
+# ---------------------------------------------------------------------------
+# Per-account sign-in throttle
+# ---------------------------------------------------------------------------
+
+# Complements the per-address limit in rate_limit.py: counts FAILED sign-ins
+# for one login identifier from any address. Moving window, never a lockout.
+# shortcut: in-process memory, like the per-address limiter; multiply by the
+# process count. A shared store (Redis) is a Phase 11 decision.
+_account_storage = MemoryStorage()
+_account_limiter = MovingWindowRateLimiter(_account_storage)
+
+
+def _account_key(login: str) -> str:
+    # Hashed so identifiers never sit in memory dumps or logs verbatim.
+    return hashlib.sha256(login.strip().lower().encode("utf-8")).hexdigest()
+
+
+def reset_account_throttle() -> None:
+    _account_storage.reset()
+
+
+def _account_limit():
+    return parse_limit(get_settings().login_failures_per_account.split(";")[0])
+
+
 # ---------------------------------------------------------------------------
 # Schemas
 # ---------------------------------------------------------------------------
 
-class LoginRequest(BaseModel):
-    """Credentials for login.
-
-    Deliberately has NO minimum length. Length policy applies to newly chosen
-    passwords (see SignupRequest); enforcing it here would lock out existing
-    accounts whose password predates the policy. Maximum lengths are kept to
-    bound the work done per request.
-
-    A `role` field is accepted and ignored, for compatibility with the existing
-    frontend which posts the same body shape to both endpoints. The role used
-    for the session always comes from stored account data.
-    """
-
-    username: str = Field(max_length=64)
-    password: str = Field(max_length=1024)
-    role: str | None = None
+_STRICT = ConfigDict(extra="forbid")
 
 
 class SignupRequest(BaseModel):
-    """Credentials for public registration.
+    """Public registration. Unknown fields - including `role` - are refused."""
 
-    A `role` field is accepted for backwards compatibility with the existing
-    frontend but is deliberately IGNORED: the server always assigns
-    DEFAULT_SIGNUP_ROLE. Privileged roles are not self-assignable. See
-    docs/SECURITY_AUDIT.md for how an operator grants the agent role.
-    """
+    model_config = _STRICT
+    email: str = Field(max_length=EMAIL_MAX)
+    password: str = Field(min_length=NEW_PASSWORD_MIN, max_length=NEW_PASSWORD_MAX)
+    display_name: str = Field(max_length=DISPLAY_NAME_MAX * 2)
 
-    username: str = Field(min_length=3, max_length=64)
-    password: str = Field(min_length=8, max_length=1024)
-    role: str | None = None
-
-    @field_validator("username")
+    @field_validator("email")
     @classmethod
-    def _no_surrounding_whitespace(cls, value: str) -> str:
-        """Reject names that differ from their trimmed form.
+    def _email(cls, value: str) -> str:
+        normalized = normalize_email(value)
+        if normalized is None:
+            raise ValueError("enter a valid email address")
+        return normalized
 
-        Applied to NEW accounts only. Existing records are matched exactly and
-        are never rewritten, because silently trimming a stored username would
-        make that account unreachable. Rejecting here stops new
-        " alice" / "alice" confusion from being created.
-        """
-        if value != value.strip():
-            raise ValueError("username must not start or end with whitespace")
-        return value
-
-
-# Retained name for existing callers and tests; signup is the stricter schema.
-AuthRequest = SignupRequest
+    @field_validator("display_name")
+    @classmethod
+    def _display_name(cls, value: str) -> str:
+        return clean_display_name(value)
 
 
-class TokenResponse(BaseModel):
-    access_token: str
-    token_type: str = "bearer"
+class LoginRequest(BaseModel):
+    """`login` is an email address, or a legacy (pre-Phase 2) username."""
+
+    model_config = _STRICT
+    login: str = Field(min_length=1, max_length=EMAIL_MAX)
+    password: str = Field(min_length=1, max_length=LOGIN_PASSWORD_MAX)
+
+
+class ProfileUpdate(BaseModel):
+    model_config = _STRICT
+    display_name: str = Field(max_length=DISPLAY_NAME_MAX * 2)
+
+    @field_validator("display_name")
+    @classmethod
+    def _display_name(cls, value: str) -> str:
+        return clean_display_name(value)
+
+
+class PasswordChange(BaseModel):
+    model_config = _STRICT
+    current_password: str = Field(min_length=1, max_length=LOGIN_PASSWORD_MAX)
+    new_password: str = Field(min_length=NEW_PASSWORD_MIN, max_length=NEW_PASSWORD_MAX)
+
+
+class AccountResponse(BaseModel):
+    id: str
+    email: str | None
+    display_name: str
     role: str
+    created_at: datetime | None
 
 
-class UserResponse(BaseModel):
-    username: str
-    role: str
+class AccountDetailResponse(AccountResponse):
+    active_sessions: int
+
+
+class SessionResponse(BaseModel):
+    user: AccountResponse
+    csrf_token: str
+    expires_at: datetime
+
+
+def _account(user: dict) -> AccountResponse:
+    created = user.get("created_at")
+    if isinstance(created, datetime) and created.tzinfo is None:
+        created = created.replace(tzinfo=timezone.utc)
+    return AccountResponse(
+        id=user["username"],
+        email=user.get("email"),
+        # Legacy accounts have no display name; their username is what they know.
+        display_name=user.get("display_name") or user["username"],
+        role=user["role"],
+        created_at=created,
+    )
+
+
+async def _start_session(response: Response, user: dict) -> SessionResponse:
+    try:
+        token, session = await sessions.create(user["username"], user.get("auth_epoch", 0))
+    except sessions.SessionStoreUnavailable:
+        raise _service_unavailable()
+    _set_session_cookie(response, token, session.expires_at)
+    return SessionResponse(
+        user=_account(user), csrf_token=session.csrf_token, expires_at=session.expires_at
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -348,138 +514,240 @@ class UserResponse(BaseModel):
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
+_AUTH_ERRORS = {401: {"description": "Not signed in"}, 503: {"description": "Store unavailable"}}
 
-@router.post("/signup", response_model=TokenResponse)
-async def signup(body: SignupRequest):
-    """Create an account with the least-privileged role.
 
-    Public endpoint by design. Any `role` in the request body is ignored.
+@router.post("/signup", response_model=SessionResponse, status_code=201,
+             responses={409: {"description": "Email already registered"}})
+async def signup(body: SignupRequest, response: Response):
+    """Create an account with the least-privileged role and sign it in.
+
+    Says plainly when an email is already registered. Without an email service
+    there is no way to hide that (a "check your inbox" reply would be a lie),
+    so the trade-off is accepted and bounded by the sign-up rate limit.
     """
-    database = await get_database()
-    users_collection = database["users"]
-
-    existing_user = await users_collection.find_one({"username": body.username})
-    if existing_user:
-        raise HTTPException(status_code=400, detail="Username already exists")
-
-    if body.role is not None and body.role != DEFAULT_SIGNUP_ROLE:
-        # Not an error: the request still succeeds, with the safe role. Logged
-        # without the username so the record is useful but not identifying.
-        logger.info(
-            "Ignored a client-supplied role on signup; assigned the default role"
-        )
-
-    assigned_role = DEFAULT_SIGNUP_ROLE
-
-    new_user = {
-        "username": body.username,
-        "password": hash_password(body.password),
-        "role": assigned_role,
-        "created_at": datetime.now(timezone.utc),
-    }
-
     try:
-        await users_collection.insert_one(new_user)
-    except DuplicateKeyError:
-        # The find_one check above is not atomic. Once the unique index from
-        # db_init exists, a concurrent signup for the same username surfaces
-        # here, and it must look identical to the checked case rather than
-        # becoming an unhandled 500.
-        logger.info("Signup rejected by the unique index (concurrent request)")
-        raise HTTPException(status_code=400, detail="Username already exists")
+        database = await get_database()
+        users = database["users"]
+        if await users.find_one({"email": body.email}) or await users.find_one(
+            # A legacy username that IS this address (any case) would make the
+            # sign-in identifier ambiguous; refuse the new account instead.
+            {"username": {"$regex": f"^{re.escape(body.email)}$", "$options": "i"}}
+        ):
+            raise ApiError(409, "email_taken", "An account with this email already exists.")
+        now = datetime.now(timezone.utc)
+        password_hash = await hash_password_async(body.password)
+        for _attempt in range(3):
+            user = {
+                "username": new_internal_id(),
+                "email": body.email,
+                "display_name": body.display_name,
+                "password": password_hash,
+                "password_algo": "argon2id",
+                "role": DEFAULT_SIGNUP_ROLE,
+                "auth_epoch": 0,
+                "created_at": now,
+                "updated_at": now,
+            }
+            try:
+                await users.insert_one(user)
+                break
+            except DuplicateKeyError as exc:
+                if "email" in str(getattr(exc, "details", None) or exc):
+                    # Lost a race with a concurrent sign-up for the same address.
+                    raise ApiError(409, "email_taken", "An account with this email already exists.")
+                # A 128-bit id collided with an existing username; draw again.
+                continue
+        else:  # pragma: no cover - three 128-bit collisions in a row
+            raise ApiError(503, "auth_unavailable", "Could not create the account. Try again.")
+    except PyMongoError:
+        raise _service_unavailable()
+    return await _start_session(response, user)
 
-    token = create_access_token(body.username, assigned_role)
-    return TokenResponse(access_token=token, role=assigned_role)
 
+@router.post("/login", response_model=SessionResponse,
+             responses={401: {"description": "Invalid credentials"}, 429: {"description": "Throttled"}})
+async def login(body: LoginRequest, response: Response):
+    """Sign in with an email address, or a legacy username.
 
-@router.post("/login", response_model=TokenResponse)
-async def login(body: LoginRequest):
-    """Authenticate and mint a session token.
-
-    Transparently upgrades a legacy SHA-256 record to Argon2id after the
-    password has been verified. A failed login never modifies the record.
+    Lookup is deterministic: an email-shaped identifier is matched against
+    `email` first; otherwise the identifier is matched exactly against the
+    `username` of accounts WITHOUT an email (pre-Phase 2 accounts). Generated internal ids are never credentials,
+    and sign-up refuses an email equal to any legacy username, so one string
+    can never reach two accounts.
     """
-    database = await get_database()
-    users_collection = database["users"]
+    key = _account_key(body.login)
+    limit = _account_limit()
+    if not _account_limiter.test(limit, key):
+        raise ApiError(429, "too_many_attempts",
+                       "Too many attempts for this account. Wait a few minutes and try again.")
+    try:
+        database = await get_database()
+        users = database["users"]
+        email = normalize_email(body.login) if "@" in body.login else None
+        user = await users.find_one({"email": email}) if email is not None else None
+        if user is None:
+            # Legacy usernames are matched exactly (never trimmed or folded),
+            # and only on accounts that have no email.
+            user = await users.find_one({"username": body.login, "email": {"$exists": False}})
+    except PyMongoError:
+        raise _service_unavailable()
 
-    user_data = await users_collection.find_one({"username": body.username})
-
-    stored_hash = user_data.get("password") if user_data else None
-    result = check_password(body.password, stored_hash)
-
-    if not user_data or not result.ok:
-        # Identical response whether the account is unknown or the password is
-        # wrong, so the endpoint cannot be used to enumerate usernames.
-        raise HTTPException(status_code=401, detail="Invalid username or password")
-
-    role = user_data.get("role")
-    if role not in VALID_ROLES:
-        # A corrupt or unexpected stored role must not become a token claim.
-        logger.error("Account has an unrecognised stored role; refusing login")
-        raise HTTPException(status_code=401, detail="Invalid username or password")
+    result = await check_password_async(body.password, user.get("password") if user else None)
+    if not user or not result.ok or user.get("role") not in VALID_ROLES:
+        _account_limiter.hit(limit, key)
+        if user and result.ok:
+            logger.error("Account has an unrecognised stored role; refusing login")
+        raise ApiError(401, "invalid_credentials", "Incorrect email or password.")
 
     if result.needs_rehash:
-        await _upgrade_password_hash(
-            users_collection, user_data, body.password, was_legacy=result.was_legacy
-        )
-
-    token = create_access_token(body.username, role)
-    return TokenResponse(access_token=token, role=role)
+        await _upgrade_password_hash(users, user, body.password, was_legacy=result.was_legacy)
+    return await _start_session(response, user)
 
 
-async def _upgrade_password_hash(
-    users_collection, user_data: dict, password: str, was_legacy: bool
-) -> None:
+async def _upgrade_password_hash(users, user: dict, password: str, was_legacy: bool) -> None:
     """Replace a verified legacy or outdated hash with a fresh Argon2id hash.
 
-    Guarded by a conditional update on the hash value we just verified, so two
-    concurrent logins cannot clobber each other and a record that changed in
-    the meantime is left alone. Failures are logged and swallowed: the user is
-    already authenticated, and a failed upgrade must not break their login.
+    Conditional on the hash just verified, so a concurrent change wins. A
+    failure is logged and swallowed: the user is already authenticated.
     """
-    old_hash = user_data.get("password")
     try:
-        new_hash = hash_password(password)
-        result = await users_collection.update_one(
-            {"_id": user_data["_id"], "password": old_hash},
-            {
-                "$set": {
-                    "password": new_hash,
-                    "password_algo": "argon2id",
-                    "password_migrated_at": datetime.now(timezone.utc),
-                }
-            },
+        result = await users.update_one(
+            {"_id": user["_id"], "password": user.get("password")},
+            {"$set": {"password": await hash_password_async(password), "password_algo": "argon2id",
+                      "password_migrated_at": datetime.now(timezone.utc)}},
         )
         if result.modified_count == 1:
-            logger.info(
-                "Upgraded a stored password hash to Argon2id (legacy=%s)", was_legacy
-            )
+            logger.info("Upgraded a stored password hash to Argon2id (legacy=%s)", was_legacy)
         else:
-            # Another request won the race, or the record moved on. Either way
-            # the stored hash is not the one we verified, so leave it.
             logger.info("Password hash upgrade skipped; record already changed")
     except Exception:
         logger.exception("Password hash upgrade failed; login still succeeded")
 
 
-@router.get("/me", response_model=UserResponse)
-async def me(user: dict = Depends(get_current_user)):
-    """Return the caller's account, re-read from storage.
+@router.post("/logout", status_code=204)
+async def logout(request: Request, response: Response,
+                 token: str | None = Depends(session_cookie)):
+    """Revoke this session and clear the cookie. Repeating it is harmless.
 
-    The role is taken from the database rather than the token, so a role change
-    takes effect without waiting for the token to expire.
+    A request that had already been authorized before the revocation was
+    written can still finish; revocation affects requests that start after it.
     """
-    username = user["sub"]
+    resolved = await _resolve_session(token)
+    if resolved is not None:
+        session, _user = resolved
+        if not _csrf_ok(request, session):
+            raise ApiError(403, "csrf_failed", "CSRF token missing or invalid")
+        try:
+            await sessions.revoke(session.id)
+        except sessions.SessionStoreUnavailable:
+            raise _service_unavailable()
+    _clear_session_cookie(response)
+    response.status_code = 204
+    return response
 
-    database = await get_database()
-    users_collection = database["users"]
 
-    user_data = await users_collection.find_one({"username": username})
-    if not user_data:
-        raise HTTPException(status_code=401, detail="Could not validate credentials")
+@router.get("/session", response_model=SessionResponse, responses=_AUTH_ERRORS)
+async def current_session(request: Request, _user: dict = Depends(get_current_user)):
+    """Restore a browser session after a reload: the account plus the CSRF
+    token, which the browser keeps in memory only."""
+    session: sessions.Session = request.state.session
+    return SessionResponse(user=_account(request.state.user),
+                           csrf_token=session.csrf_token, expires_at=session.expires_at)
 
-    role = user_data.get("role")
-    if role not in VALID_ROLES:
-        raise HTTPException(status_code=401, detail="Could not validate credentials")
 
-    return UserResponse(username=username, role=role)
+@router.get("/me", response_model=AccountDetailResponse, responses=_AUTH_ERRORS)
+async def me(request: Request, _user: dict = Depends(get_current_user)):
+    """The caller's account, re-read from storage, with its active session count."""
+    user = request.state.user
+    try:
+        count = await sessions.count_active(user["username"], user.get("auth_epoch", 0))
+    except sessions.SessionStoreUnavailable:
+        raise _service_unavailable()
+    return AccountDetailResponse(**_account(user).model_dump(), active_sessions=count)
+
+
+@router.patch("/me", response_model=AccountResponse, responses=_AUTH_ERRORS)
+async def update_me(body: ProfileUpdate, request: Request,
+                    _user: dict = Depends(get_current_user)):
+    """Change the display name. Email, role and id are not editable here; the
+    request model refuses any other field."""
+    user = request.state.user
+    try:
+        database = await get_database()
+        updated = await database["users"].find_one_and_update(
+            {"username": user["username"]},
+            {"$set": {"display_name": body.display_name,
+                      "updated_at": datetime.now(timezone.utc)}},
+            return_document=ReturnDocument.AFTER,
+        )
+    except PyMongoError:
+        raise _service_unavailable()
+    if updated is None:
+        raise _not_authenticated()
+    return _account(updated)
+
+
+async def _bump_epoch_and_reissue(response: Response, query: dict, update: dict) -> SessionResponse:
+    """Apply a conditional update that also increments `auth_epoch`, then sign
+    every session out and issue a fresh one for this browser.
+
+    Raises 409 when the condition no longer holds (a concurrent change won).
+    """
+    try:
+        database = await get_database()
+        updated = await database["users"].find_one_and_update(
+            query,
+            {**update, "$inc": {"auth_epoch": 1}},
+            return_document=ReturnDocument.AFTER,
+        )
+    except PyMongoError:
+        raise _service_unavailable()
+    if updated is None:
+        raise ApiError(409, "account_changed",
+                       "Your account was changed by another request. Sign in again.")
+    await sessions.revoke_all(updated["username"])
+    return await _start_session(response, updated)
+
+
+@router.post("/password", response_model=SessionResponse,
+             responses={**_AUTH_ERRORS, 400: {"description": "Current password incorrect"},
+                        409: {"description": "Concurrent change"}})
+async def change_password(body: PasswordChange, request: Request, response: Response,
+                          _user: dict = Depends(get_current_user)):
+    """Change the password and sign out every other session.
+
+    The write is conditional on the stored hash that was just verified, so of
+    two concurrent changes exactly one succeeds. It increments `auth_epoch`,
+    so every earlier session - and any session a concurrent sign-in creates
+    with the old password - is invalid from that moment.
+    """
+    user = request.state.user
+    stored = user.get("password")
+    if not (await check_password_async(body.current_password, stored)).ok:
+        raise ApiError(400, "invalid_current_password", "The current password is incorrect.")
+    if body.new_password == body.current_password:
+        raise ApiError(400, "password_unchanged", "Choose a password you have not used here.")
+    now = datetime.now(timezone.utc)
+    new_hash = await hash_password_async(body.new_password)
+    return await _bump_epoch_and_reissue(
+        response,
+        {"username": user["username"], "password": stored},
+        {"$set": {"password": new_hash, "password_algo": "argon2id",
+                  "password_changed_at": now, "updated_at": now}},
+    )
+
+
+@router.post("/sessions/revoke-others", response_model=SessionResponse,
+             responses=_AUTH_ERRORS)
+async def revoke_other_sessions(request: Request, response: Response,
+                                _user: dict = Depends(get_current_user)):
+    """Sign out everywhere else. This browser gets a fresh session."""
+    user = request.state.user
+    return await _bump_epoch_and_reissue(
+        response,
+        {"username": user["username"], "auth_epoch": user.get("auth_epoch", 0)}
+        if "auth_epoch" in user else
+        {"username": user["username"], "auth_epoch": {"$exists": False}},
+        {"$set": {"updated_at": datetime.now(timezone.utc)}},
+    )
