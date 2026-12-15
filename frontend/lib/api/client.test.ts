@@ -1,5 +1,6 @@
 import * as z from "@/lib/zod";
-import { ApiError, getJson } from "./client";
+import { ApiError, describeError, getJson, request, requestNoContent } from "./client";
+import { setCsrfToken } from "./csrf";
 
 const schema = z.object({ status: z.string() });
 const BASE = "http://api.test";
@@ -128,5 +129,88 @@ describe("getJson", () => {
       getJson("/uploads/vid.mp4?access_token=SECRET", { schema, baseUrl: BASE }),
     );
     expect(error.message).not.toMatch(/SECRET|api\.test|uploads/);
+  });
+});
+
+describe("request (Phase 2)", () => {
+  afterEach(() => setCsrfToken(null));
+
+  it("sends the session cookie on every call and the CSRF token on mutations only", async () => {
+    const fetchMock = vi.fn().mockImplementation(async () => jsonResponse({ status: "ok" }));
+    vi.stubGlobal("fetch", fetchMock);
+    setCsrfToken("token-123");
+    await request("/x", { schema, baseUrl: BASE });
+    await request("/x", { schema, baseUrl: BASE, method: "POST", body: { a: 1 } });
+    const [, getInit] = fetchMock.mock.calls[0]!;
+    const [, postInit] = fetchMock.mock.calls[1]!;
+    expect(getInit.credentials).toBe("include");
+    expect(getInit.headers["X-CSRF-Token"]).toBeUndefined();
+    expect(postInit.credentials).toBe("include");
+    expect(postInit.headers["X-CSRF-Token"]).toBe("token-123");
+    expect(postInit.headers["Content-Type"]).toBe("application/json");
+    expect(postInit.body).toBe('{"a":1}');
+  });
+
+  it("keeps the backend's code, safe detail and current revision", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(
+        new Response(JSON.stringify({ detail: "Changed elsewhere.", code: "revision_conflict" }), {
+          status: 409,
+          headers: { "X-Current-Revision": "4" },
+        }),
+      ),
+    );
+    const error = await failure(
+      request("/x", { schema, baseUrl: BASE, method: "PATCH", body: {} }),
+    );
+    expect(error).toMatchObject({
+      status: 409,
+      code: "revision_conflict",
+      detail: "Changed elsewhere.",
+      currentRevision: 4,
+    });
+  });
+
+  it("never shows a validation body's internals", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi
+        .fn()
+        .mockResolvedValue(jsonResponse({ detail: [{ loc: ["body", "x"], msg: "bad" }] }, 422)),
+    );
+    const error = await failure(request("/x", { schema, baseUrl: BASE, method: "POST", body: {} }));
+    expect(error.code).toBe("validation_error");
+    expect(error.detail).toBeUndefined();
+    expect(describeError(error)).toBe(
+      "Some of the details were not accepted. Check the highlighted fields.",
+    );
+  });
+
+  it("describes failures in words, never exception text", () => {
+    expect(describeError(new ApiError("network", "x"))).toMatch(/could not be reached/);
+    expect(describeError(new ApiError("timeout", "x"))).toMatch(/too long/);
+    expect(describeError(new ApiError("http", "x", 503, { detail: "Store down." }))).toBe(
+      "Store down.",
+    );
+    expect(describeError(new ApiError("http", "x", 500))).toBe("Something went wrong. Try again.");
+    expect(describeError(new Error("TypeError: secret internals"))).toBe(
+      "Something went wrong. Try again.",
+    );
+  });
+
+  it("requestNoContent accepts 204 and reports failures", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(null, { status: 204 })));
+    await expect(
+      requestNoContent("/auth/logout", { method: "POST", baseUrl: BASE }),
+    ).resolves.toBeUndefined();
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(jsonResponse({ detail: "no", code: "csrf_failed" }, 403)),
+    );
+    const error = await failure(
+      requestNoContent("/auth/logout", { method: "POST", baseUrl: BASE }),
+    );
+    expect(error.code).toBe("csrf_failed");
   });
 });

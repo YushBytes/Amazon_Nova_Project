@@ -19,7 +19,11 @@ describe("AppNav", () => {
     render(<AppNav />);
     const nav = screen.getByRole("navigation", { name: "Application" });
     const links = within(nav).getAllByRole("link");
-    expect(links.map((link) => link.textContent)).toEqual(["System status"]);
+    expect(links.map((link) => link.textContent)).toEqual([
+      "Dashboard",
+      "Projects",
+      "System status",
+    ]);
     for (const item of APP_NAV.flatMap((group) => group.items).filter((i) => !i.href)) {
       expect(within(nav).getByText(item.label)).toBeInTheDocument();
       expect(within(nav).getByText(new RegExp(`${item.phase}$`))).toBeInTheDocument();

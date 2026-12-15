@@ -3,26 +3,12 @@ import { parseApiBaseUrl } from "./lib/config/env";
 
 const isDev = process.env.NODE_ENV !== "production";
 // Fails the build here, with a clear message, if the URL is missing or invalid.
-const apiOrigin = parseApiBaseUrl(process.env.NEXT_PUBLIC_API_URL, process.env.NODE_ENV);
+parseApiBaseUrl(process.env.NEXT_PUBLIC_API_URL, process.env.NODE_ENV);
 
-// shortcut: script-src allows 'unsafe-inline' because the App Router injects
-// inline bootstrap scripts into statically rendered pages. Move to a
-// per-request nonce (proxy.ts) when pages become dynamic in Phase 2.
-const csp = [
-  "default-src 'self'",
-  `script-src 'self' 'unsafe-inline'${isDev ? " 'unsafe-eval'" : ""}`,
-  "style-src 'self' 'unsafe-inline'",
-  "img-src 'self' data: blob:",
-  "font-src 'self'",
-  `connect-src 'self' ${apiOrigin}${isDev ? " ws:" : ""}`,
-  "object-src 'none'",
-  "base-uri 'self'",
-  "form-action 'self'",
-  "frame-ancestors 'none'",
-].join("; ");
-
+// The Content-Security-Policy is NOT set here: proxy.ts builds it per request
+// with a fresh nonce (lib/security/csp.ts). These headers apply to every
+// response, including static assets.
 const securityHeaders = [
-  { key: "Content-Security-Policy", value: csp },
   { key: "X-Content-Type-Options", value: "nosniff" },
   { key: "X-Frame-Options", value: "DENY" },
   // Media URLs will carry a short-lived token in the query string (Phase 3);

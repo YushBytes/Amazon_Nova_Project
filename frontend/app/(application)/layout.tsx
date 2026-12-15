@@ -1,7 +1,15 @@
 import { AppShell } from "@/components/layout/app-shell";
+import { ToastProvider } from "@/components/ui/toast";
+import { AppProviders } from "@/features/session/session";
 
-// Toast and Tooltip providers are added here when an application page first
-// uses them; the status page uses neither, and each provider ships JavaScript.
+// Server state (TanStack Query), the session and toasts for every application
+// page. The status page is public; the workspace pages add a session guard.
 export default function ApplicationLayout({ children }: { children: React.ReactNode }) {
-  return <AppShell>{children}</AppShell>;
+  return (
+    <AppProviders>
+      <ToastProvider>
+        <AppShell>{children}</AppShell>
+      </ToastProvider>
+    </AppProviders>
+  );
 }

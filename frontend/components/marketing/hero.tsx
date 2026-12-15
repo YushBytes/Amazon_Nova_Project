@@ -1,7 +1,6 @@
 import Link from "next/link";
 import { ArrowRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { REPOSITORY_URL } from "@/lib/site";
 import { ViewerIllustration } from "./viewer-illustration";
 
 export function Hero() {
@@ -33,15 +32,13 @@ export function Hero() {
         </p>
         <div className="flex flex-wrap gap-3">
           <Button asChild size="lg">
-            <Link href="#method">
-              See how it works
+            <Link href="/sign-up">
+              Get started
               <ArrowRight aria-hidden="true" className="size-4" strokeWidth={1.5} />
             </Link>
           </Button>
           <Button asChild size="lg" variant="secondary">
-            <a href={REPOSITORY_URL} target="_blank" rel="noopener noreferrer">
-              Read the source<span className="sr-only"> on GitHub (opens in a new tab)</span>
-            </a>
+            <Link href="#method">See how it works</Link>
           </Button>
         </div>
         <p className="type-small text-ink-2 border-warning max-w-prose border-l-2 pl-3">

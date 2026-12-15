@@ -20,6 +20,12 @@ interface DialogContentProps {
   description?: string;
   children?: React.ReactNode;
   className?: string;
+  /**
+   * For a dialog opened from code (no DialogTrigger): the element to focus
+   * when it closes. Radix returns focus only to a Trigger, so without this
+   * focus would fall to the page body.
+   */
+  returnFocus?: React.RefObject<HTMLElement | null>;
 }
 
 /** Focus is trapped while open and returned to the trigger on close; Esc closes. */
@@ -29,6 +35,7 @@ export function DialogContent({
   children,
   className,
   placement = "center",
+  returnFocus,
 }: DialogContentProps) {
   return (
     <D.Portal>
@@ -39,6 +46,12 @@ export function DialogContent({
           placements[placement],
           className,
         )}
+        onCloseAutoFocus={(event) => {
+          if (returnFocus?.current) {
+            event.preventDefault();
+            returnFocus.current.focus();
+          }
+        }}
         // Radix requires an explicit undefined when there is deliberately no description.
         {...(description ? {} : { "aria-describedby": undefined })}
       >

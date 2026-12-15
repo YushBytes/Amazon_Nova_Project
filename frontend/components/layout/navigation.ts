@@ -10,7 +10,8 @@ export const APP_NAV: ReadonlyArray<{ group: string; items: ReadonlyArray<AppNav
   {
     group: "Workspace",
     items: [
-      { label: "Projects", phase: "Phase 2" },
+      { label: "Dashboard", href: "/dashboard" },
+      { label: "Projects", href: "/projects" },
       { label: "Videos", phase: "Phase 3" },
       { label: "Brand policies", phase: "Phase 4" },
       { label: "Knowledge base", phase: "Phase 5" },

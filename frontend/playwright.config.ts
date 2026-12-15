@@ -33,6 +33,8 @@ export default defineConfig({
       name: "integration",
       testMatch: /integration\/.*\.spec\.ts/,
       use: { ...devices["Desktop Chrome"] },
+      // One real backend serves every worker; Argon2 sign-ups are CPU-bound.
+      expect: { timeout: 10_000 },
     },
   ],
   webServer: {

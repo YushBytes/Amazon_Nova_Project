@@ -18,9 +18,10 @@
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage",
     "test:e2e": "playwright test --project=chromium-desktop --project=chromium-mobile",
-    "test:e2e:integration": "playwright test --project=integration"
+    "test:e2e:integration": "playwright test --project=integration --workers=2"
   },
   "dependencies": {
+    "@tanstack/react-query": "5.108.7",
     "lucide-react": "1.91.0",
     "next": "16.5.1",
     "radix-ui": "1.8.4",

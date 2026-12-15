@@ -63,8 +63,9 @@ test.describe("system status (mocked backend)", () => {
     await page.goto("/status");
     if (isMobile) await page.getByRole("button", { name: "Open navigation" }).click();
     const nav = page.getByRole("navigation", { name: "Application" }).last();
-    await expect(nav.getByRole("link")).toHaveText(["System status"]);
-    await expect(nav.getByText("Projects")).toBeVisible();
+    await expect(nav.getByRole("link")).toHaveText(["Dashboard", "Projects", "System status"]);
+    await expect(nav.getByText("Videos")).toBeVisible();
+    await expect(nav.getByRole("link", { name: "Videos" })).toHaveCount(0);
   });
 });
 
@@ -77,6 +78,61 @@ test.describe("production build", () => {
       await page.goto("/dev/components");
       await expect(page.getByRole("heading", { name: "This page does not exist." })).toBeVisible();
     });
+  });
+
+  test("every page response carries its own CSP nonce and no inline-script allowance", async ({
+    request,
+  }) => {
+    const policies = await Promise.all(
+      ["/", "/", "/sign-in", "/status"].map(
+        async (path) => (await request.get(path)).headers()["content-security-policy"] ?? "",
+      ),
+    );
+    const nonces = policies.map((policy) => /'nonce-([A-Za-z0-9+/=]+)'/.exec(policy)?.[1]);
+    expect(nonces.every((nonce) => nonce && nonce.length >= 22)).toBe(true);
+    expect(new Set(nonces).size).toBe(nonces.length);
+    for (const policy of policies) {
+      const scriptSrc = policy.split(";").find((d) => d.trim().startsWith("script-src")) ?? "";
+      expect(scriptSrc).toContain("'strict-dynamic'");
+      expect(scriptSrc).not.toContain("unsafe-inline");
+      expect(scriptSrc).not.toContain("unsafe-eval");
+    }
+  });
+
+  test("the browser refuses injected markup's inline script", async ({ page, consoleErrors }) => {
+    // What an HTML-injection (XSS) bug would plant: an inline event handler.
+    // `page.evaluate` itself is privileged and bypasses CSP, so the payload
+    // is inserted as markup and left to the page's own policy.
+    await page.goto("/");
+    await page.evaluate(() => {
+      document.body.insertAdjacentHTML(
+        "beforeend",
+        '<img alt="" src="/no-such-image.png" onerror="window.__injected = true">',
+      );
+    });
+    await page.waitForTimeout(500);
+    const ran = await page.evaluate(
+      () => (window as unknown as { __injected?: boolean }).__injected === true,
+    );
+    expect(ran).toBe(false);
+    const violations = await page.evaluate(() => {
+      const w = window as unknown as { __cspViolations: string[] };
+      const found = [...w.__cspViolations];
+      w.__cspViolations.length = 0; // expected here; the fixture checks the rest
+      return found;
+    });
+    expect(violations.some((v) => v.startsWith("script-src"))).toBe(true);
+    consoleErrors.length = 0; // the refused handler and the missing image are the point
+  });
+
+  test("Next.js's own scripts carry the response nonce", async ({ page }) => {
+    const response = await page.goto("/sign-in");
+    const nonce = /'nonce-([^']+)'/.exec(response?.headers()["content-security-policy"] ?? "")?.[1];
+    const scriptNonces = await page.$$eval("script", (scripts) =>
+      scripts.map((s) => (s as HTMLScriptElement).nonce),
+    );
+    expect(scriptNonces.length).toBeGreaterThan(0);
+    expect(scriptNonces.every((value) => value === nonce)).toBe(true);
   });
 
   test("sends the security headers", async ({ request }) => {

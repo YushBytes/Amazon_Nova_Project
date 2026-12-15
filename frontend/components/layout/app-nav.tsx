@@ -8,6 +8,9 @@ import { APP_NAV } from "./navigation";
 /** Shared by the desktop sidebar and the mobile drawer. */
 export function AppNav({ onNavigate }: { onNavigate?: () => void }) {
   const pathname = usePathname();
+  // A section stays current on its sub-pages (a project's detail page is
+  // still "Projects").
+  const isCurrent = (href: string) => pathname === href || pathname.startsWith(`${href}/`);
   return (
     <nav aria-label="Application" className="flex flex-col gap-6">
       {APP_NAV.map(({ group, items }) => (
@@ -23,10 +26,10 @@ export function AppNav({ onNavigate }: { onNavigate?: () => void }) {
                   <Link
                     href={item.href}
                     onClick={onNavigate}
-                    aria-current={pathname === item.href ? "page" : undefined}
+                    aria-current={isCurrent(item.href) ? "page" : undefined}
                     className={cn(
-                      "type-body flex h-10 items-center px-3 transition-colors duration-(--duration-micro)",
-                      pathname === item.href
+                      "type-body flex min-h-10 items-center px-3 transition-colors duration-(--duration-micro)",
+                      isCurrent(item.href)
                         ? "bg-raised text-ink shadow-[inset_2px_0_0_var(--color-accent)]"
                         : "text-ink-2 hover:bg-sunken hover:text-ink",
                     )}
@@ -35,7 +38,10 @@ export function AppNav({ onNavigate }: { onNavigate?: () => void }) {
                   </Link>
                 </li>
               ) : (
-                <li key={item.label} className="flex h-10 items-center justify-between gap-2 px-3">
+                <li
+                  key={item.label}
+                  className="flex min-h-10 items-center justify-between gap-2 px-3"
+                >
                   <span className="type-body text-muted">{item.label}</span>
                   <span className="type-caption text-muted">
                     <span className="sr-only">not built yet, planned for </span>

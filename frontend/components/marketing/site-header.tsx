@@ -58,9 +58,12 @@ export function SiteHeader() {
         </nav>
         <div className="flex items-center gap-2">
           {/* Visibility on a wrapper: Button's own inline-flex would override `hidden`. */}
-          <div className="hidden md:block">
-            <Button asChild variant="secondary">
-              <Link href="/status">System status</Link>
+          <div className="hidden items-center gap-2 md:flex">
+            <Button asChild variant="ghost">
+              <Link href="/sign-in">Sign in</Link>
+            </Button>
+            <Button asChild>
+              <Link href="/sign-up">Get started</Link>
             </Button>
           </div>
           <Dialog open={open} onOpenChange={setOpen}>
@@ -74,11 +77,25 @@ export function SiteHeader() {
               <nav aria-label="Primary">
                 <NavLinks vertical onNavigate={() => setOpen(false)} />
               </nav>
-              <Button asChild className="mt-6 w-full">
-                <Link href="/status" onClick={() => setOpen(false)}>
+              <div className="mt-6 flex flex-col gap-3">
+                <Button asChild className="w-full">
+                  <Link href="/sign-up" onClick={() => setOpen(false)}>
+                    Get started
+                  </Link>
+                </Button>
+                <Button asChild variant="secondary" className="w-full">
+                  <Link href="/sign-in" onClick={() => setOpen(false)}>
+                    Sign in
+                  </Link>
+                </Button>
+                <Link
+                  href="/status"
+                  onClick={() => setOpen(false)}
+                  className="type-label text-ink-2 hover:text-ink py-2 underline-offset-4 hover:underline"
+                >
                   System status
                 </Link>
-              </Button>
+              </div>
             </DialogContent>
           </Dialog>
         </div>

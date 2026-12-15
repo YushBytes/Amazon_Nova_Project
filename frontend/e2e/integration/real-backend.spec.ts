@@ -11,7 +11,9 @@ const API_URL = process.env.E2E_API_URL ?? "http://localhost:8000";
 test("the status page reads the real backend's health endpoints", async ({ page }) => {
   const seen: Array<{ path: string; status: number }> = [];
   page.on("response", (response) => {
-    if (response.url().startsWith(API_URL)) {
+    // The header also asks whether anyone is signed in (/auth/session); this
+    // test is about the health endpoints only.
+    if (response.url().startsWith(`${API_URL}/health/`)) {
       seen.push({ path: new URL(response.url()).pathname, status: response.status() });
     }
   });
