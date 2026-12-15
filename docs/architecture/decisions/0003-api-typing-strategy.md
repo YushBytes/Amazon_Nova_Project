@@ -32,3 +32,26 @@ schema that drifts.
 Backend changes in Phase 2+ include `response_model` additions; these are
 additive (FastAPI filters output to the model, so a test per route must assert
 no field the UI uses is dropped).
+
+## Amendment - upgrade Phase 2 (2026-12-14): implemented, different generator
+
+Status: **Accepted and implemented** for the auth and project routes.
+`openapi-typescript` (7.13.0, and the 7.0.0-rc) declares
+`peerDependencies: typescript ^5.x`; this project uses TypeScript 6.0.3, and
+forcing the install would hide a real incompatibility. Instead
+`backend/export_api_types.py` (~130 lines, no dependency) converts exactly the
+JSON Schema shapes this API emits into `frontend/lib/api/schema.d.ts`: plain
+object models (required vs optional fields; `additionalProperties: false`
+from `extra="forbid"`), `$ref` to components, arrays, string enums, `anyOf`
+unions (nullable fields), scalars, maps, file upload parts (`Blob`) and the
+empty "any value" schema (`unknown`, which is exact). **Any other shape raises
+`UnsupportedSchema`**, so a new kind of model fails the generator instead of
+producing a plausible but wrong type (`backend/tests/test_api_types.py` covers
+each supported shape, nine unsupported ones and determinism). It is not a
+general OpenAPI compiler and should not grow into one: if the API starts
+needing `oneOf`, discriminators or inline nested objects, revisit
+`openapi-typescript` once it supports TypeScript 6. The chain is checked twice:
+`backend/tests/test_api_types.py` fails when the committed file is stale, and
+`Expect<Equals<zod type, generated type>>` in `frontend/lib/api/*.ts` fails
+`tsc` when a runtime schema drifts (proven by deleting a field). Generated
+types are compile-time only; every response is still validated at runtime.

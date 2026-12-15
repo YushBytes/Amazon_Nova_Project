@@ -1,6 +1,8 @@
 # API contracts
 
-Status: **Phase 1 audit, 2026-12-13**, at `bb4d48a`. The route list below was
+Status: **Phase 1 audit, 2026-12-13**, at `bb4d48a`; **authentication and
+projects rewritten in upgrade Phase 2 (2026-12-14)** - see §5 for the
+breaking changes. The route list below was
 generated from the running application's OpenAPI document
 (`app.app.openapi()`, OpenAPI 3.1.0, 31 paths, 32 operations), not from older
 docs. Field-level contracts for the routes the previous frontend consumed are
@@ -9,11 +11,16 @@ in `docs/FRONTEND_MIGRATION.md` §2 and are not repeated here.
 ## 1. Conventions (apply to every route)
 
 - JSON in and out, except multipart uploads and the media stream.
-- Authentication: `Authorization: Bearer <access token>` (HS256 JWT,
-  `scope=access`). `GET /uploads/{file}` instead takes `?access_token=` — a
-  short-lived **media** token bound to one `video_id`; the two are not
-  interchangeable.
-- Errors: `{"detail": "<safe message>"}`. Unhandled exceptions become
+- Authentication (Phase 2, ADR 0007): the HttpOnly session cookie
+  (`novaflow_session`, `__Host-novaflow_session` in production). Every
+  POST/PATCH also needs an exact allowed `Origin`; authenticated ones need
+  `X-CSRF-Token` (from `GET /auth/session`). `GET /uploads/{file}` takes
+  `?access_token=` - a short-lived **media** token bound to one `video_id` and
+  to the session that minted it. Bearer session tokens no longer exist.
+- Errors: `{"detail": "<safe message>"}`; Phase 2 routes add a stable
+  `"code"` (e.g. `not_authenticated`, `csrf_failed`, `origin_rejected`,
+  `revision_conflict`, `store_unavailable`). API responses default to
+  `Cache-Control: no-store`. Unhandled exceptions become
   `500 {"detail": "Internal server error"}`; AWS failures become a generic 502.
   Exception text is never returned.
 - **Not authorised and not found are both 404** for user-owned resources, so
@@ -43,9 +50,17 @@ None of them says anything about S3, DynamoDB or Bedrock.
 
 | Method | Path | Auth | Response model | Status |
 | :-- | :-- | :-- | :-- | :-- |
-| POST | `/auth/signup` | none, rate-limited | `TokenResponse` | Working |
-| POST | `/auth/login` | none, rate-limited | `TokenResponse` | Working |
-| GET | `/auth/me` | user | `UserResponse` | Working |
+| POST | `/auth/signup` | none, rate-limited | `{email, password, display_name}` → **201** `SessionResponse` + cookie; 409 `email_taken` | Integration-tested |
+| POST | `/auth/login` | none, rate-limited | `{login, password}` → `SessionResponse` + cookie; 401 `invalid_credentials`; 429 `too_many_attempts` | Integration-tested |
+| POST | `/auth/logout` | session (CSRF) | 204, cookie cleared; repeatable | Integration-tested |
+| GET | `/auth/session` | session | `SessionResponse {user, csrf_token, expires_at}` | Integration-tested |
+| GET | `/auth/me` | session | `AccountDetailResponse` (adds `active_sessions`) | Integration-tested |
+| PATCH | `/auth/me` | session (CSRF) | `{display_name}` → `AccountResponse` | Integration-tested |
+| POST | `/auth/password` | session (CSRF), rate-limited | `{current_password, new_password}` → new `SessionResponse`; 400 / 409 | Integration-tested |
+| POST | `/auth/sessions/revoke-others` | session (CSRF) | new `SessionResponse` | Integration-tested |
+
+Unauthenticated: 401 `not_authenticated`. Store down: 503 `auth_unavailable`.
+Unknown request fields (e.g. `role`) are refused with 422.
 
 ### Video pipeline (`app.py`)
 
@@ -67,23 +82,22 @@ None of them says anything about S3, DynamoDB or Bedrock.
 `GET …/status`, `GET …/output`. Working (mock-tested); all owner-scoped; whole
 router 404s when `REMEDIATION_ENABLED=false`. Contract: `docs/REMEDIATION.md`.
 
-### Projects (`projects.py`, DynamoDB)
+### Projects (`projects.py`, MongoDB - Phase 2, ADR 0008)
 
-| Method | Path | Status |
-| :-- | :-- | :-- |
-| POST | `/projects/` | Working; **502** `Project store unavailable` when the write fails (fixed Phase 1) |
-| GET | `/projects/marketplace` | Works; full-table `Scan`; **502** on a store failure, `200 []` only when genuinely empty (fixed Phase 1) |
-| PATCH | `/projects/{id}/accept` | Working, agent role |
-| POST | `/projects/{id}/upload-init` | Working (presigned PUT under `raw/`) |
-| POST | `/projects/{id}/review` | Working; **502** `Project store unavailable` on a store failure, generic 500 otherwise — no exception text (fixed Phase 1) |
-| POST | `/projects/{id}/chat` | **501 Not Implemented** after the participant check (404 for non-participants) |
+| Method | Path | Body / query | Response |
+| :-- | :-- | :-- | :-- |
+| POST | `/projects` | `{name, description?}` | **201** `ProjectResponse` |
+| GET | `/projects` | `lifecycle=active\|archived`, `scope=owned\|assigned`, `sort=updated\|name`, `q` (≤100), `limit` (1-50, default 20), `cursor` (≤512) | `ProjectPage {items, next_cursor}`; 400 `invalid_cursor` |
+| GET | `/projects/summary` | - | `{active, archived, assigned}` |
+| GET | `/projects/{id}` | - | `ProjectResponse`; 404 for missing, malformed **or someone else's** |
+| PATCH | `/projects/{id}` | `{revision, name?, description?}` | `ProjectResponse`; 409 `revision_conflict` / `lifecycle_conflict` (+ `X-Current-Revision`); 403 `read_only` |
+| POST | `/projects/{id}/archive`, `/restore` | `{revision}` | `ProjectResponse`; 409 as above |
+| GET/PATCH/POST | `/projects/marketplace`, `/{id}/accept`, `/{id}/upload-init`, `/{id}/review`, `/{id}/chat` | - | **410** `endpoint_retired` (ADR 0008) |
 
-Both 501 routes declare `501` in OpenAPI. FastAPI still adds its default
-`200` entry to every operation, so the document also lists a 200 these two
-routes never return — read the route table, not the generated default.
-
-The project workspace is upgrade Phase 2. These routes are **not** to be used
-by the new frontend until they are reviewed there.
+`ProjectResponse`: `project_id, name, description, lifecycle, created_at,
+updated_at, archived_at, revision, access (owner|assigned), migrated`. All
+need a session; mutations need CSRF. No permanent delete. Behaviour and
+indexes: `PROJECT_PERSISTENCE.md`.
 
 ## 3. Typing strategy for the new frontend
 
@@ -95,7 +109,12 @@ its OpenAPI response schema is empty, and **no route documents its error
 responses**. Generating TypeScript types from today's OpenAPI document would
 produce `unknown` for almost everything — a false sense of safety.
 
-Recommendation (ADR 0003):
+Recommendation (ADR 0003) - **implemented in Phase 2** for the auth and
+project routes, with a ~80-line generator instead of `openapi-typescript`
+(no release supports TypeScript 6): `backend/export_api_types.py` writes
+`frontend/lib/api/schema.d.ts`; `backend/tests/test_api_types.py` fails if it
+is stale; `Expect<Equals<...>>` in `frontend/lib/api/*.ts` fails the type
+check if a runtime Zod schema drifts from it.
 
 1. **Phase 1:** hand-write types for the three health responses only, and
    validate them at runtime in the client (a malformed body is an error state,
@@ -107,6 +126,17 @@ Recommendation (ADR 0003):
 
 ## 4. CORS
 
-`CORS_ALLOWED_ORIGINS` (default `http://localhost:3000`, `*` refused). The new
-frontend's dev server must run on that origin or the variable must be set; the
-backend default is **not** changed in Phase 1.
+`CORS_ALLOWED_ORIGINS` (default `http://localhost:3000`, `*` refused) with
+credentials, methods GET/POST/PATCH, request headers `Content-Type` and
+`X-CSRF-Token`. The same list drives the `Origin` guard on unsafe methods.
+
+## 5. Breaking changes in upgrade Phase 2
+
+| Change | Old | New | Consumers affected |
+| :-- | :-- | :-- | :-- |
+| Session credential | Bearer JWT in the response body | HttpOnly cookie; nothing in the body but the CSRF token | None (the old frontend was removed in Phase 0); API scripts must use the cookie |
+| Sign-up body | `{username, password, role?}` | `{email, password, display_name}`; `role` refused | as above |
+| Sign-in body | `{username, password}` | `{login, password}` (`login` = email or legacy username) | as above |
+| `/auth/me` | `{username, role}` | `{id, email, display_name, role, created_at, active_sessions}` | as above |
+| Unsafe requests | any origin | exact allowed `Origin` required | non-browser clients must send it |
+| Project routes | DynamoDB marketplace | MongoDB private workspace; old paths 410 | none in use |

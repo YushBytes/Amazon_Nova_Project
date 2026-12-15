@@ -8,8 +8,9 @@ Guidance for Claude Code sessions in this repository.
 > portfolio-grade multimodal GenAI / agentic video-compliance platform. Its
 > **upgrade Phase 0 removed the previous frontend** for a complete redesign;
 > **upgrade Phase 1 built its replacement foundation** in `frontend/` (landing
-> page + live system status), following the approved root **`DESIGN.md`**,
-> which binds all UI work. Read **§11** for the mandatory
+> page + live system status) and **upgrade Phase 2 added accounts, server-side
+> sessions and the private project workspace** (§11.0.2), following the approved
+> root **`DESIGN.md`**, which binds all UI work. Read **§11** for the mandatory
 > development rules of the upgrade, and `docs/FRONTEND_MIGRATION.md` for what the old
 > frontend knew. The numbered Phases 0–10 elsewhere in this file are the
 > *original* roadmap and are historical.
@@ -73,8 +74,14 @@ and **no deployment definition anywhere sets `JWT_SECRET_KEY`**.
 
 **Repository visibility is decided (owner, 2026-12-13): it stays PUBLIC.**
 
-**Outstanding owner action:** rotate
-`JWT_SECRET_KEY` in any environment that ever set it to that literal. See
+**Since upgrade Phase 2 browser sessions are not signed at all** (opaque
+server-side records, ADR 0007); `JWT_SECRET_KEY` signs only short-lived media
+tokens, so the historical value could at most have forged a playback link - and
+it is refused everywhere.
+
+**Outstanding owner actions (not confirmed):** rotate `JWT_SECRET_KEY` in any
+environment that ever set it to that literal, and revoke the exposed 21st.dev
+API key. Production deployment stays blocked until both are confirmed. See
 `docs/RELEASE_CHECKLIST.md` §7A for the full assessment.
 
 ### 1.3 The Phase 1 critical defects are fixed **[VERIFIED by test]**
@@ -128,7 +135,7 @@ Amazon Nova/                         <- project root (flattened in Phase 0; hold
 ### 2.2 Stack **[VERIFIED from source]**
 
 - **Frontend (upgrade Phase 1):** Next.js 16.5.1 (App Router), React 19.3.1, TypeScript 6.0.3 `strict` (7.x is refused by `eslint-config-next`'s peer range), Tailwind CSS 4.3, Radix UI, `zod/mini` 4.6 (`jitless`, via `lib/zod.ts` only), lucide-react; Vitest + Testing Library; Playwright + axe. ADR 0002. Routes: `/`, `/status` (live health), `/dev/components` (development only). Commands and rules: `frontend/README.md`. *(The dashboard removed on 2026-12-13 was Next.js 16.4.2 / React 19.2.3.)*
-- **Backend:** FastAPI + Uvicorn, `python-jose` JWT (HS256), `motor` (async MongoDB), `boto3`.
+- **Backend:** FastAPI + Uvicorn, opaque server-side sessions in MongoDB (ADR 0007), PyJWT for media tokens only (python-jose removed in upgrade Phase 2), `motor` (async MongoDB), `boto3`.
 - **AI:** Amazon Bedrock. The model is **configurable** via `BEDROCK_MODEL_ID`
   (default `amazon.nova-pro-v1:0`); it was a hardcoded constant until Phase 10.
   *(Docs elsewhere say "Nova 2 Pro"; the code default says `nova-pro-v1:0`. The
@@ -169,17 +176,21 @@ Browser (:3000)
   │        GET  /{id}/output  a short-lived scoped playback URL
   │        ⚠ /execute from `approved` with no asset is still 503: no image
   │          provider exists, and the record is left `approved`, not failed.
-  └─ /projects/* (6 routes)
+  ├─ /auth/* (8 operations) ► sign-up/in/out, session, me, password,
+  │        revoke-others. HttpOnly cookie session + CSRF token (ADR 0007)
+  └─ /projects (7 operations, MongoDB, private, revisioned - ADR 0008)
+           the old marketplace paths answer 410 endpoint_retired
 
   ⚠ POST /execute — 501 Not Implemented (upgrade Phase 1). It used to call
                     Strands `Agent.run`, which does not exist (500 on every
                     call); browser automation left the scope (ADR 0005).
-  ⚠ POST /projects/{id}/chat — 501 Not Implemented after the participant
-                    check (upgrade Phase 1). It used to return a FABRICATED
-                    "AI" reply. See docs/architecture/SYSTEM_ARCHITECTURE.md §6.
+  ⚠ POST /projects/{id}/chat — retired (410) with the marketplace in upgrade
+                    Phase 2. It once returned a FABRICATED "AI" reply.
 ```
 
-**Every route that touches user data requires a JWT and an ownership check.**
+**Every route that touches user data requires a valid server-side session (and,
+for POST/PATCH, a trusted Origin plus the session's CSRF token) and an ownership
+check.**
 Unauthorized access returns **404, not 403**, so ids cannot be enumerated.
 
 ### 2.4.1 Frontend surface — HISTORICAL (removed 2026-12-13)
@@ -239,14 +250,16 @@ see `frontend/README.md` "Known limitations".
 A `.venv` exists at the repository root with the backend dependencies installed.
 Use the venv interpreter for the backend. Frontend commands (Node
 `^22.22.2 || ^24.15.0 || >=26.0.0`, 24 recommended; run in
-`frontend/`; measured 2026-12-14 in upgrade Phase 1):
+`frontend/`; measured 2026-12-14 in upgrade Phase 2):
 
 ```bash
 npm ci
 npm run lint && npm run format:check && npm run typecheck
-npm test                        # Vitest: 65 tests
-npm run test:e2e                # Playwright, backend MOCKED: 34 passed, 2 skipped (device-specific)
-npm run test:e2e:integration    # Playwright vs the REAL backend on :8000 (needs it + MongoDB running)
+npm test                        # Vitest: 158 tests
+npm run test:e2e                # Playwright, backend MOCKED: 56 passed, 2 skipped (device-specific)
+npm run test:e2e:integration    # Playwright vs the REAL backend: 24 passed (API on :8000 with
+                                #   raised per-address limits + an API on :8001 whose MongoDB
+                                #   is unreachable; exact commands in README "Tests")
 NEXT_PUBLIC_API_URL=http://localhost:8000 npm run build   # required for build AND start
 ```
 
@@ -260,6 +273,10 @@ uv pip sync -p .venv/Scripts/python.exe backend/requirements-dev.lock
 #   or without uv: ./.venv/Scripts/python.exe -m pip install --require-hashes -r backend/requirements-dev.lock
 
 # Backend tests — measured 2026-12-13 (upgrade Phase 1 backend corrections):
+#   UPGRADE PHASE 2 (2026-12-15): without MONGODB_TEST_URL 1368 passed,
+#   48 skipped; with a disposable mongo:7 1416 passed, 0 skipped, 1 warning,
+#   93% coverage - on Windows and Linux (Docker), Python 3.11 and 3.14.
+#   Upgrade Phase 1 figures:
 #   without MONGODB_TEST_URL: 1233 passed, 29 skipped, 1 warning
 #   with a disposable mongo:7: 1262 passed, 0 skipped, 1 warning, 93% coverage
 #   (39 requires_mongodb + 46 requires_ffmpeg all passed). 1260 (before the
@@ -356,10 +373,13 @@ Security configuration (Phase 3, all via `backend/config.py`):
 
 | Name | Required? | Default |
 | :-- | :-- | :-- |
-| `JWT_SECRET_KEY` | **Yes in production** (≥ 32 chars; blocklisted placeholders rejected) | ephemeral random key in development |
+| `JWT_SECRET_KEY` | **Yes in production** (≥ 32 chars and ≥ the hash size; blocklisted placeholders rejected). Signs media tokens only | ephemeral random key in development |
 | `NOVAFLOW_ENV` | No | `development` |
 | `JWT_ALGORITHM` | No | `HS256` (HS256/384/512 only) |
-| `ACCESS_TOKEN_EXPIRE_MINUTES` | No | `1440` |
+| `SESSION_IDLE_MINUTES` / `SESSION_ABSOLUTE_MINUTES` | No | `1440` / `10080` (24 h idle, 7 days absolute; `ACCESS_TOKEN_EXPIRE_MINUTES` was removed in Phase 2) |
+| `PROJECT_STORE_CUTOVER` | **Yes in production** (`none` or `verified`; refuses to start otherwise) | `none` in development |
+| `RATE_LIMIT_PASSWORD` | No | `5/minute;20/hour` |
+| `LOGIN_FAILURES_PER_ACCOUNT` | No | `10/15 minutes` (moving window, not a lockout) |
 | `CORS_ALLOWED_ORIGINS` | No (set it in production) | `http://localhost:3000`; `*` rejected |
 | `EXPOSE_API_DOCS` | No | `false` in production |
 | `MAX_UPLOAD_BYTES` | No | `104857600` (100 MiB) |
@@ -372,7 +392,7 @@ Pre-existing application configuration:
 | :-- | :-- | :-- |
 | `AWS_REGION` | `aws_resources.aws_region()` only | `us-east-1` (falls back to `AWS_DEFAULT_REGION`) |
 | `DYNAMODB_TABLE_NAME` | `aws_resources.frames_table_name()` only | `NovaFlowFrames` |
-| `DYNAMODB_PROJECTS_TABLE` | `aws_resources.projects_table_name()` only | `NovaFlowProjects` |
+| `DYNAMODB_PROJECTS_TABLE` | `aws_resources.projects_table_name()` - read only by `migrate_projects.py` since Phase 2 | `NovaFlowProjects` |
 | `MONGODB_URL` | `db.py` | `mongodb://localhost:27017` |
 | `REMEDIATION_ENABLED` | `config.load_remediation_enabled()` | `true` (`false` makes every `/remediations` route 404) |
 | `REMEDIATION_IMAGE_PROVIDER` | `config.load_remediation_image_provider()` | `none` (`nova-canvas` is accepted but **unimplemented**; anything else fails at startup) |
@@ -425,13 +445,16 @@ AWS credentials come from the boto3 default chain, not from these variables. The
 ### Conventions you must follow
 
 - **Never hardcode a secret.** All security configuration is read through `backend/config.py`. There is no `auth.SECRET_KEY` any more, and a test asserts it never comes back.
-- **`JWT_SECRET_KEY` is required in production.** `NOVAFLOW_ENV=production` without a valid key raises `ConfigurationError` and the app refuses to start. In development an ephemeral random key is generated per process, so local work needs no setup but sessions do not survive a restart.
+- **`JWT_SECRET_KEY` is required in production.** `NOVAFLOW_ENV=production` without a valid key raises `ConfigurationError` and the app refuses to start. In development an ephemeral random key is generated per process, so local work needs no setup but playback links do not survive a restart (sessions do: they are server-side records).
 - **Known-insecure values are blocklisted.** `config.KNOWN_INSECURE_SECRETS` permanently rejects the secret that used to be hardcoded, plus common placeholders, in every environment. Do not remove entries from that list.
 - **Passwords use Argon2id** via `argon2-cffi`. Call `auth.hash_password` / `auth.check_password`; never add another hashing path. Legacy SHA-256 records migrate transparently on successful login.
 - **Length policy belongs on signup, not login.** `SignupRequest` enforces a minimum; `LoginRequest` deliberately does not, or pre-existing accounts with short passwords would be locked out.
 - **Roles come from stored account data, never from a request.** `config.VALID_ROLES` is the whole model (`client`, `agent`). Public signup always assigns `config.DEFAULT_SIGNUP_ROLE`; a `role` field in the body is ignored. The agent role is granted only by an operator updating MongoDB directly — there is no API for it by design.
-- **Protect new routes with the shared dependencies** in `auth.py`: `Depends(get_current_user)` for authentication, `Depends(require_roles("agent"))` for role limits. Do not write a per-router copy.
-- **Check ownership for anything user-owned.** Use `app.require_video_owner` for videos and `projects._require_participant` for projects. A missing ownership record is a **denial**, not a pass. Return **404, not 403**, so endpoints cannot be used to enumerate ids.
+- **Protect new routes with the shared dependencies** in `auth.py`: `Depends(get_current_user)` for authentication (it also enforces the CSRF token on unsafe methods), `Depends(require_roles("agent"))` for role limits. Do not write a per-router copy, and never accept a session credential any other way (ADR 0007).
+- **Never weaken the session checks.** Validity (revoked, absolute expiry, idle window, `auth_epoch`) is checked in code on every request; the TTL index is cleanup only. A change that invalidates credentials (password, sign-out-others) must increment `auth_epoch` with a conditional write. `docs/security/AUTHENTICATION.md` §3 states exactly what revocation guarantees.
+- **Never store the raw session token, log it, or expose it to JavaScript.** Only its SHA-256 digest is stored; the CSRF token stays in browser memory.
+- **Argon2 work runs in the thread pool** (`hash_password_async` / `check_password_async` in routes). A synchronous hash in an async route stalls every request; a test proves it does not.
+- **Check ownership for anything user-owned.** Use `app.require_video_owner` for videos; for projects put the predicate in the query (`project_repo.readable_by`, and `owner` on every write) and mutate only through `project_repo.conditional_update` (owner + lifecycle + revision). A missing ownership record is a **denial**, not a pass. Return **404, not 403**, so endpoints cannot be used to enumerate ids.
 - **Never interpolate a client-supplied filename into a path.** `app._safe_extension` validates against an allowlist and the stored name is always server-generated (`vid_<8 hex>.<ext>`); the original survives only as display metadata.
 - **Never return exception text to a client.** The catch-all handler in `app.py` logs the traceback and returns a flat `{"detail": "Internal server error"}`. Catch `BotoCoreError`/`ClientError` around AWS calls and return a generic 502.
 - **Never log a password, hash, token, signing key, or model analysis body.** Log counts, ids, and exception *types*. Tests assert this.
@@ -469,7 +492,7 @@ AWS credentials come from the boto3 default chain, not from these variables. The
 ### Known remaining gaps
 
 - **Rate limiting is per-process.** `/auth/login` and `/auth/signup` are throttled, but counters live in process memory, so the effective limit is multiplied by the worker count. Accurate for the single-process Dockerfile; **not** distributed protection. No per-account throttle either.
-- **No token revocation.** Tokens live in `localStorage` and are valid until expiry; rotating `JWT_SECRET_KEY` is the only break-glass.
+- ~~**No token revocation.**~~ **Fixed in upgrade Phase 2** (ADR 0007): server-side sessions revoke on logout, password change and sign-out-others; a request already authorized when revocation commits may still finish. No email service, so no verification, email change or password reset.
 - **Media tokens travel in URLs.** Redacted from this process's logs, but still reach browser history, `Referer`, and any proxy/CDN log — which this application cannot redact.
 - ~~**Analysis runs in an in-process `BackgroundTasks` worker**~~ **ADDRESSED in Phase 6.** Execution moved to a separate polling worker (`backend/worker.py`) over the MongoDB `videos` collection, which was already a durable queue (conditional claim, lease, fencing token, bounded attempts). Acceptance is a database write made **before** the API responds, so an accepted job survives an API restart, and recovery sweeps run inside every worker on an interval rather than only at API startup. Remaining honest limits: delivery is **polled, not pushed** (default 5s); execution is **not at-most-once**, so an interrupted job re-runs from the start and re-bills Bedrock for frames already analysed; with every worker down nothing sweeps until one starts; and there is **no backpressure** — `/health/worker` exposes queue depth but nothing throttles on it. **No worker has run against real infrastructure and no process has been SIGKILLed** — crash recovery is verified as logic, not observed behaviour.
 - ~~**Source videos live on the application host's local disk**~~ **FIXED in Phase 4.1** — they are in S3 under `sources/`, which is what lets any worker on any host run any job.
@@ -754,7 +777,7 @@ Recorded so no phase pulls them forward or forgets them. Full list:
 
 | Phase | Scheduled work |
 | :-- | :-- |
-| 2 | Projects → MongoDB (ADR 0006); fix the project routes' sync boto3 calls in `async` handlers, marketplace pagination and the review check-then-write race; `python-jose` → PyJWT |
+| 2 | **Done (§11.0.2):** projects → MongoDB; the sync boto3 calls, marketplace pagination and review race left with the retired marketplace (ADR 0008); `python-jose` → PyJWT |
 | 3 | One long-lived worker event loop; measure frame-result volumes before revisiting DynamoDB; verify Bedrock regional availability before the first real call |
 | 6 | **Reassess Strands Agents before building the agent layer** (kept, unimported, until then) |
 | 11 | Framework dependency modernisation (FastAPI 0.146 → current), unless security or compatibility forces it earlier |
@@ -762,6 +785,40 @@ Recorded so no phase pulls them forward or forgets them. Full list:
 
 The one test-run warning (FastAPI importing a deprecated OpenTelemetry module)
 is **kept visible on purpose** — do not add a `filterwarnings` entry for it.
+
+### 11.0.2 Upgrade Phase 2 (2026-12-14) - accounts, sessions, project workspace
+
+Implemented through Checkpoint B; **not yet committed or accepted.**
+
+- **Auth:** ADR 0007. Opaque sessions in `novaflow.sessions` (digest only),
+  HttpOnly `SameSite=Strict` host-only cookie, 24 h idle / 7 d absolute, security
+  epoch, Origin guard + session CSRF token, 503 (not 401) when MongoDB is down.
+  Email sign-up with generated `usr_<hex>` account keys; legacy username sign-in.
+  `docs/security/AUTHENTICATION.md`, `THREAT_MODEL.md`.
+- **Projects:** ADR 0008 + `docs/architecture/PROJECT_PERSISTENCE.md`. MongoDB,
+  private, keyset pagination, escaped search, revisioned conditional writes,
+  archive/restore, no permanent delete; marketplace paths answer 410.
+  `backend/migrate_projects.py` (dry run by default) - **no real migration run**.
+- **Frontend:** sign-in/up, dashboard, projects list/detail/settings, account
+  settings; TanStack Query keyed per account; nonce CSP on every page
+  (`proxy.ts`); generated API types (`backend/export_api_types.py`, ADR 0003
+  amendment).
+- **Defects found and fixed on the way:** Argon2 blocked the event loop;
+  HS384/512 accepted keys shorter than the hash; header overflow at 320 px (a
+  Badge's `inline-flex` beat `hidden`); tab panel `aria-controls` pointed at
+  nothing; programmatically opened dialogs lost focus on close; mocked e2e
+  responses lacked `Access-Control-Allow-Credentials`. Final review added: the
+  session query's focus re-check never fired (`staleTime: Infinity` with
+  `refetchOnWindowFocus: true`), so a revocation elsewhere went unnoticed; a
+  session ending mid-page now shows "Your session ended"; anonymous visitors are
+  no longer re-checked on focus; the type generator now fails on unsupported
+  shapes (and types upload parts as `Blob`); `PROJECT_STORE_CUTOVER` blocks a
+  production start without a declared cutover; sidebar rows reflow under WCAG
+  1.4.12 text spacing.
+- **Still open:** manual screen-reader, Windows High Contrast, real browser
+  zoom and text-spacing tests; credential rotation/revocation (owner);
+  distributed rate limiting (Phase 11); ESLint 10 peer mismatch; FastAPI /
+  OpenTelemetry warning (Phase 11).
 
 ### 11.1 Vertical-slice development
 

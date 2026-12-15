@@ -67,3 +67,15 @@ with no AWS credentials in the browser.
 - Next.js advisories are frequent; upgrades within 16.x are expected.
 - `script-src 'unsafe-inline'` is required while pages are statically rendered;
   a nonce-based CSP is planned for Phase 2 when pages become dynamic.
+
+## Amendment - upgrade Phase 2 (2026-12-14)
+
+- **`@tanstack/react-query` 5.108.7** (MIT, owner decision D5) for server state:
+  project lists with cursor pages, details, counts and mutation-driven
+  refreshes. Keys are scoped by account and cleared on sign-out or account
+  change (`frontend/features/session/session.tsx`). No Zustand.
+- **Nonce-based CSP** replaced `script-src 'unsafe-inline'` (owner decision D4):
+  `proxy.ts` + `lib/security/csp.ts`; every page now renders per request. The
+  "`'unsafe-inline'` is required" consequence above no longer holds.
+- No openapi-typescript (see ADR 0003 amendment).
+- Measurements after the change: `docs/architecture/PERFORMANCE.md`.

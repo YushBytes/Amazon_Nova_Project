@@ -4,11 +4,12 @@ A video brand-compliance application. You upload a video; the backend extracts
 frames with FFmpeg, sends each frame to Amazon Bedrock (Nova Pro) for brand-safety
 analysis, and stores per-frame detections with bounding boxes.
 
-> **Frontend: Phase 1 foundation.** A new frontend (`frontend/`) replaces the
-> dashboard removed on 2026-12-13. It currently has the public landing page and
-> a live **System status** page that reads the backend's health endpoints; the
-> project workspace, uploads and review screens arrive in later phases. The
-> visual specification is [`DESIGN.md`](DESIGN.md).
+> **Frontend: accounts and project workspace (upgrade Phase 2).** The new
+> frontend (`frontend/`) has the landing page, sign-up and sign-in, a dashboard,
+> private projects (create, search, edit, archive, restore), account settings
+> and a live **System status** page. Video upload, analysis and review arrive
+> from Phase 3 and are labelled as not built wherever they appear. The visual
+> specification is [`DESIGN.md`](DESIGN.md).
 
 **Status: under active development, not production-ready.** See
 [Limitations](#limitations) before relying on anything here. Statements in this
@@ -56,16 +57,18 @@ hashing, `motor` (async MongoDB), `boto3`, `ffmpeg-python`. Tests run on pytest.
 
 | Data | Store | Notes |
 | :-- | :-- | :-- |
-| User accounts | MongoDB `novaflow.users` | Argon2id hashes. Roles: `client`, `agent`. |
+| User accounts | MongoDB `novaflow.users` | Email sign-in (legacy username sign-in kept), Argon2id hashes, security epoch. Roles: `client`, `agent`. |
+| Browser sessions | MongoDB `novaflow.sessions` | Only a SHA-256 digest of each session; revocable (ADR 0007). |
+| Projects | MongoDB `novaflow.projects` | Private to the owner; revisions for safe concurrent edits (Phase 2). |
 | Video ownership, job state, worker leases | MongoDB `novaflow.videos` | The job state machine lives here. |
 | Remediation proposals and decisions | MongoDB `novaflow.remediations` | Phase 8. Owner-scoped; conditional writes keyed on the record's state. Phase 9 added the worker claim, lease and verification evidence. |
 | Replacement images | S3 `remediation-assets/{remediation_id}/asset.{ext}` | Phase 9. Owner-supplied, accepted only after sniffing the bytes. |
 | Reconstructed output videos | S3 `remediated/{output_video_id}/output.mp4` | Phase 9. A **new** object with its own video id. Nothing overwrites `sources/`. |
 | Source videos | S3 `sources/{video_id}/source.{ext}` | Server-generated keys; no client filename is used. |
 | Extracted frames | S3 `frames/{video_id}/frame_NNNN.jpg` | 1 frame per second by default. |
-| Agent reel uploads | S3 `raw/{project_id}/{agent}/reel.mp4` | Presigned PUT. |
+| Agent reel uploads (retired) | S3 `raw/{project_id}/{agent}/reel.mp4` | Nothing writes here since Phase 2 (ADR 0008). |
 | Frame metadata and detections | DynamoDB `NovaFlowFrames` | PK `video_id`, SK `frame_number`. |
-| Projects and submissions | DynamoDB `NovaFlowProjects` | PK `project_id`, SK `sk`. |
+| Projects (retired store) | DynamoDB `NovaFlowProjects` | Read only by `migrate_projects.py` (`docs/architecture/PROJECT_PERSISTENCE.md`). |
 
 MongoDB holds **no** video or frame bytes. An earlier parallel MongoDB/GridFS
 pipeline existed; it was never reachable from the API and was removed.
@@ -90,14 +93,15 @@ Details: `docs/PIPELINE_ARCHITECTURE.md`. Operations: `docs/PIPELINE_OPERATIONS.
 ### API surface
 
 ```
-POST /auth/signup                  POST /upload-reel
-POST /auth/login                   POST /analyze/{video_id}
-GET  /auth/me                      POST /analyze/{video_id}/retry
-                                   GET  /jobs/{video_id}
-GET  /status                       GET  /violations/{video_id}
-GET  /submissions                  GET  /uploads/{file}?access_token=...
-POST /execute                      (6 routes under /projects/)
-                                   (10 routes under /remediations/)
+POST /auth/signup|login|logout     POST /upload-reel
+GET  /auth/session                 POST /analyze/{video_id}
+GET|PATCH /auth/me                 POST /analyze/{video_id}/retry
+POST /auth/password                GET  /jobs/{video_id}
+POST /auth/sessions/revoke-others  GET  /violations/{video_id}
+GET  /status                       GET  /uploads/{file}?access_token=...
+GET  /submissions                  GET|POST /projects, GET /projects/summary
+POST /execute (501)                GET|PATCH /projects/{id}, POST .../archive|restore
+                                   (11 operations under /remediations/)
 
 GET  /health/live                  liveness; touches no dependency
 GET  /health/ready                 config + MongoDB; 503 when not serveable
@@ -109,14 +113,16 @@ MongoDB, a brief outage would fail every replica's liveness probe and get them
 all restarted, turning degradation into guaranteed downtime. `/health/worker`
 is inferred from the queue and does not contact the worker process.
 
-Every route that touches user data requires a JWT and checks ownership; a
-missing ownership record is a denial, and unauthorized access returns 404 rather
-than 403 so ids cannot be enumerated. Video playback uses a separate
-short-lived media token bound to one video id, because a browser `<video>`
-element cannot send an `Authorization` header.
+Every route that touches user data requires a **server-side session** (an
+HttpOnly cookie; POST/PATCH also need a trusted `Origin` and the session's CSRF
+token) and checks ownership; a missing ownership record is a denial, and
+unauthorized access returns 404 rather than 403 so ids cannot be enumerated.
+Video playback uses a separate short-lived media token bound to one video id
+and to the session that minted it. Details: `docs/security/AUTHENTICATION.md`.
 
-`POST /execute` returns placeholder text — the browser-automation feature behind
-it is not implemented and is awaiting a scope decision (`CLAUDE.md` §9).
+`POST /execute` answers 501: browser automation left the scope (ADR 0005) and
+the Phase 6 agent layer does not exist yet. The old project marketplace routes
+answer 410 (ADR 0008).
 
 `/remediations/*` is the remediation workflow: propose a change for a
 persisted finding, read what it would change and on what basis, approve or
@@ -233,18 +239,57 @@ Worker CLI: `python worker.py --once` drains what is claimable and exits
 SIGTERM/SIGINT finish the current job, then exit.
 
 There is **no seed script**, so no users exist on a fresh database. Create one
-through `POST /auth/signup`. Public signup always assigns the `client` role; the
-`agent` role is granted only by an operator updating MongoDB directly, by design.
+through the sign-up page (or `POST /auth/signup`). Public signup always assigns
+the `client` role; the `agent` role is granted only by an operator updating
+MongoDB directly, by design.
+
+### Local walkthrough (Windows PowerShell)
+
+```powershell
+# 1. A disposable MongoDB (Docker Desktop running)
+docker run -d --rm --name novaflow-mongo -p 27017:27017 mongo:7
+
+# 2. The API, from the repository root. No AWS is needed for accounts and
+#    projects. A local-only signing key keeps playback links working across
+#    restarts; never reuse it anywhere else.
+cd backend
+$env:MONGODB_URL = "mongodb://localhost:27017"
+$env:MONGODB_DB_NAME = "novaflow_local"
+$env:JWT_SECRET_KEY = ..\.venv\Scripts\python.exe -c "import secrets; print(secrets.token_urlsafe(48))"
+..\.venv\Scripts\python.exe -m uvicorn app:app --host 127.0.0.1 --port 8000
+
+# 3. The frontend, in a second terminal (production build, as tested)
+cd frontend
+npm ci
+$env:NEXT_PUBLIC_API_URL = "http://localhost:8000"
+npm run build; npm run start
+```
+
+Open **http://localhost:3000** (not 127.0.0.1), choose **Get started**, create
+an account, create a project, open it, edit it under **Settings**, archive it
+and restore it from **Projects > Archived**, sign out from the account menu,
+sign in again and check the project is still there. Stop both with Ctrl+C and
+run `docker stop novaflow-mongo` (the container and its data are discarded).
+
+| Symptom | Cause and fix |
+| :-- | :-- |
+| "Your session could not be checked" | The API on :8000 is not running, or `NEXT_PUBLIC_API_URL` was wrong at build time (it is compiled in; rebuild after changing it) |
+| "Sign-in is temporarily unavailable" (503) | MongoDB is not reachable at `MONGODB_URL`; `http://localhost:8000/health/ready` names the failing check |
+| Signed in, but every page returns to sign-in | The cookie is not sent: use `localhost` for both servers, never `127.0.0.1` for one of them |
+| 403 `origin_rejected` | The page's origin is not in `CORS_ALLOWED_ORIGINS` (default `http://localhost:3000`) |
+| 403 `csrf_failed` | A POST/PATCH arrived without `X-CSRF-Token`; reload the page to re-read it |
+| "Projects are temporarily unavailable" | The projects collection could not be read; check MongoDB and the API log |
 
 ---
 
 ## Tests
 
 ```bash
-# Backend  (1233 passed, 29 skipped without MongoDB; 1262 passed, 0 skipped
-#           with a disposable mongo:7 — measured 2026-12-13)
+# Backend  (1368 passed, 48 skipped without MongoDB; 1416 passed, 0 skipped
+#           with a disposable mongo:7 - measured 2026-12-14 on Windows and
+#           Linux, Python 3.11 and 3.14)
 cd backend && pytest
-pytest --cov=. --cov-branch --cov-report=term-missing   # 90% statements
+pytest --cov=. --cov-branch --cov-report=term-missing   # 93% statements
 pytest -m requires_mongodb                # needs MONGODB_TEST_URL
 pytest -m requires_ffmpeg                 # 46 tests; needs ffmpeg on PATH
 ```
@@ -252,19 +297,26 @@ pytest -m requires_ffmpeg                 # 46 tests; needs ffmpeg on PATH
 ```powershell
 # Frontend  (see frontend/README.md)
 cd frontend
-npm test                        # Vitest unit and component tests
-npm run test:e2e                # Playwright, backend MOCKED, desktop + mobile
-npm run test:e2e:integration    # Playwright against the REAL local backend
+npm test                        # Vitest: 158 tests
+npm run test:e2e                # Playwright, backend MOCKED: 56 passed, 2 skipped (device-specific)
+npm run test:e2e:integration    # Playwright vs the REAL backend: 24 tests (needs :8000 and :8001, below)
 ```
 
 The browser suites run against a production build and fail on any console
 error, Content-Security-Policy violation or axe (WCAG 2.2 A/AA) violation.
-Exactly one journey uses the real backend; it touches only the health
-endpoints, so it never reaches AWS.
+The real-backend suite (`e2e/integration/`) signs up, signs in, creates,
+edits, archives and restores projects, checks two-account isolation, CSRF from
+another origin, password-change revocation, pagination, responsive layouts and
+failure recovery - against the real API and a disposable MongoDB. Journey 6
+also needs a second API instance on :8001 whose MongoDB is unreachable
+(`MONGODB_URL=mongodb://127.0.0.1:1/?serverSelectionTimeoutMS=2000`); the main
+instance needs higher per-address limits because every test account comes from
+one address (`RATE_LIMIT_LOGIN=300/minute`, `RATE_LIMIT_SIGNUP=300/minute`).
+Nothing reaches AWS.
 
 There is **no test against real AWS or Bedrock**.
 
-29 backend tests are **skipped by default** — all of them need a MongoDB
+48 backend tests are **skipped by default** - all of them need a MongoDB
 instance (`MONGODB_TEST_URL`, which must name a disposable database, because
 setup drops collections). **Skipped means unverified, not passing.** CI runs
 them against a `mongo:7` service container; they have passed there since
@@ -281,8 +333,9 @@ No test calls real AWS or incurs cost. Every external service is stubbed.
 `.github/workflows/ci.yml` runs the backend suite on Python 3.11 and 3.14 (the
 range `requirements.txt` declares, 3.11 being the Dockerfile's base image) with
 FFmpeg and a MongoDB service installed, the frontend's lint, format, type,
-unit and build checks on Node 22 and 24, the mocked Playwright suites, and one
-Playwright journey against the real backend with a disposable MongoDB.
+unit and build checks on Node 22 and 24, the mocked Playwright suites, and the
+real-backend Playwright journeys with a disposable MongoDB. The backend suite
+also fails if `frontend/lib/api/schema.d.ts` no longer matches the API.
 
 `.github/workflows/security.yml` runs `pip-audit` (advisory-only, with the
 known findings documented inline) and a gitleaks scan of the full commit
@@ -315,9 +368,11 @@ These are current and deliberate to state plainly.
   been SIGKILLed. Crash recovery is verified as logic - a lapsed lease and its
   conditional reclaim - not as observed behaviour under a real crash.
 - **Rate limiting is per-process**, so the effective limit multiplies by worker
-  count. There is no distributed limiter and no per-account throttle.
-- **No token revocation.** Tokens are valid until expiry; rotating
-  `JWT_SECRET_KEY` is the only break-glass.
+  count (sign-in, sign-up and password change per address, plus a per-account
+  failure window). There is no distributed limiter (Phase 11).
+- **Session revocation is immediate for new requests** (logout, password
+  change, sign-out-others), but a request already authorized when it happens
+  may finish. No email service: no verification, email change or password reset.
 - **Media tokens travel in URLs**, so they can reach browser history, `Referer`
   headers and proxy/CDN logs that this application cannot redact.
 - **Frame sampling is 1 fps**, so a violation visible for under ~1 second can be
@@ -327,9 +382,9 @@ These are current and deliberate to state plainly.
   evaluation.
 - **Upload validation does not prove a file is a safe video.** There is no
   content scanning.
-- **The frontend is a foundation only.** It has a landing page and a live
-  system-status page; there is no sign-in, upload or review UI yet.
-  `POST /execute` and `POST /projects/{id}/chat` answer 501 Not Implemented.
+- **The frontend covers accounts and projects only.** There is no upload or
+  review UI yet (Phase 3 onward). `POST /execute` answers 501; the retired
+  marketplace routes answer 410.
 - **Remediation can now build a corrected video, from an image you supply.**
   Phase 9 resolved whether reconstruction is in scope
   (`docs/REMEDIATION.md` §9): an owner approves a proposal, uploads the

@@ -74,3 +74,43 @@ backend running.
 
 NVDA (free, <https://www.nvaccess.org>) gives a second opinion; the same
 steps apply, with **Insert** in place of **Caps Lock**.
+
+## 5. Upgrade Phase 2 additions (2026-12-14)
+
+New routes: `/sign-in`, `/sign-up`, `/dashboard`, `/projects`,
+`/projects/[id]`, `/projects/[id]/settings`, `/account`. Same method as §1,
+against the production build with the **real** backend and MongoDB.
+
+| Check | Result |
+| :-- | :-- |
+| axe (wcag2a/aa, 21a/aa, 22aa) | 0 violations on all seven routes at 1440 px (real data) and on dashboard, archived projects and account at 390 px; sign-in/up also in the mocked desktop + mobile suites |
+| 400% reflow (320 CSS px, DPR 2) | No horizontal scrolling on sign-in, sign-up, dashboard, projects, account |
+| Keyboard | Skip link first; sign-in completed with Tab/type/Enter only; archive dialog opens with Enter, closes with Escape, focus returns to the Archive button |
+| Forms | Labels above controls; errors linked by `aria-describedby` with `aria-invalid`; first invalid field takes focus; form-level errors in a persistent `role="alert"` region; password toggle is a button with `aria-pressed` and `aria-controls` |
+| Announcements | Session-ended and signed-out notices and list result counts ("6 projects shown", "Updating…") in polite live regions; loading regions `aria-busy` with a label |
+
+**Defects found and fixed in Phase 2:**
+
+| Defect | Fix | Test |
+| :-- | :-- | :-- |
+| Header overflowed by 58-126 px at 320 px: the "In development" Badge's own `inline-flex` overrode `hidden`, and the account name did not fit | Visibility moved to a wrapper; account menu is an icon button below `sm` (still named "Account: <name>") | `responsive.spec.ts` 400% test |
+| Project-state tabs had `aria-controls` pointing at no panel | Results render inside the active tab's `TabsContent` | integration axe test |
+| Dialogs opened from code (New project, Archive from a row menu) returned focus to the page body on close | `DialogContent` `returnFocus`; focus goes back to the control that opened it | `responsive.spec.ts` keyboard test |
+
+**Final review (Checkpoint B, 2026-12-14), signed-in pages with real data:**
+
+| Check | Method | Result |
+| :-- | :-- | :-- |
+| Keyboard and focus visibility | Tab through sign-in, dashboard, projects, project, settings, account | 11-16 stops per page, every one in view with a ≥2px outline |
+| Dialog focus restoration | Escape and Cancel on New project and Archive (button and row menu) | Focus returns to the opener (browser test) |
+| Text spacing (WCAG 1.4.12) | Line height 1.5, letter 0.12em, word 0.16em, paragraph 2em injected | No horizontal scroll, no clipped text. **Defect found and fixed:** sidebar rows had a fixed 40px height, so wrapped labels ("Brand policies") spilled into the next row; they are now `min-h-10` |
+| 200% zoom equivalent | 640×400 CSS px at DPR 2 (a 1280×800 window at 200%) | No horizontal scroll or clipping on all six pages |
+| Reduced motion | `prefers-reduced-motion: reduce` | Transitions 1e-05s, no running animation |
+| Forced colours | Chromium `forcedColors: active` | **Inconclusive:** headless Chromium only flips the media query; screenshots render normal colours, so this is not a High Contrast test. Recommendation for a real Windows High Contrast pass: filled buttons have no border, so they may read as plain text there; a transparent 1px border is the usual remedy |
+
+The §3 limitations still apply to the new pages: no real screen reader, no
+Windows High Contrast / forced colours, no real Ctrl+ browser zoom or
+text-spacing test. The §4 Narrator script extends naturally: sign up, then
+press **H** on the dashboard (one level-1 greeting, level-2 sections), open the
+project row menu with **Enter**, and check the archive dialog is announced as
+"Archive “<name>”?, dialog".

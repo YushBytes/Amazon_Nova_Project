@@ -49,8 +49,8 @@ python-jose 3.5.0   PYSEC-2026-4298
 | :-- | :-- |
 | dnspython GHSA-vvf4-9x63-8xvv | **Resolved** — 2.9.2 |
 | mcp ×5 | **Resolved** — `strands-agents` 1.69.0 admits `mcp` 2.3.0 |
-| python-jose PYSEC-2026-4298 | **Accepted until Phase 2** — not reachable (algorithms restricted); removed by the approved PyJWT migration |
-| ecdsa PYSEC-2026-1325 | **Accepted until Phase 2** — not reachable (no ECDSA signing); leaves with python-jose |
+| python-jose PYSEC-2026-4298 | Accepted until Phase 2, then **removed** with python-jose (§4) |
+| ecdsa PYSEC-2026-1325 | Accepted until Phase 2, then **removed** with python-jose (§4) |
 
 ## 3. mcp / Strands Agents
 
@@ -69,7 +69,21 @@ python-jose 3.5.0   PYSEC-2026-4298
   deleted with the browser-automation scope (ADR 0005), so nothing imports
   Strands until Phase 6; the dependency is kept by owner decision.
 
-## 4. python-jose → PyJWT (proposal, not implemented)
+## 4. python-jose → PyJWT (**done in upgrade Phase 2, 2026-12-14**)
+
+Outcome: `requirements.txt` declares `PyJWT==2.15.1` (MIT, Python ≥3.9, no
+`crypto` extra needed for HMAC; already in the tree through `mcp`, so no new
+package). Both locks regenerated: the only change is the removal of
+`python-jose`, `ecdsa`, `rsa` and `pyasn1`. `pip-audit` on both locks:
+
+```
+No known vulnerabilities found
+```
+
+PyJWT signs only **media tokens** now (browser sessions are opaque server-side
+records, ADR 0007), so no previously issued token had to stay valid.
+`test_dependencies.test_python_jose_and_its_crypto_tree_are_gone` keeps the
+four packages and any `import jose` out. The original proposal follows.
 
 - Footprint: one import and one `except JWTError` in `auth.py`; two test files
   import `jose.jwt` to mint tokens.

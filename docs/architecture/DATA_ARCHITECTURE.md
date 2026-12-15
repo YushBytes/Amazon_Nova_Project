@@ -1,19 +1,23 @@
 # Data architecture
 
-Status: **Phase 1 audit, 2026-12-13**, at `bb4d48a`. **No data was migrated
-and no store was changed in Phase 1.** Resource names resolve in exactly one
+Status: **Phase 1 audit, 2026-12-13**, at `bb4d48a`; **updated for upgrade
+Phase 2 (2026-12-14)**: accounts gained email/display name/security epoch,
+`sessions` is new, and projects moved from DynamoDB to MongoDB
+(`PROJECT_PERSISTENCE.md`). No real data was migrated (none exists). Resource names resolve in exactly one
 place, `backend/aws_resources.py` (bucket via `config.load_s3_bucket()`).
 
 ## 1. Store responsibilities
 
 | Store | Holds | Never holds | Written by | Evidence |
 | :-- | :-- | :-- | :-- | :-- |
-| **MongoDB** `novaflow.users` | Accounts: username, Argon2id hash, role | Tokens, plaintext passwords | `auth.py` | Integration-tested |
+| **MongoDB** `novaflow.users` | Accounts: `username` (immutable account key), `email` (unique, partial index), `display_name`, Argon2id hash, `role`, `auth_epoch` | Tokens, plaintext passwords | `auth.py` | Integration-tested |
+| **MongoDB** `novaflow.sessions` | Browser sessions: SHA-256 digest of the token, account, epoch, CSRF token, `created_at`, `last_seen_at`, `expires_at` (TTL index, cleanup only), `revoked_at` | The raw session token; IP, device or location | `sessions.py` | Integration-tested |
+| **MongoDB** `novaflow.projects` | Private project workspaces (owner, name, description, lifecycle, revision); migrated items keep read-only `legacy` fields | Analysis results, counters | `project_repo.py`, `migrate_projects.py` | Integration-tested |
 | **MongoDB** `novaflow.videos` | Ownership (`owner`), S3 key, **job state** — this collection *is* the durable queue (claim id, lease expiry, attempt, `not_before`) | Video or frame bytes | `video_repo.py` only | Integration-tested |
 | **MongoDB** `novaflow.remediations` | Remediation lifecycle records, finding snapshot + fingerprint, lease/claim, verification facts | Image or video bytes | `remediation_repo.py` only | Integration-tested |
 | **DynamoDB** `NovaFlowFrames` | One row per frame: PK `video_id`, SK `frame_number`; detections, status (`audited`/`audit_failed`), timestamp, model id. Bounding boxes stored as `Decimal` | Image bytes | `analyzer.py` | Mock-tested |
-| **DynamoDB** `NovaFlowProjects` | Project records: PK `project_id`, SK `sk` (`metadata`) | — | `projects.py` | Mock-tested |
-| **S3** one bucket (`S3_BUCKET_NAME`) | `sources/{id}/` uploads · `frames/{id}/` JPEGs · `raw/` presigned agent uploads · `remediation-assets/` replacement images · `remediated/` reconstructed outputs | Secrets | `source_store`, `extractor`, `projects`, `remediation_assets`, `remediation_executor` | Mock-tested |
+| **DynamoDB** `NovaFlowProjects` | **Retired (Phase 2).** Read only by `migrate_projects.py`; the API no longer touches it. Kept until a cutover is confirmed | — | nothing | Mock-tested |
+| **S3** one bucket (`S3_BUCKET_NAME`) | `sources/{id}/` uploads · `frames/{id}/` JPEGs · `raw/` (retired agent uploads; nothing writes it since Phase 2) · `remediation-assets/` replacement images · `remediated/` reconstructed outputs | Secrets | `source_store`, `extractor`, `remediation_assets`, `remediation_executor` | Mock-tested |
 | **Local temp** | Source video downloaded per job (`tempfile.mkdtemp(prefix="novaflow-{id}-")`); reconstruction working dir | Anything durable | `source_store`, `reconstruction` | Integration-tested (FFmpeg) |
 | `backend/uploads/` | Pre-Phase-4.1 legacy files, read-only | New uploads | nothing | — |
 | **Vector index** | *Planned (Phase 5).* Not chosen. | — | — | — |
@@ -48,15 +52,16 @@ overwritten (enforced in `reconstruction.reconstruct` and tested).
   reading `videos.owner`. A missing record is a denial.
 - **Frame results** in DynamoDB carry no owner; they are reachable only
   through a route that first passed the video ownership check.
-- **Projects** carry `client_id` / `agent_id` in DynamoDB and use a separate
-  check, `projects._require_participant`.
+- **Projects** (Phase 2) carry `owner` in MongoDB; every query includes the
+  owner predicate (or `legacy.agent_id` for read-only access to migrated
+  projects). Non-owners get the same 404 as for a missing project.
 
 ## 3. Duplication and consistency risks
 
 | Risk | Detail | Impact today |
 | :-- | :-- | :-- |
 | **Two databases for one domain** | A video's state is in MongoDB, its per-frame results in DynamoDB, its projects in DynamoDB. There is no cross-store transaction. | `pipeline` sets `completed` only after DynamoDB writes succeed, so a crash leaves a non-completed job (safe), never a completed one with missing rows. A re-run overwrites frame rows. |
-| **Projects ↔ videos have no link** | `NovaFlowProjects` and `novaflow.videos` do not reference each other. | The project workspace (Phase 2) must define this relation before building on either. |
+| **Projects ↔ videos have no link** | `novaflow.projects` and `novaflow.videos` do not reference each other yet. | Phase 3 adds `project_id` to uploads; both are now in MongoDB, so no cross-store link is needed. |
 | **Re-analysis overwrites frame rows** | A finding is addressed by position `(video_id, frame_number, detection_index)`. | Handled: remediation fingerprints the finding and moves stale proposals to `superseded`. |
 | **Decimal vs float** | DynamoDB returns `Decimal`; the model-output parser accepts only `int`/`float`. | Fixed in Phase 8 (`remediation._normalised_box`); any new reader must convert. |
 | **Marketplace scan** | `Scan` with a filter on a non-key attribute. | Cost grows with table size; acceptable until Phase 2 decides the project model. |

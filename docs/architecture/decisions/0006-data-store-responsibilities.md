@@ -46,3 +46,15 @@ Also scheduled for Phase 2, because they live in the same routes:
 - Phase 5's vector-store choice is influenced: MongoDB Atlas Vector Search
   would fit this direction, but a self-hosted `mongo:7` (what CI uses) does not
   provide it.
+
+## Amendment - upgrade Phase 2 (2026-12-14)
+
+Projects now live in MongoDB (`novaflow.projects`); the marketplace routes were
+retired (ADR 0008), which removed the synchronous boto3 calls, the unpaginated
+marketplace scan and the unreachable review race. `migrate_projects.py`
+copies any DynamoDB records (dry run by default). Because no environment has
+been cut over, **the DynamoDB table, its CloudFormation resource and its IAM
+statements are kept** rather than removed "when Phase 2 lands" as first
+written: removing them is safe only after an operator confirms a cutover
+(`docs/architecture/PROJECT_PERSISTENCE.md` §4). Frame results stay in
+DynamoDB until Phase 3 measures them.

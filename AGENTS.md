@@ -18,8 +18,10 @@ conflict with `CLAUDE.md`, stop and ask the owner.
    and `docs/architecture/AI_ARCHITECTURE.md`.
 3. Decision records: `docs/architecture/decisions/` (ADRs). An accepted ADR is
    binding until the owner supersedes it.
-4. Security: `docs/security/DEPENDENCY_SECURITY.md` (including the dependency
-   update procedure in §7), `docs/security/FRONTEND_SECURITY.md` and
+4. Security: `docs/security/AUTHENTICATION.md` (sessions, CSRF, authorization
+   matrix), `docs/security/THREAT_MODEL.md`,
+   `docs/security/DEPENDENCY_SECURITY.md` (including the dependency update
+   procedure in §7), `docs/security/FRONTEND_SECURITY.md` and
    `docs/SECURITY_OPERATIONS.md`.
 5. Frontend: **`DESIGN.md`** (repository root) — the approved, authoritative
    visual specification for every UI change — then `frontend/README.md`

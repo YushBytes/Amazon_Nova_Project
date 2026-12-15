@@ -1,6 +1,7 @@
 # Frontend security
 
-Status: upgrade Phase 1, verified 2026-12-14 against a production build. Scope:
+Status: upgrade Phase 1, verified 2026-12-14 against a production build;
+CSP and session handling updated in upgrade Phase 2 (§2, §2a). Scope:
 the Next.js frontend in `frontend/`. Backend security is
 `docs/SECURITY_AUDIT.md` and `docs/SECURITY_OPERATIONS.md`.
 
@@ -8,7 +9,7 @@ the Next.js frontend in `frontend/`. Backend security is
 
 | Control | Value | Verified by |
 | :-- | :-- | :-- |
-| Content-Security-Policy | `default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self' <backend origin>; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'` | `e2e/status.spec.ts` "sends the security headers" |
+| Content-Security-Policy | per response (§2): `default-src 'self'; script-src 'self' 'nonce-…' 'strict-dynamic'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self' <backend origin>; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'` | `e2e/status.spec.ts` "sends the security headers" |
 | CSP violations at runtime | **none** on `/` and `/status` | Every browser test fails on any `securitypolicyviolation` event (`e2e/fixtures.ts`); proven by re-introducing the Zod `eval` probe, which failed the suite with `script-src blocked eval` |
 | `X-Frame-Options` | `DENY` | e2e |
 | `X-Content-Type-Options` | `nosniff` | e2e |
@@ -18,29 +19,55 @@ the Next.js frontend in `frontend/`. Backend security is
 | `Strict-Transport-Security` | `max-age=31536000; includeSubDomains` (production builds only) | curl |
 | `X-Powered-By` | absent | e2e |
 
-Headers are set by `next.config.ts` and therefore by the Next.js server. A CDN
+Headers are set by `next.config.ts` (and the CSP by `proxy.ts`), therefore by the Next.js server. A CDN
 or static host in front of it would need the same headers configured there
 (Phase 12).
 
-## 2. Known limitation — inline scripts (`script-src 'unsafe-inline'`)
+## 2. Nonce-based CSP (upgrade Phase 2)
 
-**Why it is there.** Every Phase 1 page is statically prerendered. The App
-Router inlines its bootstrap and React Server Component payload as inline
-`<script>` elements in that static HTML. A nonce cannot be used, because a
-nonce must be unique per response and static HTML is identical for everyone;
-without `'unsafe-inline'` the pages do not hydrate.
+`proxy.ts` (Next.js 16's request proxy) generates 128 random bits per HTML
+response and sends `script-src 'self' 'nonce-<n>' 'strict-dynamic'`
+(`lib/security/csp.ts`); Next.js reads the nonce from the request header and
+stamps it on its own scripts. `'unsafe-inline'` and (in production)
+`'unsafe-eval'` are gone from `script-src`.
 
-**What it costs.** If an attacker could inject markup into a page, an inline
-script would run. Today the exposure is small: the pages render no user
-input, no third-party script is loaded, and `object-src`, `base-uri`,
-`form-action` and `frame-ancestors` are all locked down.
+- **Rendering:** a nonce must differ per response, so the root layout calls
+  `connection()` and **every page renders per request** (none prerendered).
+  Measured cost: 10-12 ms server time locally; Lighthouse scores did not drop
+  (`docs/architecture/PERFORMANCE.md`). Partial Prerendering is incompatible
+  and not used.
+- **Caching:** HTML is `private, no-store`; a CDN must not cache it (Phase 12).
+  `_next/static`, `_next/image` and the icon are outside the proxy matcher, so
+  static assets keep their long-lived caching. Router prefetches are skipped.
+- **Remaining exception - `style-src 'unsafe-inline'`.** Radix and Next.js set
+  inline `style` attributes (positioning, transitions), which a nonce cannot
+  authorize. Injected CSS cannot run script; the residual risk is UI redress
+  inside our own origin, which `frame-ancestors 'none'` and the absence of user
+  HTML rendering keep small.
+- **Verified in a real browser** (`e2e/status.spec.ts`): four responses carry
+  four different nonces; every Next.js `<script>` carries the response's nonce;
+  an injected `<img onerror>` handler does not run and raises a `script-src`
+  violation; no page logs any other CSP violation.
 
-**Planned reassessment — upgrade Phase 2.** Phase 2 introduces authentication
-and user data, which makes pages dynamic and raises the stakes. Before it
-ships, replace `'unsafe-inline'` with a **per-request nonce** generated in
-Next.js middleware (`proxy.ts`) and `'strict-dynamic'`, accepting that the
-affected routes render dynamically. The marker in `next.config.ts` is the
-`shortcut:` comment above the `script-src` line.
+## 2a. Sessions in the browser (Phase 2)
+
+- The session is an HttpOnly cookie on the API origin; JavaScript never sees
+  it. Requests use `credentials: "include"`.
+- The CSRF token is held in a module variable only (`lib/api/csrf.ts`): never
+  in localStorage, sessionStorage, a readable cookie or a URL. Browser test:
+  storage and `document.cookie` are empty while signed in.
+- Server state uses TanStack Query keyed `["user", <account id>, ...]`.
+  Sign-out and a 401 cancel those queries (aborting their requests) and remove
+  them; a new sign-in clears everything except the session entry. A late
+  response from the previous account can only land under that account's key,
+  which nothing reads. Unit-tested, and a browser test watches the page while
+  account B signs in after A and asserts A's project name never appears.
+- After sign-in the browser goes only to an allow-listed in-app path
+  (`lib/navigation/safe-next.ts`), never to `//host`, `/\host`, encoded or
+  `javascript:` targets.
+- Route guards are presentation only; the API authorizes every request.
+  Project pages are client-rendered after the API answers, so no project name
+  reaches HTML or `<title>` for someone the API refused.
 
 ## 3. Configuration
 
@@ -79,5 +106,6 @@ labelled "not probed".
   request.
 - **Dependencies**: `npm audit` and `npm audit --omit=dev` report 0
   vulnerabilities; the shipped-tree audit is a blocking CI gate.
-- **Requests**: GET only, no credentials, no cookies, no request URL in any
-  error message (unit-tested).
+- **Requests**: credentials included (session cookie), CSRF header on
+  mutations only, never retried automatically when they change data, no
+  request URL in any error message (unit-tested).
