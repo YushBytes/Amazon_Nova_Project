@@ -12,8 +12,9 @@ name: CI
 # FRONTEND (upgrade Phase 1). The replacement frontend has three jobs:
 # `frontend` (static checks, unit tests, production build on Node 22 and 24),
 # `e2e` (Playwright with the backend MOCKED) and `e2e-integration` (Playwright
-# against the REAL FastAPI backend and a disposable MongoDB). None of them
-# needs a secret or reaches AWS: the health endpoints touch no AWS service.
+# against the REAL FastAPI backend and a disposable MongoDB: the Phase 2
+# sign-up, session, project and failure journeys). None of them needs a secret
+# or reaches AWS: accounts, sessions and projects live in MongoDB.
 #
 # First remote execution: run 39964107245 (2026-10-23). The backend legs,
 # including Python 3.11 and the MongoDB service, have passed on GitHub Actions
@@ -210,7 +211,7 @@ jobs:
   e2e-integration:
     name: Browser test (real backend)
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 30
     services:
       mongodb:
         image: mongo:7
@@ -237,21 +238,32 @@ jobs:
       - name: Install the backend
         run: pip install --require-hashes -r backend/requirements.lock
 
-      - name: Start the backend
+      - name: Start the backends
         # Development mode: an ephemeral JWT key, inline job execution. The
-        # health endpoints read MongoDB only - no AWS call is made.
+        # journeys use accounts, sessions, projects and health only, all in
+        # MongoDB - no AWS call is made.
+        #
+        # Every test account comes from this one runner address, so the
+        # per-ADDRESS sign-in/sign-up limits are raised for this test server
+        # only; the limiter itself is covered by backend/tests. The second
+        # instance has an unreachable MongoDB: journey 6 routes requests to it
+        # to observe a REAL database outage, not a faked response.
         working-directory: backend
         env:
-          MONGODB_URL: mongodb://localhost:27017
           MONGODB_DB_NAME: novaflow_e2e_test
           RECOVER_JOBS_ON_STARTUP: "false"
         run: |
-          nohup python -m uvicorn app:app --host 127.0.0.1 --port 8000 > "$RUNNER_TEMP/backend.log" 2>&1 &
+          MONGODB_URL=mongodb://localhost:27017 RATE_LIMIT_LOGIN=300/minute RATE_LIMIT_SIGNUP=300/minute \
+            nohup python -m uvicorn app:app --host 127.0.0.1 --port 8000 > "$RUNNER_TEMP/backend.log" 2>&1 &
+          MONGODB_URL="mongodb://127.0.0.1:1/?serverSelectionTimeoutMS=2000" \
+            nohup python -m uvicorn app:app --host 127.0.0.1 --port 8001 > "$RUNNER_TEMP/broken-backend.log" 2>&1 &
           for _ in $(seq 1 30); do
-            curl -sf http://127.0.0.1:8000/health/ready && exit 0
+            if curl -sf http://127.0.0.1:8000/health/ready && curl -sf http://127.0.0.1:8001/health/live; then
+              exit 0
+            fi
             sleep 1
           done
-          cat "$RUNNER_TEMP/backend.log"
+          cat "$RUNNER_TEMP/backend.log" "$RUNNER_TEMP/broken-backend.log"
           exit 1
 
       - name: Set up Node
@@ -269,7 +281,8 @@ jobs:
         working-directory: frontend
         run: npx playwright install --with-deps chromium
 
-      - name: Run the real-backend journey
+      - name: Run the real-backend journeys
+        # Fails, never skips, if either backend is missing.
         working-directory: frontend
         run: npm run test:e2e:integration
 
@@ -282,5 +295,6 @@ jobs:
             frontend/playwright-report/
             frontend/test-results/
             ${{ runner.temp }}/backend.log
+            ${{ runner.temp }}/broken-backend.log
           if-no-files-found: ignore
           retention-days: 7
