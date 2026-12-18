@@ -21,6 +21,10 @@ export interface AccountResponse {
   created_at: string | null;
 }
 
+export interface ApproveBody {
+  action_hash: string;
+}
+
 export interface AssignPolicy {
   revision: number;
   policy_id?: string | null;
@@ -372,6 +376,26 @@ export interface RulesBody {
   rules: Array<Record<string, unknown>>;
 }
 
+export interface RunList {
+  items: Array<RunView>;
+}
+
+export interface RunView {
+  run_id: string;
+  video_id: string;
+  workflow: string;
+  state: "queued" | "running" | "awaiting_approval" | "completed" | "failed" | "cancelled";
+  steps: Array<StepView>;
+  usage: Record<string, number>;
+  budget: Record<string, number>;
+  cancel_requested: boolean;
+  error?: string | null;
+  retry_available: boolean;
+  created_at: string;
+  updated_at: string;
+  ended_at?: string | null;
+}
+
 export interface SearchResult {
   query: string;
   abstained: boolean;
@@ -389,6 +413,24 @@ export interface SignupRequest {
   email: string;
   password: string;
   display_name: string;
+}
+
+export interface StepView {
+  index: number;
+  tool: string;
+  label: string;
+  effect: "read" | "spend" | "create";
+  rationale: string;
+  status: "pending" | "awaiting_approval" | "running" | "completed" | "skipped" | "failed" | "cancelled";
+  requires_approval: boolean;
+  pending_action_hash?: string | null;
+  action_description?: string | null;
+  approved_at?: string | null;
+  output?: Record<string, unknown> | null;
+  error?: string | null;
+  attempts: number;
+  started_at?: string | null;
+  ended_at?: string | null;
 }
 
 export interface SuggestionView {

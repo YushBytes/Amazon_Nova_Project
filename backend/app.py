@@ -58,6 +58,7 @@ from remediation_routes import router as remediation_router
 from video_routes import router as video_router
 from policy_routes import router as policy_router
 from document_routes import router as document_router
+from agent_routes import router as agent_router
 from source_store import SourceMissing, SourceStoreError
 from video_repo import OwnershipUnknown
 
@@ -261,6 +262,7 @@ app.include_router(remediation_router)
 app.include_router(video_router)
 app.include_router(policy_router)
 app.include_router(document_router)
+app.include_router(agent_router)
 
 
 # ---------------------------------------------------------------------------
@@ -486,10 +488,13 @@ async def _live_worker_count() -> int:
 # browser steps - a scope the owner removed (ADR 0005). It stays authenticated
 # and answers 501 so no client can mistake it for a working agent.
 
-@app.post("/execute", responses={501: {"description": "Not implemented"}})
+@app.post("/execute", responses={410: {"description": "Retired"}})
 async def execute_goal(user: dict = Depends(get_current_user)):
-    """Not implemented. Returns 501 until the Phase 6 agent layer exists."""
-    raise HTTPException(status_code=501, detail="Agent execution is not implemented")
+    """Retired in upgrade Phase 6. There is no free-form "goal" agent: the real
+    contract is a bounded, typed workflow per video (ADR 0012)."""
+    raise ApiError(410, "endpoint_retired",
+                   "Free-form agent goals are not supported. Start a review workflow "
+                   "with POST /videos/{video_id}/workflows.")
 
 
 # Shared with the playback route below.

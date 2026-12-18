@@ -226,14 +226,14 @@ def test_retired_video_routes_answer_410(client, method, path):
 #    test_projects_routes.py with the MongoDB rebuild (ADR 0008).
 # ---------------------------------------------------------------------------
 
-def test_execute_is_not_implemented_for_an_authenticated_caller(client, alice_client):
-    """Upgrade Phase 1: /execute called a Strands method that does not exist
-    and returned a 500 on every request. Until Phase 6 builds a real agent it
-    says so plainly - and never reaches a model."""
+def test_execute_is_retired_in_favour_of_typed_workflows(client, alice_client):
+    """Upgrade Phase 1 made /execute an honest 501; Phase 6 retires it (410):
+    the real contract is the per-video workflow, never a free-form goal - and
+    this route never reaches a model."""
     response = client.post("/execute", json={"goal": "do a thing"}, headers=alice_client)
-    assert response.status_code == 501
-    assert response.json() == {"detail": "Agent execution is not implemented"}
-    assert "steps" not in response.json()
+    assert response.status_code == 410
+    assert response.json()["code"] == "endpoint_retired"
+    assert "/workflows" in response.json()["detail"]
 
 
 def test_execute_still_requires_authentication(client):

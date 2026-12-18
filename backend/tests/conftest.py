@@ -786,7 +786,7 @@ def fake_db(monkeypatch):
     # connection timeout rather than an assertion.
     for module_name in ("auth", "video_repo", "db_init", "remediation_repo",
                         "sessions", "project_repo", "frame_store", "job_slots",
-                        "policy_repo", "document_repo"):
+                        "policy_repo", "document_repo", "agent"):
         if module_name in sys.modules:
             monkeypatch.setattr(
                 sys.modules[module_name], "get_database", _get_database, raising=False

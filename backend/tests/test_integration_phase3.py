@@ -29,7 +29,7 @@ REQUIRED = os.getenv("NOVAFLOW_REQUIRE_INTEGRATION") == "1"
 BACKEND = Path(__file__).resolve().parent.parent
 OWNED = ("videos", "projects", "analysis_frames", "job_slots", "worker_heartbeats",
          "sessions", "users", "policies", "policy_versions", "documents",
-         "document_chunks")
+         "document_chunks", "agent_runs")
 
 
 @pytest.fixture(scope="module")
@@ -67,7 +67,7 @@ async def real_db(mongo_url, monkeypatch):
 
     monkeypatch.setattr(db_module, "get_database", _get_database)
     for module_name in ("auth", "video_repo", "db_init", "sessions", "project_repo",
-                        "frame_store", "job_slots", "policy_repo", "document_repo"):
+                        "frame_store", "job_slots", "policy_repo", "document_repo", "agent"):
         module = sys.modules.get(module_name) or __import__(module_name)
         monkeypatch.setattr(module, "get_database", _get_database, raising=False)
     try:
@@ -290,3 +290,18 @@ async def test_document_retrieval_is_tenant_scoped_and_deduplicated_on_the_real_
         await document_repo.create(owner="alice", project_id="p1", filename="again.md", ext="md",
                                    size=1, sha256="s1", s3_bucket="b", s3_key="k2",
                                    document_id="doc_00000000000000a9")
+
+
+async def test_concurrent_approvals_of_one_step_have_one_winner_on_the_real_driver(real_db):
+    """Phase 6: an approval is consumed once, even when two arrive together."""
+    import agent
+
+    await agent.ensure_indexes(real_db)
+    run = {"run_id": "run_00000000000000aa", "owner": "alice", "video_id": "vid_x", "state": "awaiting_approval",
+           "revision": 1, "steps": [{"index": 0, "tool": "start_analysis", "status": "awaiting_approval",
+                                     "pending_hash": "h" * 64, "approval": None}]}
+    await real_db["agent_runs"].insert_one(dict(run))
+    results = await asyncio.gather(agent.approve(run, 0, "h" * 64), agent.approve(run, 0, "h" * 64))
+    assert sum(r is not None for r in results) == 1
+    stored = await real_db["agent_runs"].find_one({"run_id": run["run_id"]})
+    assert stored["state"] == "queued" and stored["revision"] == 2

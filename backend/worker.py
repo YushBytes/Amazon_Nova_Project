@@ -246,7 +246,20 @@ class Worker:
         # then one guideline document (Phase 5).
         if await self._run_remediation():
             return True
-        return await self._run_document()
+        if await self._run_document():
+            return True
+        return await self._run_workflow()
+
+    async def _run_workflow(self) -> bool:
+        if self.stopping:
+            return False
+        import agent
+
+        try:
+            return await agent.advance() is not None
+        except Exception:
+            logger.exception("Workflow step failed")
+            return False
 
     async def _run_document(self) -> bool:
         if self.stopping:

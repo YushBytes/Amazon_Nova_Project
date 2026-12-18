@@ -344,9 +344,30 @@ async def create_proposal(
     still open returns that record with 200 rather than creating a second.
     """
     _require_enabled()
-    owner = user["sub"]
     record = await require_video_owner(body.video_id, user)
+    view, created = await propose_for_finding(
+        record, body.frame_number, body.detection_index, user["sub"]
+    )
+    if not created:
+        # Not an error: the caller asked for a proposal for this finding and
+        # there is one. Returning it keeps a double-click from producing two
+        # competing records. 200 rather than 201, because nothing was created -
+        # a client that distinguishes the two is told the truth.
+        response.status_code = status.HTTP_200_OK
+    return view
 
+
+async def propose_for_finding(
+    record: dict, frame_number: int, detection_index: int, owner: str
+) -> tuple[dict, bool]:
+    """The one implementation of "propose a remediation for a finding".
+
+    Shared by the route above and the agent's `propose_remediations` tool
+    (upgrade Phase 6), so the agent cannot take a path with fewer checks.
+    `record` must already be the caller's video (ownership checked by the
+    caller). Returns (view, created).
+    """
+    video_id = record["video_id"]
     job_state = coerce_job_state(record.get("status"))
     if job_state is not JobState.COMPLETED:
         raise _conflict(
@@ -355,23 +376,16 @@ async def create_proposal(
             "remediation."
         )
 
-    finding = await _load_finding(
-        body.video_id, body.frame_number, body.detection_index, owner
-    )
+    finding = await _load_finding(video_id, frame_number, detection_index, owner)
 
     existing = await remediation_repo.find_open_for_finding(
-        body.video_id, owner, body.frame_number, body.detection_index
+        video_id, owner, frame_number, detection_index
     )
     if existing is not None:
-        # Not an error: the caller asked for a proposal for this finding and
-        # there is one. Returning it keeps a double-click from producing two
-        # competing records. 200 rather than 201, because nothing was created -
-        # a client that distinguishes the two is told the truth.
-        response.status_code = status.HTTP_200_OK
-        return remediation_repo.view(existing)
+        return remediation_repo.view(existing), False
 
     if (
-        await remediation_repo.count_for_video(body.video_id, owner)
+        await remediation_repo.count_for_video(video_id, owner)
         >= config.load_max_remediations_per_video()
     ):
         raise _conflict(
@@ -380,7 +394,7 @@ async def create_proposal(
 
     proposal = build_proposal(finding)
     created = await remediation_repo.create(
-        video_id=body.video_id,
+        video_id=video_id,
         owner=owner,
         frame_number=finding.frame_number,
         detection_index=finding.detection_index,
@@ -388,7 +402,7 @@ async def create_proposal(
         finding=_finding_payload(finding),
         proposal=_proposal_payload(proposal),
     )
-    return remediation_repo.view(created)
+    return remediation_repo.view(created), True
 
 
 # ---------------------------------------------------------------------------
