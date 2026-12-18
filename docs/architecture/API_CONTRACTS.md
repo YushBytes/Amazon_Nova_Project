@@ -204,3 +204,17 @@ Additive. Owner-only and project-scoped (404 for anything not the caller's).
 `RuleCheckView` gains `evidence` (citations with page, offsets and `excerpt`);
 `ResultPolicyView` gains `guidance_unavailable`. The API client sends
 `FormData` bodies as multipart.
+
+## 9. Upgrade Phase 6 (review workflows, ADR 0012)
+
+| Method | Path | Purpose |
+| :-- | :-- | :-- |
+| POST | `/videos/{v}/workflows` | Plan and queue a review (409 `workflow_active`) |
+| GET | `/videos/{v}/workflows` | Latest 20 runs |
+| GET | `/workflows/{r}` | Steps, outputs, approvals, usage, budget |
+| POST | `/workflows/{r}/steps/{i}/approve` | Body `{action_hash}`: approve exactly the pending action (409 `approval_not_applicable` when stale or already used) |
+| POST | `/workflows/{r}/steps/{i}/reject` | Decline; the run is cancelled |
+| POST | `/workflows/{r}/cancel` | Stop before the next step |
+| POST | `/workflows/{r}/retry` | Resume a failed run at its failed step |
+
+**Breaking:** `POST /execute` answers 410 `endpoint_retired` (was 501).

@@ -107,7 +107,7 @@ GET|PATCH /auth/me                 POST /videos/{id}/upload/complete, DELETE ...
 POST /auth/password                POST /videos/{id}/analysis[/retry|/cancel]
 POST /auth/sessions/revoke-others  GET  /videos/{id}/findings
 GET  /status                       GET  /videos/{id}/frames/{n}/image?access_token=...
-POST /execute (501)                GET  /uploads/{file}?access_token=...
+POST /execute (410)                GET  /uploads/{file}?access_token=...
                                    GET|POST /projects, GET /projects/summary
                                    GET|PATCH /projects/{id}, POST .../archive|restore
                                    (11 operations under /remediations/)
@@ -131,9 +131,9 @@ unauthorized access returns 404 rather than 403 so ids cannot be enumerated.
 Video playback uses a separate short-lived media token bound to one video id
 and to the session that minted it. Details: `docs/security/AUTHENTICATION.md`.
 
-`POST /execute` answers 501: browser automation left the scope (ADR 0005) and
-the Phase 6 agent layer does not exist yet. The old project marketplace routes
-answer 410 (ADR 0008).
+`POST /execute` answers 410: there is no free-form goal agent. Review
+workflows (`POST /videos/{id}/workflows`, ADR 0012) are bounded, typed and
+approval-gated. The old project marketplace routes answer 410 (ADR 0008).
 
 `/remediations/*` is the remediation workflow: propose a change for a
 persisted finding, read what it would change and on what basis, approve or
@@ -320,8 +320,8 @@ for this walkthrough only.
 ## Tests
 
 ```bash
-# Backend  (1501 passed, 0 skipped with a disposable mongo:7 -
-#           measured 2026-12-19, upgrade Phase 5)
+# Backend  (1514 passed, 0 skipped with a disposable mongo:7 -
+#           measured 2026-12-19, upgrade Phase 6)
 cd backend && pytest
 pytest --cov=. --cov-branch --cov-report=term-missing   # 92% statements+branches
 pytest -m requires_mongodb                # needs MONGODB_TEST_URL
@@ -332,9 +332,9 @@ pytest -m requires_ffmpeg                 # 68 tests; needs ffmpeg on PATH
 ```powershell
 # Frontend  (see frontend/README.md)
 cd frontend
-npm test                        # Vitest: 233 tests
+npm test                        # Vitest: 240 tests
 npm run test:e2e                # Playwright, backend MOCKED: 56 passed, 2 skipped (device-specific)
-npm run test:e2e:integration    # Playwright vs the REAL backend: 34 tests (needs :8000, :8001, Moto, below)
+npm run test:e2e:integration    # Playwright vs the REAL backend: 35 tests (needs :8000, :8001, Moto, below)
 ```
 
 The browser suites run against a production build and fail on any console
@@ -438,8 +438,10 @@ These are current and deliberate to state plainly.
   is billed, and its result is discarded.
 - **The video workspace is a first slice**: basic finding markers, no detailed
   timeline, OCR or audio (Phase 7), no correction editor (Phase 8).
-  `POST /execute` answers 501; the retired marketplace and id-only video
-  routes answer 410.
+  `POST /execute`, the retired marketplace and id-only video routes answer 410.
+- **Review workflows are one fixed template, planned without a model.** They
+  chain NovaFlow's own tools and wait for approval before spending or creating
+  records; they do not reason about content.
 - **Remediation can now build a corrected video, from an image you supply.**
   Phase 9 resolved whether reconstruction is in scope
   (`docs/REMEDIATION.md` §9): an owner approves a proposal, uploads the

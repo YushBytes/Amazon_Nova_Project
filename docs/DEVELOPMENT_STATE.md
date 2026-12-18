@@ -16,13 +16,14 @@ settings or visibility, history rewrites.
 - **Phase 3:** accepted locally; CI green on `cdcb69b`. Live AWS: blocked.
 - **Phase 4:** accepted locally; all nine hosted jobs green on `32032c3`
   (CI 50375280561, Security 50375280555). Live Nova: blocked.
-- **Phase 5:** implemented and verified locally (ADR 0011; evidence in
-  `PHASE_LEDGER.md`); committing and pushing now.
-- **Next action:** after Phase 5 CI is green, start Phase 6 (agentic AI
-  architecture) from PROMPTS.md: reassess Strands Agents first (CLAUDE.md
-  §11.0.1); any real model call is paid and therefore needs owner
-  authorization, so the agent layer must run against the fixture/test
-  provider locally and state that plainly.
+- **Phase 5:** accepted locally; all nine hosted jobs green on `43bb1e6`
+  (CI 50408839750, Security 50408839700). Embedding provider: owner decision.
+- **Phase 6:** implemented and verified locally (ADR 0012); committing now.
+- **Next action:** after Phase 6 CI, Phase 7 (advanced multimodal): adaptive
+  sampling / scene-change detection with FFmpeg (free, local) measured against
+  1 fps on synthetic annotated clips; OCR and audio need a provider/tool -
+  check what is free and local before anything paid; unsupported modalities
+  stay explicit.
 
 ## Phase 5 plan (RAG and document intelligence) - decided 2026-12-19
 

@@ -13,8 +13,9 @@ Evidence labels follow CLAUDE.md §11.6.
 | 2 Accounts, sessions, projects | Accepted | `2a4712f` | All nine hosted jobs green: CI run 50290027995, Security run 50290027994 |
 | 3 Core video pipeline | **Accepted locally** (delegated, 2026-12-19). Live AWS/Bedrock verification **blocked** (no cloud authorization) | `cdcb69b` | All nine hosted jobs green: CI run 50369404615, Security run 50369404535 (first push `d62a1ee` failed one e2e job on a hard-coded port; fixed in `cdcb69b`) |
 | 4 Brand policy engine | **Accepted locally** (delegated). Live Nova judgments **blocked** | `32032c3` | All nine hosted jobs green: CI 50375280561, Security 50375280555 |
-| 5 RAG and document intelligence | **Implemented and locally verified** (free lexical path, ADR 0011); embedding provider is an open owner decision; pending push | - | Below |
-| 6-13 | Not started | - | `PROMPTS.md` |
+| 5 RAG and document intelligence | **Accepted locally** (free lexical path, ADR 0011); embedding provider is an open owner decision | `43bb1e6` | All nine hosted jobs green: CI 50408839750, Security 50408839700 |
+| 6 Agentic AI architecture | **Implemented and locally verified** (ADR 0012); pending push | - | Below |
+| 7-13 | Not started | - | `PROMPTS.md` |
 
 ## Phase 3 - current evidence (local, 2026-12-19, after the Checkpoint B review)
 
@@ -66,6 +67,19 @@ Review items and their resolutions: `docs/DEVELOPMENT_STATE.md`.
   quoted whole chunks including unrelated/injected text (now the supporting
   sentence).
 - Labels: integration-tested locally. No embedding provider; nothing reaches AWS.
+
+## Phase 6 - evidence (local, 2026-12-19)
+
+- Backend: 1514 passed, 0 skipped (mongo:7, FFmpeg, REQUIRE_INTEGRATION):
+  full review through real tools and the real pipeline; stale, replayed,
+  wrong-hash and cross-account approvals refused; tampered tool/arguments
+  refused; step and wait budgets; cancel; lease-expiry recovery; injected
+  finding text cannot change the plan; concurrent approvals on real MongoDB.
+- Frontend: Vitest 240; real-backend Playwright 35 (journey: upload ->
+  start review -> approve analysis -> real worker -> approve proposals ->
+  completed, audited run, axe clean).
+- Labels: integration-tested locally; analysis via the fixture provider only.
+  No model plans anything (by design, ADR 0012).
 
 ## Outstanding blockers (all phases)
 

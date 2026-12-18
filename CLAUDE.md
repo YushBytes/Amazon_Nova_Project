@@ -268,7 +268,7 @@ Use the venv interpreter for the backend. Frontend commands (Node
 ```bash
 npm ci
 npm run lint && npm run format:check && npm run typecheck
-npm test                        # Vitest: 233 tests (upgrade Phase 5)
+npm test                        # Vitest: 240 tests (upgrade Phase 6)
 npm run test:e2e                # Playwright, backend MOCKED: 56 passed, 2 skipped (device-specific)
 npm run test:e2e:integration    # Playwright vs the REAL backend: 32 passed - Phase 3 adds Moto, the
                                 #   fixture provider and worker processes (README walkthrough env) (API on :8000 with
@@ -287,6 +287,8 @@ uv pip sync -p .venv/Scripts/python.exe backend/requirements-dev.lock
 #   or without uv: ./.venv/Scripts/python.exe -m pip install --require-hashes -r backend/requirements-dev.lock
 
 # Backend tests — measured 2026-12-13 (upgrade Phase 1 backend corrections):
+#   UPGRADE PHASE 6 (2026-12-19): with a disposable mongo:7 AND
+#   NOVAFLOW_REQUIRE_INTEGRATION=1 1514 passed, 0 skipped.
 #   UPGRADE PHASE 5 (2026-12-19): with a disposable mongo:7 AND
 #   NOVAFLOW_REQUIRE_INTEGRATION=1 1501 passed, 0 skipped, 93% coverage.
 #   ⚠ Run pytest in a shell WITHOUT the local stack's env (S3_BUCKET_NAME
@@ -905,6 +907,17 @@ post-filter. Document text is data: never instructions, never sent to a model.
 Suggestions go to a policy DRAFT only by owner action. No embedding provider
 (spend $0): semantic retrieval is an open owner decision. Frontend: project
 Knowledge tab, document reader, citations under each rule outcome.
+
+### 11.0.6 Upgrade Phase 6 (2026-12-19) - bounded review workflows
+
+ADR 0012. `agent.py` (deterministic planner, allowlisted typed tools, leased
+executor in `agent_runs`, budgets, action-hash approvals, cancel/retry,
+recovery) and `agent_routes.py`; the worker advances runs. **Never** let a
+model or document text choose a tool, never execute a spend/create step
+without an approval whose hash matches the current state, never add a tool
+outside `agent.TOOLS`, never give the agent a path with fewer checks than the
+user's route (proposals call `remediation_routes.propose_for_finding`).
+Strands Agents was reassessed and is not used. `/execute` answers 410.
 
 ### 11.1 Vertical-slice development
 
