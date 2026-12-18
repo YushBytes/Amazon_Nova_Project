@@ -1,0 +1,761 @@
+"use client";
+
+import { useMemo, useRef, useState } from "react";
+import Link from "next/link";
+import { RotateCcw, Square } from "lucide-react";
+import { WorkspaceHeader } from "@/components/layout/workspace-header";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { LoadingRegion, Skeleton } from "@/components/ui/skeleton";
+import { EmptyState, ErrorState, UnavailableState } from "@/components/ui/states";
+import { StatusIndicator } from "@/components/ui/status-indicator";
+import { ApiError, describeError } from "@/lib/api/client";
+import type { Finding, Video } from "@/lib/api/videos";
+import { cn } from "@/lib/utils/cn";
+import { formatDateTime } from "@/features/projects/format";
+import { useProject } from "@/features/projects/queries";
+import { AnalysedFrame, FindingBox, useElementSize } from "./evidence";
+import {
+  CATEGORY_LABELS,
+  SEVERITY_TONE,
+  categoryLabel,
+  confidenceLabel,
+  formatBytes,
+  formatTimecode,
+  jobStatus,
+  measuredProgress,
+  severityLabel,
+} from "./format";
+import { isWorking, useAnalysisAction, useFindings, useVideo } from "./queries";
+
+const STAGES = [
+  { key: "queued", label: "Queued" },
+  { key: "extracting", label: "Validating and extracting frames" },
+  { key: "analyzing", label: "Analysing frames" },
+  { key: "completed", label: "Published" },
+] as const;
+
+// ---------------------------------------------------------------------------
+// processing and outcome
+// ---------------------------------------------------------------------------
+
+function ProcessingPanel({ video }: { video: Video }) {
+  const job = video.job;
+  const action = useAnalysisAction(video.video_id);
+  const progress = measuredProgress(job);
+  const current = STAGES.findIndex((s) => s.key === job.state);
+  return (
+    <section
+      aria-labelledby="processing-heading"
+      className="border-ink flex flex-col gap-4 border-t pt-5"
+    >
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h2 id="processing-heading" className="type-h3">
+          {job.state === "queued" ? "Waiting for a worker" : "Analysis in progress"}
+        </h2>
+        <Button
+          variant="secondary"
+          size="sm"
+          loading={action.isPending}
+          disabled={job.cancel_requested}
+          onClick={() => action.mutate("cancel")}
+        >
+          <Square aria-hidden="true" className="size-3.5" strokeWidth={1.5} />
+          {job.cancel_requested ? "Stopping…" : "Cancel analysis"}
+        </Button>
+      </div>
+      <ol className="flex flex-col gap-2 md:flex-row md:gap-6">
+        {STAGES.map((stage, index) => {
+          const state = index < current ? "done" : index === current ? "current" : "next";
+          return (
+            <li
+              key={stage.key}
+              aria-current={state === "current" ? "step" : undefined}
+              className={cn(
+                "type-small flex items-center gap-2",
+                state === "next" ? "text-muted" : "text-ink",
+                state === "current" && "font-medium",
+              )}
+            >
+              <span
+                aria-hidden="true"
+                className={cn(
+                  "size-2 shrink-0",
+                  state === "done"
+                    ? "bg-ink"
+                    : state === "current"
+                      ? "bg-info"
+                      : "border-control border",
+                )}
+              />
+              {stage.label}
+              <span className="sr-only">
+                {state === "done" ? " (done)" : state === "current" ? " (in progress)" : ""}
+              </span>
+            </li>
+          );
+        })}
+      </ol>
+      {progress ? (
+        <div className="flex flex-col gap-2">
+          <div
+            role="progressbar"
+            aria-label="Frames analysed"
+            aria-valuemin={0}
+            aria-valuemax={progress.total}
+            aria-valuenow={progress.done}
+            className="bg-sunken h-1.5 w-full max-w-xl"
+          >
+            <div
+              className="bg-ink h-full transition-[width] duration-(--duration-base) motion-reduce:transition-none"
+              style={{ width: `${(progress.done / progress.total) * 100}%` }}
+            />
+          </div>
+          <p className="type-data text-ink-2">
+            {progress.done} of {progress.total} sampled frames analysed
+            {job.frames_reused ? ` · ${job.frames_reused} reused from an interrupted attempt` : ""}
+          </p>
+        </div>
+      ) : (
+        <p className="type-small text-ink-2">
+          {job.state === "queued"
+            ? "The job is saved and will start when a worker picks it up."
+            : "The number of frames is known once extraction finishes."}
+        </p>
+      )}
+      {job.recovered_count ? (
+        <p className="type-small text-ink-2">
+          This analysis was interrupted and restarted automatically ({job.recovered_count}×).
+        </p>
+      ) : null}
+      {job.cancel_requested ? (
+        <p className="type-small text-ink-2">
+          Stopping at the next frame. A model request already in flight still completes; its result
+          is discarded and never published.
+        </p>
+      ) : null}
+      {action.isError ? (
+        <p role="alert" className="type-small text-danger">
+          {describeError(action.error)}
+        </p>
+      ) : null}
+    </section>
+  );
+}
+
+function OutcomeNotice({ video, readOnly }: { video: Video; readOnly: boolean }) {
+  const job = video.job;
+  const action = useAnalysisAction(video.video_id);
+  if (job.state === "uploaded") {
+    return (
+      <section className="border-ink flex flex-col items-start gap-3 border-t pt-5">
+        <h2 className="type-h3">Not analysed yet</h2>
+        <p className="type-body text-ink-2 max-w-prose">
+          The upload is stored. Analysis samples one frame per second and sends each to the model.
+        </p>
+        {!readOnly ? (
+          <Button loading={action.isPending} onClick={() => action.mutate("start")}>
+            Start analysis
+          </Button>
+        ) : null}
+        {action.isError ? (
+          <p role="alert" className="type-small text-danger">
+            {describeError(action.error)}
+          </p>
+        ) : null}
+      </section>
+    );
+  }
+  if (job.state !== "failed" && job.state !== "cancelled") return null;
+  const kept = video.result
+    ? ` The result of attempt ${video.result.attempt} is still shown below.`
+    : "";
+  return (
+    <section className="flex flex-col items-start gap-3">
+      <ErrorState
+        title={
+          job.state === "failed" ? "The analysis did not finish" : "The analysis was cancelled"
+        }
+        description={`${job.error_summary ?? "No reason was recorded."}${kept}`}
+      />
+      {job.state === "failed" &&
+      (job.failed_stage === "validation" || job.failed_stage === "source") ? (
+        <p className="type-small text-ink-2">
+          The file itself is the problem, so retrying would fail the same way. Upload a valid video
+          to analyse it.
+        </p>
+      ) : null}
+      {job.retry_available && !readOnly ? (
+        <Button
+          variant="secondary"
+          loading={action.isPending}
+          onClick={() => action.mutate("retry")}
+        >
+          <RotateCcw aria-hidden="true" className="size-4" strokeWidth={1.5} />
+          Retry analysis (attempt {job.attempt + 1} of {job.max_attempts})
+        </Button>
+      ) : job.state === "failed" && job.attempt >= job.max_attempts ? (
+        <p className="type-small text-ink-2">No attempts remain for this video.</p>
+      ) : null}
+      {action.isError ? (
+        <p role="alert" className="type-small text-danger">
+          {describeError(action.error)}
+        </p>
+      ) : null}
+    </section>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// viewer
+// ---------------------------------------------------------------------------
+
+function Viewer({
+  video,
+  findings,
+  selected,
+  onSelect,
+  player,
+}: {
+  video: Video;
+  findings: Finding[];
+  selected: Finding | null;
+  onSelect: (finding: Finding) => void;
+  player: React.RefObject<HTMLVideoElement | null>;
+}) {
+  const [frameRef, size] = useElementSize<HTMLDivElement>();
+  const [time, setTime] = useState(0);
+  const [intrinsic, setIntrinsic] = useState<{ width: number; height: number } | null>(null);
+  const [unplayable, setUnplayable] = useState(false);
+  const duration = video.media?.duration_seconds ?? null;
+  const fps = video.result?.sample_fps ?? 1;
+  // The overlay belongs to one sampled instant; it shows only while the
+  // player is within that frame's sampling interval.
+  const showBox =
+    selected !== null && time >= selected.timestamp - 0.05 && time < selected.timestamp + 1 / fps;
+
+  return (
+    <div className="bg-viewer flex flex-col">
+      <div ref={frameRef} className="relative aspect-video w-full overflow-hidden">
+        {video.playback_url ? (
+          <video
+            ref={player}
+            src={video.playback_url}
+            controls
+            playsInline
+            preload="metadata"
+            className="size-full object-contain"
+            aria-label={`Video: ${video.original_filename ?? video.video_id}`}
+            onTimeUpdate={(e) => setTime(e.currentTarget.currentTime)}
+            onSeeked={(e) => setTime(e.currentTarget.currentTime)}
+            onLoadedMetadata={(e) =>
+              setIntrinsic({
+                width: e.currentTarget.videoWidth,
+                height: e.currentTarget.videoHeight,
+              })
+            }
+            onError={() => setUnplayable(true)}
+          />
+        ) : (
+          <p className="type-small text-viewer-muted absolute inset-0 flex items-center justify-center p-6 text-center">
+            Playback is available once the upload is complete.
+          </p>
+        )}
+        {unplayable ? (
+          <p
+            role="status"
+            className="type-small text-viewer-text bg-viewer absolute inset-0 flex items-center justify-center p-6 text-center"
+          >
+            This browser cannot play the file. It may be corrupt or in a format the browser does not
+            support.
+          </p>
+        ) : null}
+        {showBox && selected ? (
+          <FindingBox
+            finding={selected}
+            media={
+              intrinsic ??
+              (video.media ? { width: video.media.width, height: video.media.height } : null)
+            }
+            element={size}
+          />
+        ) : null}
+      </div>
+      {duration && findings.length ? (
+        <div className="bg-viewer-raised flex flex-col gap-1 px-3 py-2">
+          <p className="type-caption text-viewer-muted">Findings on the timeline</p>
+          <div className="relative h-6" role="group" aria-label="Jump to a finding">
+            <div aria-hidden="true" className="bg-viewer-rule absolute top-1/2 h-px w-full" />
+            {findings.map((finding) => (
+              <button
+                key={finding.finding_id}
+                type="button"
+                onClick={() => onSelect(finding)}
+                aria-label={`${categoryLabel(finding.category_key)} at ${formatTimecode(finding.timestamp)}`}
+                className={cn(
+                  "absolute top-0 h-6 w-2 -translate-x-1/2",
+                  selected?.finding_id === finding.finding_id
+                    ? "bg-viewer-text"
+                    : "bg-viewer-finding",
+                )}
+                style={{ left: `${Math.min(100, (finding.timestamp / duration) * 100)}%` }}
+              />
+            ))}
+          </div>
+          <p className="type-data text-viewer-dim flex justify-between">
+            <span>0:00</span>
+            <span>{formatTimecode(duration)}</span>
+          </p>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// findings
+// ---------------------------------------------------------------------------
+
+function toggle(list: readonly string[], value: string) {
+  return list.includes(value) ? list.filter((v) => v !== value) : [...list, value];
+}
+
+function FilterChips({
+  label,
+  options,
+  value,
+  onChange,
+}: {
+  label: string;
+  options: ReadonlyArray<{ value: string; label: string }>;
+  value: readonly string[];
+  onChange: (next: string[]) => void;
+}) {
+  return (
+    <fieldset className="flex flex-col gap-2">
+      <legend className="type-caption text-muted mb-1">{label}</legend>
+      <div className="flex flex-wrap gap-2">
+        {options.map((option) => {
+          const on = value.includes(option.value);
+          return (
+            <button
+              key={option.value}
+              type="button"
+              aria-pressed={on}
+              onClick={() => onChange(toggle(value, option.value))}
+              className={cn(
+                "type-small min-h-8 rounded-sm border px-2.5",
+                on ? "border-ink bg-ink text-raised" : "border-control text-ink hover:bg-sunken",
+              )}
+            >
+              {option.label}
+            </button>
+          );
+        })}
+      </div>
+    </fieldset>
+  );
+}
+
+function FindingsRail({
+  video,
+  selected,
+  onSelect,
+  query,
+  items,
+  categories,
+  severities,
+  setCategories,
+  setSeverities,
+}: {
+  video: Video;
+  selected: Finding | null;
+  onSelect: (finding: Finding) => void;
+  query: ReturnType<typeof useFindings>;
+  items: Finding[];
+  categories: string[];
+  severities: string[];
+  setCategories: (next: string[]) => void;
+  setSeverities: (next: string[]) => void;
+}) {
+  const filtered = categories.length > 0 || severities.length > 0;
+  if (!video.result) return null;
+  return (
+    <section aria-labelledby="findings-heading" className="flex flex-col gap-4">
+      <div className="flex flex-col gap-1">
+        <h2 id="findings-heading" className="type-h3">
+          Findings
+        </h2>
+        <p className="type-small text-ink-2">
+          From attempt {video.result.attempt}, {video.result.frames_analyzed} sampled frames.
+        </p>
+      </div>
+      <FilterChips
+        label="Category"
+        options={Object.entries(CATEGORY_LABELS).map(([value, label]) => ({ value, label }))}
+        value={categories}
+        onChange={setCategories}
+      />
+      <FilterChips
+        label="Severity"
+        options={[
+          { value: "high", label: "High" },
+          { value: "medium", label: "Medium" },
+          { value: "low", label: "Low" },
+          { value: "unreported", label: "Not reported" },
+        ]}
+        value={severities}
+        onChange={setSeverities}
+      />
+      {query.isPending ? (
+        <LoadingRegion label="Loading findings">
+          <div className="flex flex-col gap-2">
+            {[0, 1, 2].map((r) => (
+              <Skeleton key={r} className="h-14 w-full" />
+            ))}
+          </div>
+        </LoadingRegion>
+      ) : query.isError ? (
+        <ErrorState
+          title="Findings could not be loaded"
+          description={describeError(query.error)}
+          onRetry={() => void query.refetch()}
+          retrying={query.isFetching}
+        />
+      ) : items.length === 0 ? (
+        filtered ? (
+          <EmptyState title="No findings match" description="Clear a filter to see more." />
+        ) : (
+          <EmptyState
+            title="No findings detected"
+            description={`The model reported nothing in the ${video.result.frames_analyzed} sampled frames. This is not a compliance guarantee: frames between samples were not examined.`}
+          />
+        )
+      ) : (
+        <ol className="border-ink border-t" aria-label="Findings, in time order">
+          {items.map((finding) => {
+            const active = selected?.finding_id === finding.finding_id;
+            return (
+              <li key={finding.finding_id} className="border-rule border-b">
+                <button
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => onSelect(finding)}
+                  className={cn(
+                    "flex w-full flex-col items-start gap-1 px-2 py-3 text-left",
+                    active ? "bg-sunken" : "hover:bg-sunken",
+                  )}
+                >
+                  <span className="flex w-full flex-wrap items-center gap-x-3 gap-y-1">
+                    <span className="type-data text-accent">
+                      {formatTimecode(finding.timestamp)}
+                    </span>
+                    <span className="type-label">{categoryLabel(finding.category_key)}</span>
+                    <StatusIndicator
+                      tone={finding.severity ? SEVERITY_TONE[finding.severity] : "neutral"}
+                      label={severityLabel(finding.severity)}
+                    />
+                  </span>
+                  <span className="type-small text-ink-2 line-clamp-2">{finding.description}</span>
+                </button>
+              </li>
+            );
+          })}
+        </ol>
+      )}
+      {query.hasNextPage ? (
+        <Button
+          variant="secondary"
+          size="sm"
+          className="self-start"
+          loading={query.isFetchingNextPage}
+          onClick={() => void query.fetchNextPage()}
+        >
+          Load more findings
+        </Button>
+      ) : null}
+    </section>
+  );
+}
+
+function FindingDetail({ finding }: { finding: Finding }) {
+  return (
+    <section aria-labelledby="detail-heading" className="flex flex-col gap-4">
+      <h2 id="detail-heading" className="type-h3">
+        {categoryLabel(finding.category_key)} at {formatTimecode(finding.timestamp)}
+      </h2>
+      <AnalysedFrame finding={finding} />
+      <dl className="border-ink border-t">
+        {[
+          ["Description", finding.description || "Not reported"],
+          ["Model’s label", finding.category],
+          ["Severity", severityLabel(finding.severity)],
+          ["Confidence", confidenceLabel(finding.model_confidence)],
+          [
+            "Region",
+            finding.bounding_box ? (
+              <span key="r" className="type-data">
+                [{finding.bounding_box.map((v) => Math.round(v)).join(", ")}] of 1000
+              </span>
+            ) : (
+              "No single location reported"
+            ),
+          ],
+          [
+            "Frame",
+            <span key="f" className="type-data">
+              #{finding.frame_number}
+            </span>,
+          ],
+        ].map(([term, value]) => (
+          <div
+            key={String(term)}
+            className="border-rule grid grid-cols-[7.5rem_1fr] gap-3 border-b py-2.5"
+          >
+            <dt className="type-small text-muted">{term}</dt>
+            <dd className="type-small min-w-0 break-words">{value}</dd>
+          </div>
+        ))}
+      </dl>
+    </section>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// metadata
+// ---------------------------------------------------------------------------
+
+function Metadata({ video }: { video: Video }) {
+  const media = video.media;
+  const result = video.result;
+  const usage = result?.usage;
+  const rows: Array<[string, React.ReactNode]> = [
+    ["Duration", media ? formatTimecode(media.duration_seconds) : "Not known until probed"],
+    ["Dimensions", media ? `${media.width} × ${media.height}` : "Not known until probed"],
+    ["Frame rate", media?.frame_rate ? `${media.frame_rate.toFixed(2)} fps` : "Not reported"],
+    ["Codec", media?.codec ?? "Not reported"],
+    ["Audio", media ? (media.has_audio ? "Present (not analysed)" : "None") : "Not known"],
+    ["File size", formatBytes(video.size_bytes)],
+    ["Uploaded", formatDateTime(video.created_at)],
+  ];
+  if (video.job.recovered_count) {
+    // Kept after completion: a recovered run is part of the result's history.
+    rows.push([
+      "Interruptions",
+      `Restarted automatically ${video.job.recovered_count}× after a worker stopped`,
+    ]);
+  }
+  if (result) {
+    rows.push(
+      [
+        "Analysed by",
+        result.is_test_provider
+          ? "Test provider (not Amazon Nova)"
+          : (result.model_id ?? "Not reported"),
+      ],
+      ["Prompt", result.prompt_version ?? "Not reported"],
+      [
+        "Sampling",
+        `${result.sample_fps ?? 1} frame per second${result.frames_truncated ? " (capped)" : ""}`,
+      ],
+      [
+        "Model calls",
+        usage
+          ? `${usage.provider_calls}${usage.reused_frames ? ` · ${usage.reused_frames} frames reused` : ""}`
+          : "Not reported",
+      ],
+      [
+        "Tokens",
+        usage && usage.input_tokens !== null && usage.input_tokens !== undefined
+          ? `${usage.input_tokens} in · ${usage.output_tokens ?? 0} out`
+          : "Not reported by the provider",
+      ],
+      [
+        "Cost",
+        usage?.cost.basis === "operator_prices" &&
+        usage.cost.estimated_usd !== null &&
+        usage.cost.estimated_usd !== undefined
+          ? `≈ $${usage.cost.estimated_usd.toFixed(4)} (estimate from operator-set prices)`
+          : "Unknown",
+      ],
+    );
+  }
+  return (
+    <section aria-labelledby="meta-heading" className="flex flex-col gap-3">
+      <h2 id="meta-heading" className="type-caption text-muted">
+        Details
+      </h2>
+      <dl className="border-ink border-t">
+        {rows.map(([term, value]) => (
+          <div key={term} className="border-rule grid grid-cols-[7.5rem_1fr] gap-3 border-b py-2.5">
+            <dt className="type-small text-muted">{term}</dt>
+            <dd className="type-small min-w-0 break-words">{value}</dd>
+          </div>
+        ))}
+      </dl>
+    </section>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// the page
+// ---------------------------------------------------------------------------
+
+export function VideoWorkspace({ projectId, videoId }: { projectId: string; videoId: string }) {
+  const query = useVideo(videoId);
+  const project = useProject(projectId);
+  const player = useRef<HTMLVideoElement>(null);
+  const [selected, setSelected] = useState<Finding | null>(null);
+  // One findings query feeds both the rail and the timeline markers.
+  const [categories, setCategories] = useState<string[]>([]);
+  const [severities, setSeverities] = useState<string[]>([]);
+  const filters = useMemo(() => ({ categories, severities }), [categories, severities]);
+  const findings = useFindings(videoId, filters, Boolean(query.data?.result));
+  const items = useMemo(() => findings.data?.pages.flatMap((p) => p.items) ?? [], [findings.data]);
+  const crumbs = [
+    { label: "Projects", href: "/projects" },
+    { label: project.data?.name ?? "Project", href: `/projects/${projectId}` },
+  ];
+
+  if (query.isError) {
+    const missing = query.error instanceof ApiError && query.error.status === 404;
+    return (
+      <>
+        <WorkspaceHeader
+          crumbs={[...crumbs, { label: "Not available" }]}
+          title={missing ? "Video not found" : "Video unavailable"}
+        />
+        {missing ? (
+          <EmptyState
+            title="There is no video at this address that you can open."
+            description="It may have been mistyped, or it belongs to another account."
+            action={
+              <Button asChild variant="secondary">
+                <Link href={`/projects/${projectId}`}>Back to the project</Link>
+              </Button>
+            }
+          />
+        ) : (
+          <ErrorState
+            title="The video could not be loaded"
+            description={describeError(query.error)}
+            onRetry={() => void query.refetch()}
+            retrying={query.isFetching}
+          />
+        )}
+      </>
+    );
+  }
+  if (!query.data) {
+    return (
+      <LoadingRegion label="Loading video">
+        <div className="flex flex-col gap-4">
+          <Skeleton className="h-10 w-80 max-w-full" />
+          <Skeleton className="aspect-video w-full max-w-4xl" />
+        </div>
+      </LoadingRegion>
+    );
+  }
+
+  const video = query.data;
+  const status = jobStatus(video.job, Boolean(video.result));
+  const readOnly = project.data?.lifecycle !== "active" || project.data?.access !== "owner";
+  const name = video.original_filename || video.video_id;
+
+  const select = (finding: Finding) => {
+    setSelected(finding);
+    const element = player.current;
+    if (element) {
+      element.pause();
+      element.currentTime = finding.timestamp;
+    }
+  };
+
+  return (
+    <>
+      <title>{`${name} · NovaFlow`}</title>
+      <WorkspaceHeader
+        crumbs={[...crumbs, { label: name }]}
+        title={name}
+        actions={<StatusIndicator tone={status.tone} label={status.label} size="large" />}
+      />
+      {/* Polite: stage changes are announced without interrupting. */}
+      <p role="status" className="sr-only">
+        {`${status.label}.${video.job.state === "analyzing" && video.job.frames_extracted ? ` ${(video.job.frames_audited ?? 0) + (video.job.frames_failed ?? 0)} of ${video.job.frames_extracted} frames.` : ""}`}
+      </p>
+
+      {video.result?.is_test_provider ? (
+        <p className="type-small border-warning text-ink-2 mb-6 flex flex-wrap items-center gap-2 border-l-2 pl-3">
+          <Badge tone="warning">Test provider — not Amazon Nova</Badge>
+          These findings are scripted by the development test adapter. They are not model output.
+        </p>
+      ) : null}
+      {video.upload.state !== "complete" ? (
+        <ErrorState
+          title="This upload did not finish"
+          description={
+            video.upload.state === "pending"
+              ? "The file has not been accepted yet. If you left the upload page, start the upload again: interrupted uploads cannot resume."
+              : `Upload ${video.upload.state}. Start a new upload from the project.`
+          }
+        />
+      ) : null}
+
+      {/* DOM order is the phone order - viewer, findings, evidence, details;
+          on wide screens the findings become a rail beside the viewer. */}
+      <div className="grid gap-10 lg:grid-cols-[minmax(0,1.7fr)_minmax(20rem,1fr)]">
+        <div className="flex min-w-0 flex-col gap-8 lg:col-start-1">
+          <Viewer
+            video={video}
+            findings={items}
+            selected={selected}
+            onSelect={select}
+            player={player}
+          />
+          {isWorking(video) ? <ProcessingPanel video={video} /> : null}
+          <OutcomeNotice video={video} readOnly={readOnly} />
+        </div>
+        <div className="flex min-w-0 flex-col gap-8 lg:col-start-2 lg:row-span-2 lg:row-start-1">
+          {video.result ? (
+            <FindingsRail
+              video={video}
+              selected={selected}
+              onSelect={select}
+              query={findings}
+              items={items}
+              categories={categories}
+              severities={severities}
+              setCategories={setCategories}
+              setSeverities={setSeverities}
+            />
+          ) : (
+            <section className="flex flex-col gap-2">
+              <h2 className="type-h3">Findings</h2>
+              <p className="type-body text-ink-2">
+                {isWorking(video)
+                  ? "Findings appear when every sampled frame has been analysed and the result is published."
+                  : "No published result yet."}
+              </p>
+            </section>
+          )}
+          <div className="flex flex-col gap-4">
+            <UnavailableState
+              title="Corrections"
+              phase="Phase 8"
+              description="Proposing and approving a correction for a finding."
+            />
+            <UnavailableState
+              title="Detailed timeline, text and audio"
+              phase="Phase 7"
+              description="Adaptive sampling, on-screen text recognition and audio analysis."
+            />
+          </div>
+        </div>
+        <div className="flex min-w-0 flex-col gap-8 lg:col-start-1">
+          {selected ? <FindingDetail finding={selected} /> : null}
+          <Metadata video={video} />
+        </div>
+      </div>
+    </>
+  );
+}

@@ -35,6 +35,21 @@ export function parseApiBaseUrl(raw: string | undefined, nodeEnv: string | undef
   return new URL(value).origin;
 }
 
+/**
+ * Upgrade Phase 3: the origin the browser POSTs a presigned upload to (the S3
+ * bucket endpoint, or Moto locally). It is the ONLY non-API origin the CSP
+ * lets the page connect to, so it must be exact; unset means direct uploads
+ * are blocked by the CSP and the upload panel says so.
+ */
+export function parseUploadOrigin(raw: string | undefined): string | null {
+  const value = raw?.trim();
+  if (!value) return null;
+  const problem = originProblem(value);
+  if (problem) throw new Error(`NEXT_PUBLIC_UPLOAD_ORIGIN ${problem}.`);
+  return new URL(value).origin;
+}
+
 // Next.js inlines NEXT_PUBLIC_* values at build time only when they are read
 // as literal `process.env.NEXT_PUBLIC_…` expressions, so this stays literal.
 export const apiBaseUrl = parseApiBaseUrl(process.env.NEXT_PUBLIC_API_URL, process.env.NODE_ENV);
+export const uploadOrigin = parseUploadOrigin(process.env.NEXT_PUBLIC_UPLOAD_ORIGIN);

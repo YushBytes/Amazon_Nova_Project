@@ -13,19 +13,26 @@ export function buildCsp({
   nonce,
   apiOrigin,
   isDev,
+  uploadOrigin = null,
 }: {
   nonce: string;
   apiOrigin: string;
   isDev: boolean;
+  /** Upgrade Phase 3: the one storage origin a presigned upload may go to. */
+  uploadOrigin?: string | null;
 }): string {
   return [
     "default-src 'self'",
     // React needs eval only for development error overlays; never in production.
     `script-src 'self' 'nonce-${nonce}' 'strict-dynamic'${isDev ? " 'unsafe-eval'" : ""}`,
     "style-src 'self' 'unsafe-inline'",
-    "img-src 'self' data: blob:",
+    // Evidence frames are served by the API (media token), as is playback.
+    `img-src 'self' data: blob: ${apiOrigin}`,
+    // blob: for the local preview of a file the person picked (never uploaded
+    // from there - it is their own file on their own machine).
+    `media-src 'self' blob: ${apiOrigin}`,
     "font-src 'self'",
-    `connect-src 'self' ${apiOrigin}${isDev ? " ws:" : ""}`,
+    `connect-src 'self' ${apiOrigin}${uploadOrigin ? ` ${uploadOrigin}` : ""}${isDev ? " ws:" : ""}`,
     "object-src 'none'",
     "base-uri 'self'",
     "form-action 'self'",

@@ -12,15 +12,11 @@ import { ApiError, describeError } from "@/lib/api/client";
 import type { Project } from "@/lib/api/projects";
 import { cn } from "@/lib/utils/cn";
 import { formatDateTime } from "./format";
+import { VideoLibrary } from "@/features/videos/video-library";
 import { ArchiveDialog, EditProjectForm, LifecycleIndicator, useRestore } from "./project-dialogs";
 import { useProject } from "./queries";
 
 const PLANNED: ReadonlyArray<{ title: string; phase: string; description: string }> = [
-  {
-    title: "Videos",
-    phase: "Phase 3",
-    description: "Upload a video and follow its analysis, frame by frame.",
-  },
   {
     title: "Brand policies",
     phase: "Phase 4",
@@ -226,6 +222,9 @@ export function ProjectOverview({ projectId }: { projectId: string }) {
                 ))}
               </dl>
             </section>
+          </div>
+          <div className="mt-12">
+            <VideoLibrary project={project} />
           </div>
           <section aria-labelledby="coming" className="mt-14 flex flex-col gap-4">
             <h2 id="coming" className="type-h3">

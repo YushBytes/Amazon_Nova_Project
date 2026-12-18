@@ -11,6 +11,7 @@ import { useAccount } from "@/features/session/session";
 import { formatDateTime, formatRelative } from "@/features/projects/format";
 import { CreateProjectDialog, LifecycleIndicator } from "@/features/projects/project-dialogs";
 import { useProjectList, useProjectSummary } from "@/features/projects/queries";
+import { UnassignedVideos } from "@/features/videos/unassigned-videos";
 
 const RECENT = { scope: "owned", lifecycle: "active", sort: "updated", q: "", limit: 5 } as const;
 
@@ -127,7 +128,7 @@ export function Dashboard() {
         ) : projects.length === 0 ? (
           <EmptyState
             title="No projects yet"
-            description="A project is the workspace your videos, brand policies and reports will belong to. Start one now; analysis attaches to it when Phase 3 is built."
+            description="A project is the workspace your videos, brand policies and reports belong to. Create one, then upload a video to it for analysis."
             action={<Button onClick={openCreate}>Create your first project</Button>}
           />
         ) : (
@@ -159,14 +160,16 @@ export function Dashboard() {
         )}
       </section>
 
+      <UnassignedVideos />
+
       <section aria-labelledby="next-heading" className="flex flex-col gap-4">
         <h2 id="next-heading" className="type-h3">
           Not built yet
         </h2>
         <UnavailableState
-          title="Video analysis"
-          phase="Phase 3"
-          description="Uploading a video to a project and following its frame-by-frame analysis. Until then NovaFlow shows no findings, scores or activity: there are none to show."
+          title="Brand policies"
+          phase="Phase 4"
+          description="Checking videos against your own brand rules. Today every video is checked against one fixed baseline policy."
         />
         <p className="type-small text-ink-2">
           Want to see what the backend is doing?{" "}

@@ -45,7 +45,7 @@ type Schema<T> = { safeParse(data: unknown): { success: true; data: T } | { succ
 export interface RequestOptions<T> {
   /** Runtime contract for the body (a Zod schema). A mismatch is an error, never a guess. */
   schema: Schema<T>;
-  method?: "GET" | "POST" | "PATCH";
+  method?: "GET" | "POST" | "PATCH" | "DELETE";
   /** Sent as JSON. */
   body?: unknown;
   /** Cancels the request; the caller owns it (abort on unmount). */

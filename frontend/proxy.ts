@@ -1,5 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { apiBaseUrl } from "@/lib/config/env";
+import { apiBaseUrl, uploadOrigin } from "@/lib/config/env";
 import { buildCsp, createNonce } from "@/lib/security/csp";
 
 const apiOrigin = new URL(apiBaseUrl).origin;
@@ -12,7 +12,7 @@ const isDev = process.env.NODE_ENV !== "production";
  */
 export function proxy(request: NextRequest) {
   const nonce = createNonce();
-  const csp = buildCsp({ nonce, apiOrigin, isDev });
+  const csp = buildCsp({ nonce, apiOrigin, isDev, uploadOrigin });
   const requestHeaders = new Headers(request.headers);
   requestHeaders.set("x-nonce", nonce);
   requestHeaders.set("Content-Security-Policy", csp);

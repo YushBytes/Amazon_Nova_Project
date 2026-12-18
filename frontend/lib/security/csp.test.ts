@@ -25,6 +25,27 @@ describe("buildCsp", () => {
     expect(directive(csp, "connect-src")).toContain("ws:");
   });
 
+  it("lets the page load media and evidence frames from the API, nowhere else", () => {
+    const csp = buildCsp({ nonce: "n", apiOrigin: "https://api.example.com", isDev: false });
+    expect(directive(csp, "media-src")).toBe("media-src 'self' blob: https://api.example.com");
+    expect(directive(csp, "img-src")).toBe("img-src 'self' data: blob: https://api.example.com");
+  });
+
+  it("adds exactly one configured upload origin to connect-src, never a wildcard", () => {
+    const csp = buildCsp({
+      nonce: "n",
+      apiOrigin: "https://api.example.com",
+      isDev: false,
+      uploadOrigin: "https://media.s3.us-east-1.amazonaws.com",
+    });
+    expect(directive(csp, "connect-src")).toBe(
+      "connect-src 'self' https://api.example.com https://media.s3.us-east-1.amazonaws.com",
+    );
+    expect(csp).not.toContain("*");
+    const without = buildCsp({ nonce: "n", apiOrigin: "https://api.example.com", isDev: false });
+    expect(directive(without, "connect-src")).toBe("connect-src 'self' https://api.example.com");
+  });
+
   it("keeps the one documented exception: inline styles", () => {
     const csp = buildCsp({ nonce: "n", apiOrigin: "http://x", isDev: false });
     expect(directive(csp, "style-src")).toBe("style-src 'self' 'unsafe-inline'");

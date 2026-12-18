@@ -201,20 +201,25 @@ describe("project detail", () => {
     expect(screen.getByText(/belongs to another account/)).toBeInTheDocument();
   });
 
-  it("shows real metadata and labels unbuilt sections with their phase", async () => {
+  it("shows real metadata, the video library, and labels unbuilt sections", async () => {
     signedIn(
-      { [`GET /projects/${ID}`]: { status: 200, body: project() } },
+      {
+        [`GET /projects/${ID}`]: { status: 200, body: project() },
+        [`GET /projects/${ID}/videos`]: { status: 200, body: { items: [], next_cursor: null } },
+      },
       <ProjectOverview projectId={ID} />,
     );
     expect(
       await screen.findByRole("heading", { level: 1, name: "Spring launch" }),
     ).toBeInTheDocument();
     expect(screen.getByText(ID)).toBeInTheDocument();
-    for (const phase of ["Phase 3", "Phase 4", "Phase 5", "Phase 8", "Phase 10"]) {
+    // Upgrade Phase 3 built videos: a real library, no longer a placeholder.
+    expect(await screen.findByText("No videos yet")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Upload video" })).toBeInTheDocument();
+    expect(screen.queryByText("Not built yet · Phase 3")).not.toBeInTheDocument();
+    for (const phase of ["Phase 4", "Phase 5", "Phase 8", "Phase 10"]) {
       expect(screen.getByText(`Not built yet · ${phase}`)).toBeInTheDocument();
     }
-    // Unbuilt sections are text, not controls that pretend to work.
-    expect(screen.queryByRole("button", { name: /upload/i })).not.toBeInTheDocument();
   });
 
   it("an archived project says so and offers restore, not edit", async () => {

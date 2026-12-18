@@ -1,4 +1,4 @@
-import { DEVELOPMENT_API_URL, parseApiBaseUrl } from "./env";
+import { DEVELOPMENT_API_URL, parseApiBaseUrl, parseUploadOrigin } from "./env";
 
 describe("parseApiBaseUrl", () => {
   it("falls back to localhost outside production when unset", () => {
@@ -35,4 +35,22 @@ describe("parseApiBaseUrl", () => {
       expect.objectContaining({ message: expect.not.stringContaining("secret") }),
     );
   });
+});
+
+describe("parseUploadOrigin", () => {
+  it("is absent unless configured", () => {
+    expect(parseUploadOrigin(undefined)).toBeNull();
+    expect(parseUploadOrigin("  ")).toBeNull();
+  });
+
+  it("reduces a configured value to its exact origin", () => {
+    expect(parseUploadOrigin("http://127.0.0.1:5000/")).toBe("http://127.0.0.1:5000");
+  });
+
+  it.each(["*", "s3.amazonaws.com", "https://bucket.s3.amazonaws.com/path", "ftp://x"])(
+    "refuses %s without echoing it",
+    (value) => {
+      expect(() => parseUploadOrigin(value)).toThrow(/^NEXT_PUBLIC_UPLOAD_ORIGIN /);
+    },
+  );
 });

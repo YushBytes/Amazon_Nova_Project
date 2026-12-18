@@ -192,6 +192,11 @@ from **Radix UI** (behaviour and accessibility); styling is ours.
 | **Toast** | Radix Toast; bottom-right (bottom on mobile); `raised` with a 3px tone bar on the left; auto-dismiss 5s for success, never for errors. |
 | **Table** | Ink top rule, `caption` headers, 1px `rule` between rows, `data` type for ids and numbers; rows 48px. |
 | **Viewer frame** | `viewer` surface; 16:9; finding regions as 1.5px `viewer-finding` outlines with `accent-soft` fill and a mono label; timecode HUD in `viewer-muted`. Illustrative content carries a visible "Illustrative" label. |
+| **Evidence region** *(Phase 3)* | Placed over the media's `object-fit: contain` content rectangle, never the element, so it stays on the evidence when letterboxed or pillarboxed. Its `caption` label (`viewer` fill, `viewer-finding` text) anchors to whichever side has room and drops below the box at the top edge, so it never leaves the frame. Shown on video only within the sampled frame's interval; never drawn when the model gave no location. |
+| **Finding markers** *(Phase 3)* | A `viewer-raised` strip under the viewer: a 1px `viewer-rule` track, 8×24px `viewer-finding` markers (selected: `viewer-text`), each a button named "{category} at {time}". Basic navigation only; the detailed timeline is Phase 7. |
+| **Progress bar** *(Phase 3)* | 6px `sunken` track, `ink` fill, square ends; `role="progressbar"` with a value text in words. Only for **measured** progress (bytes sent, frames finished of frames extracted); a stage with no measurable total shows a sentence instead, never an indeterminate animation. |
+| **Filter chip** *(Phase 3)* | `small` text, `radius-sm`, min height 32px; off: `control` border; on: `ink` fill with `raised` text and `aria-pressed="true"`. Grouped in a `fieldset` with a `caption` legend. |
+| **Dropzone** *(Phase 3)* | Dashed `control` border; `ink` border and `sunken` fill while a file is dragged over it; the file input is a visually hidden `<input type="file">` with a real `<label>`, so keyboard and screen-reader users choose a file the ordinary way. States formats and limits up front. |
 
 **Focus:** every focusable element shows a 2px solid `--color-focus` outline
 with a 2px offset (`--color-viewer-focus` on the viewer). Focus is never removed
