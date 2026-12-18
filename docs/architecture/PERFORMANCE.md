@@ -49,3 +49,31 @@ JavaScript transferred on a cold load (compressed): landing 168 KiB, sign-in
 the session layer are the main additions on application pages.
 
 Signed-in pages were not run through Lighthouse (it cannot carry the session).
+
+## Upgrade Phase 3 measurements (2026-12-18, local only)
+
+Windows 11 development host; API and one worker as separate processes;
+MongoDB `mongo:7` in Docker; Moto S3; **fixture provider, so no model latency
+is included**. A 60-second 1280x720 H.264 clip with audio (1.4 MB). These are
+local figures, not production throughput.
+
+| Measurement | Result |
+| :-- | :-- |
+| Upload start (`POST /projects/{id}/videos`, record + presign) | median 11.5 ms, max 14.9 ms |
+| Browser-equivalent POST to storage (Moto, 1.4 MB) | median 18 ms |
+| Finalize (HEAD, copy, read-back, record) | median 108 ms, max 115 ms |
+| Claim latency (queued -> extracting) | 1.3 s for the first job (worker start + 1 s poll) |
+| Fetch + probe + extract + store 60 frames (queued -> analyzing) | 2.2-3.8 s per job |
+| Analysis + publication of 60 frames (fixture, concurrency 2) | 0.26-0.30 s |
+| Three jobs, one worker, end to end | 10.7 s |
+| `/health/live` while three jobs ran (12,819 requests) | p50 2.7 ms, p95 4.0 ms, max 104 ms |
+| Worker process tree peak memory (incl. FFmpeg child) | 96 MB |
+| Peak temporary disk per job | 3-6 MB |
+| `GET /videos/{id}/findings` (60 frames, 21 findings) | p50 16 ms, p95 40 ms |
+| `GET /projects/{id}/videos` | p50 24 ms, p95 26 ms |
+| Decoded JS per page (dashboard / project / workspace) | 718 / 731 / 724 KB |
+
+A first run showed a 2 s outlier on `/health/live`; repeating against
+`127.0.0.1` removed it (Windows resolves `localhost` to IPv6 first), so it was
+the client, not the API. Real Bedrock latency (seconds per frame) will dominate
+analysis time and is unmeasured until the cloud validation run.

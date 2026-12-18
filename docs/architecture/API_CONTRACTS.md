@@ -2,7 +2,8 @@
 
 Status: **Phase 1 audit, 2026-12-13**, at `bb4d48a`; **authentication and
 projects rewritten in upgrade Phase 2 (2026-12-14)** - see §5 for the
-breaking changes. The route list below was
+breaking changes; **video routes replaced in upgrade Phase 3 (2026-12-18)** -
+see §6. The route list below was
 generated from the running application's OpenAPI document
 (`app.app.openapi()`, OpenAPI 3.1.0, 31 paths, 32 operations), not from older
 docs. Field-level contracts for the routes the previous frontend consumed are
@@ -62,18 +63,30 @@ None of them says anything about S3, DynamoDB or Bedrock.
 Unauthenticated: 401 `not_authenticated`. Store down: 503 `auth_unavailable`.
 Unknown request fields (e.g. `role`) are refused with 422.
 
-### Video pipeline (`app.py`)
+### Videos (`video_routes.py`, upgrade Phase 3)
 
-| Method | Path | Auth | Status |
+| Method | Path | Body / query | Response |
 | :-- | :-- | :-- | :-- |
-| POST | `/upload-reel` | user | Working |
-| GET | `/uploads/{stored_filename}` | media token | Working |
-| POST | `/analyze/{video_id}` | user + owner | Working |
-| POST | `/analyze/{video_id}/retry` | user + owner | Working |
-| GET | `/jobs/{video_id}` | user + owner | Working |
-| GET | `/violations/{video_id}` | user + owner | Working (paginated) |
-| GET | `/submissions` | user | Working (own videos, ≤100) |
-| POST | `/execute` | user | **501 Not Implemented** until the Phase 6 agent layer (ADR 0005); 401 without a token |
+| GET | `/projects/{id}/videos` | `limit` (1-100, 24), `cursor` | `VideoPage`; the caller's videos in a project they can read; 400 `invalid_cursor` |
+| POST | `/projects/{id}/videos` | `{filename, size_bytes}` (extra fields 422) | **201** `UploadStarted {video, upload: {url, fields, expires_at, max_bytes}}`; owner + active project; 400 `unsupported_type`, 413 `upload_too_large`, 409 `project_archived` |
+| GET | `/videos/unassigned` | `limit`, `cursor` | `VideoPage` of the caller's videos in no project |
+| GET | `/videos/{id}` | - | `VideoView` (upload, media, job, published `result`, playback/thumbnail URLs with a media token) |
+| POST | `/videos/{id}/upload/complete` | `{start_analysis}` | `UploadCompleted`; idempotent; 409 `upload_missing`/`upload_finalizing`/`upload_expired`/`upload_changed`/`project_archived`, 413, 422 `upload_size_mismatch` |
+| DELETE | `/videos/{id}/upload` | - | `VideoView`; only a pending upload; 409 `upload_not_pending` |
+| POST | `/videos/{id}/project` | `{project_id}` | `VideoView`; once, owner-only, active project; 409 `already_assigned` |
+| POST | `/videos/{id}/analysis` , `/analysis/retry` | - | `VideoView`; 409 `analysis_running`/`upload_not_complete`/`project_archived`, 429 `quota_exceeded`/`retry_limit` |
+| POST | `/videos/{id}/analysis/cancel` | - | `VideoView` (cancelled, or `cancel_requested`); 409 `nothing_to_cancel` |
+| GET | `/videos/{id}/findings` | `cursor` (frame), `category`*, `severity`* | `FindingPage` of the **published** attempt (`published: false` before one exists) |
+| GET | `/videos/{id}/frames/{n}/image` | `access_token` | JPEG of the published attempt's frame; media token + live session |
+| GET | `/uploads/{stored_filename}` | `access_token` | Playback stream, pinned to the finalized object (IfMatch) |
+| POST | `/execute` | - | **501 Not Implemented** until the Phase 6 agent layer (ADR 0005) |
+
+Retired in upgrade Phase 3 (**410** `endpoint_retired`): `POST /upload-reel`,
+`GET /submissions`, `POST /analyze/{id}`, `POST /analyze/{id}/retry`,
+`GET /jobs/{id}`, `GET /violations/{id}`. Their only client was the frontend
+removed in upgrade Phase 0; remediation and verification read results through
+`frame_store`. Every video route returns 404 (never 403) for another account's
+video. Design: `VIDEO_UPLOADS.md`, `VIDEO_PIPELINE.md`.
 
 ### Remediation (`remediation_routes.py`, 11 operations)
 
@@ -140,3 +153,15 @@ credentials, methods GET/POST/PATCH, request headers `Content-Type` and
 | `/auth/me` | `{username, role}` | `{id, email, display_name, role, created_at, active_sessions}` | as above |
 | Unsafe requests | any origin | exact allowed `Origin` required | non-browser clients must send it |
 | Project routes | DynamoDB marketplace | MongoDB private workspace; old paths 410 | none in use |
+
+## 6. Breaking changes in upgrade Phase 3
+
+- The six id-only video routes answer 410 (above). Their replacements are
+  project-scoped and owner-scoped.
+- `/health/worker` adds `live_workers` (worker heartbeats seen in 60 s) and the
+  job state `cancelled` appears in `counts`.
+- CORS allows `DELETE` (cancelling a pending upload). Found missing by the
+  real-browser suite: the preflight refused it, which a fetch-mocking unit test
+  cannot see.
+- Generated TypeScript types (`frontend/lib/api/schema.d.ts`) include every new
+  model; `frontend/lib/api/videos.ts` proves each Zod schema equal to them.

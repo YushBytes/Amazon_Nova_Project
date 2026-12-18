@@ -13,9 +13,15 @@ conflict with `CLAUDE.md`, stop and ask the owner.
 1. `CLAUDE.md` — project state, verified facts, security conventions, Git
    rules, phase workflow (§6, §11) and the decisions scheduled for later
    phases (§11.0.1).
+1a. `PROMPTS.md` — the owner's master prompts, acceptance criteria and
+   approval gates for every remaining upgrade phase (3-13). Read only the
+   current phase's section; it authorizes planning, never spending, commits,
+   pushes or deployment. `docs/PHASE_LEDGER.md` records verified phase status.
 2. Architecture: `docs/architecture/SYSTEM_ARCHITECTURE.md`,
    `docs/architecture/API_CONTRACTS.md`, `docs/architecture/DATA_ARCHITECTURE.md`
-   and `docs/architecture/AI_ARCHITECTURE.md`.
+   and `docs/architecture/AI_ARCHITECTURE.md`; for the video pipeline
+   (upgrade Phase 3) `docs/architecture/VIDEO_PIPELINE.md` and
+   `docs/architecture/VIDEO_UPLOADS.md`.
 3. Decision records: `docs/architecture/decisions/` (ADRs). An accepted ADR is
    binding until the owner supersedes it.
 4. Security: `docs/security/AUTHENTICATION.md` (sessions, CSRF, authorization

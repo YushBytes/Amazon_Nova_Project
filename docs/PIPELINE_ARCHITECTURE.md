@@ -1,5 +1,11 @@
 # Pipeline Architecture
 
+> **Superseded in part by upgrade Phase 3 (2026-12-18).** Frame results moved
+> from DynamoDB to MongoDB with attempt-scoped publication (ADR 0009); the
+> worker runs one event loop; `/jobs` and `/violations` are retired; Bedrock is
+> called through Converse. Read `docs/architecture/VIDEO_PIPELINE.md` first.
+> The durable-queue reasoning below (§8) still holds.
+
 **NovaFlow / Brand Guardian — Phase 4**
 **Last updated:** 2026-10-19
 

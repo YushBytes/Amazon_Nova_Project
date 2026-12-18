@@ -4,12 +4,16 @@ A video brand-compliance application. You upload a video; the backend extracts
 frames with FFmpeg, sends each frame to Amazon Bedrock (Nova Pro) for brand-safety
 analysis, and stores per-frame detections with bounding boxes.
 
-> **Frontend: accounts and project workspace (upgrade Phase 2).** The new
-> frontend (`frontend/`) has the landing page, sign-up and sign-in, a dashboard,
-> private projects (create, search, edit, archive, restore), account settings
-> and a live **System status** page. Video upload, analysis and review arrive
-> from Phase 3 and are labelled as not built wherever they appear. The visual
-> specification is [`DESIGN.md`](DESIGN.md).
+> **Upgrade Phase 3: the project video pipeline.** Inside a project you can
+> upload a video straight to private storage, follow its real processing
+> (validation, frame extraction, analysis) and review the published findings
+> on an evidence workspace - playback, timestamp navigation, the exact
+> analysed frame and its region. Everything runs locally against FFmpeg,
+> MongoDB and an S3 stand-in; **analysis has never been run against real
+> Amazon Nova**: locally it uses a scripted test provider that every screen
+> labels "Test provider - not Amazon Nova". The plan for the first real run is
+> `docs/operations/CLOUD_VALIDATION_PLAN.md`. The visual specification is
+> [`DESIGN.md`](DESIGN.md).
 
 **Status: under active development, not production-ready.** See
 [Limitations](#limitations) before relying on anything here. Statements in this
@@ -60,14 +64,17 @@ hashing, `motor` (async MongoDB), `boto3`, `ffmpeg-python`. Tests run on pytest.
 | User accounts | MongoDB `novaflow.users` | Email sign-in (legacy username sign-in kept), Argon2id hashes, security epoch. Roles: `client`, `agent`. |
 | Browser sessions | MongoDB `novaflow.sessions` | Only a SHA-256 digest of each session; revocable (ADR 0007). |
 | Projects | MongoDB `novaflow.projects` | Private to the owner; revisions for safe concurrent edits (Phase 2). |
-| Video ownership, job state, worker leases | MongoDB `novaflow.videos` | The job state machine lives here. |
+| Video ownership, project, upload state, job state, worker leases, published result pointer | MongoDB `novaflow.videos` | The job state machine and the durable queue live here. |
+| Per-frame results and findings | MongoDB `novaflow.analysis_frames` | Keyed (video, **attempt**, frame); only the published attempt is ever shown (ADR 0009). |
+| Per-account active-job slots, worker heartbeats | MongoDB `novaflow.job_slots`, `novaflow.worker_heartbeats` | Atomic cost cap; real worker liveness. |
 | Remediation proposals and decisions | MongoDB `novaflow.remediations` | Phase 8. Owner-scoped; conditional writes keyed on the record's state. Phase 9 added the worker claim, lease and verification evidence. |
 | Replacement images | S3 `remediation-assets/{remediation_id}/asset.{ext}` | Phase 9. Owner-supplied, accepted only after sniffing the bytes. |
 | Reconstructed output videos | S3 `remediated/{output_video_id}/output.mp4` | Phase 9. A **new** object with its own video id. Nothing overwrites `sources/`. |
-| Source videos | S3 `sources/{video_id}/source.{ext}` | Server-generated keys; no client filename is used. |
-| Extracted frames | S3 `frames/{video_id}/frame_NNNN.jpg` | 1 frame per second by default. |
+| Upload staging | S3 `incoming/{video_id}/{upload_id}` | The only prefix a browser can write, under a 15-minute presigned POST; deleted after finalization. |
+| Source videos | S3 `sources/{video_id}/source.{ext}` | Server-only key; reads are pinned to the finalized ETag/VersionId (`docs/architecture/VIDEO_UPLOADS.md`). |
+| Extracted frames | S3 `frames/{video_id}/a{attempt}/frame_NNNN.jpg` | 1 frame per second, scaled to at most 1280 px. |
 | Agent reel uploads (retired) | S3 `raw/{project_id}/{agent}/reel.mp4` | Nothing writes here since Phase 2 (ADR 0008). |
-| Frame metadata and detections | DynamoDB `NovaFlowFrames` | PK `video_id`, SK `frame_number`. |
+| Frame results (retired store) | DynamoDB `NovaFlowFrames` | Nothing writes it since Phase 3; `migrate_frames.py --verify` checks it is empty before cutover. |
 | Projects (retired store) | DynamoDB `NovaFlowProjects` | Read only by `migrate_projects.py` (`docs/architecture/PROJECT_PERSISTENCE.md`). |
 
 MongoDB holds **no** video or frame bytes. An earlier parallel MongoDB/GridFS
@@ -75,47 +82,51 @@ pipeline existed; it was never reachable from the API and was removed.
 
 ### Pipeline
 
-`POST /upload-reel` stores the video and records ownership — it does **not**
-start analysis. `POST /analyze/{video_id}` queues a job, which then moves
-`queued → extracting → analyzing → completed | failed`. A worker takes a lease
-on the job and every subsequent write is conditional on that lease, so a
-restarted or superseded worker cannot corrupt a newer attempt. A job is
-`completed` only once results are persisted; an empty detections list means
-nothing unless the state is `completed`.
+Inside a project, `POST /projects/{id}/videos` returns a short-lived grant; the
+browser uploads straight to S3; `POST /videos/{id}/upload/complete` copies the
+staged object to a server-only key, verifies it, and (with the owner's
+"Upload and analyze" consent) queues analysis. A separate worker process claims
+the job under a lease and moves it `queued → extracting → analyzing →
+completed | failed | cancelled`: real ffprobe validation and FFmpeg extraction,
+then one Bedrock Converse request per sampled frame. Results are written per
+**attempt** and published by one fenced write only when every frame is
+analysed, so a failed, cancelled or interrupted re-run never replaces the
+result being shown. A crashed worker's job is recovered by the next worker and
+reuses frames whose complete input identity already has a validated result.
 
-A dead worker's lease lapses and the next recovery sweep requeues the job.
-Retryable failures (a timeout, a throttle, an unreadable frame table) back off
-and retry within a bounded attempt budget; deterministic failures fail
-immediately rather than billing three times for the same answer.
-
-Details: `docs/PIPELINE_ARCHITECTURE.md`. Operations: `docs/PIPELINE_OPERATIONS.md`.
+Details: `docs/architecture/VIDEO_PIPELINE.md` (authoritative since Phase 3),
+`docs/architecture/VIDEO_UPLOADS.md`, ADR 0009. Operations:
+`docs/PIPELINE_OPERATIONS.md`.
 
 ### API surface
 
 ```
-POST /auth/signup|login|logout     POST /upload-reel
-GET  /auth/session                 POST /analyze/{video_id}
-GET|PATCH /auth/me                 POST /analyze/{video_id}/retry
-POST /auth/password                GET  /jobs/{video_id}
-POST /auth/sessions/revoke-others  GET  /violations/{video_id}
-GET  /status                       GET  /uploads/{file}?access_token=...
-GET  /submissions                  GET|POST /projects, GET /projects/summary
-POST /execute (501)                GET|PATCH /projects/{id}, POST .../archive|restore
+POST /auth/signup|login|logout     GET|POST /projects/{id}/videos
+GET  /auth/session                 GET  /videos/unassigned, GET /videos/{id}
+GET|PATCH /auth/me                 POST /videos/{id}/upload/complete, DELETE .../upload
+POST /auth/password                POST /videos/{id}/analysis[/retry|/cancel]
+POST /auth/sessions/revoke-others  GET  /videos/{id}/findings
+GET  /status                       GET  /videos/{id}/frames/{n}/image?access_token=...
+POST /execute (501)                GET  /uploads/{file}?access_token=...
+                                   GET|POST /projects, GET /projects/summary
+                                   GET|PATCH /projects/{id}, POST .../archive|restore
                                    (11 operations under /remediations/)
+Retired (410): /upload-reel /submissions /analyze/* /jobs/* /violations/*
 
 GET  /health/live                  liveness; touches no dependency
 GET  /health/ready                 config + MongoDB; 503 when not serveable
-GET  /health/worker                queue depth and abandoned-job count
+GET  /health/worker                queue depth, abandoned jobs, live worker heartbeats
 ```
 
 `/health/live` deliberately checks nothing external - if it depended on
 MongoDB, a brief outage would fail every replica's liveness probe and get them
 all restarted, turning degradation into guaranteed downtime. `/health/worker`
-is inferred from the queue and does not contact the worker process.
+reads queue counts and the heartbeats workers write each loop; it does not
+contact a worker.
 
 Every route that touches user data requires a **server-side session** (an
-HttpOnly cookie; POST/PATCH also need a trusted `Origin` and the session's CSRF
-token) and checks ownership; a missing ownership record is a denial, and
+HttpOnly cookie; POST/PATCH/DELETE also need a trusted `Origin` and the session's
+CSRF token) and checks ownership; a missing ownership record is a denial, and
 unauthorized access returns 404 rather than 403 so ids cannot be enumerated.
 Video playback uses a separate short-lived media token bound to one video id
 and to the session that minted it. Details: `docs/security/AUTHENTICATION.md`.
@@ -245,31 +256,52 @@ MongoDB directly, by design.
 
 ### Local walkthrough (Windows PowerShell)
 
-```powershell
-# 1. A disposable MongoDB (Docker Desktop running)
-docker run -d --rm --name novaflow-mongo -p 27017:27017 mongo:7
+The whole pipeline runs locally with no AWS account: MongoDB in Docker, an S3
+stand-in (Moto, from the dev lock), the real FFmpeg, and the **test provider**
+in place of Amazon Nova (labelled on every screen that shows its findings).
 
-# 2. The API, from the repository root. No AWS is needed for accounts and
-#    projects. A local-only signing key keeps playback links working across
-#    restarts; never reuse it anywhere else.
-cd backend
+```powershell
+# 0. Once: the backend venv from the hashed lock, FFmpeg on PATH
+#    (winget install Gyan.FFmpeg), Docker Desktop running.
+uv pip sync -p .venv\Scripts\python.exe backend\requirements-dev.lock
+
+# 1. MongoDB and the S3 stand-in (second terminal for Moto)
+docker run -d --rm --name novaflow-mongo -p 27017:27017 mongo:7
+.\.venv\Scripts\moto_server.exe -H 127.0.0.1 -p 5000
+.\.venv\Scripts\python.exe -c "import boto3; boto3.client('s3', endpoint_url='http://127.0.0.1:5000', region_name='us-east-1', aws_access_key_id='test', aws_secret_access_key='test').create_bucket(Bucket='novaflow-local')"
+
+# 2. Shared settings, then the API (terminal 3) and the worker (terminal 4).
+#    Run this block in EACH of those two terminals.
 $env:MONGODB_URL = "mongodb://localhost:27017"
 $env:MONGODB_DB_NAME = "novaflow_local"
-$env:JWT_SECRET_KEY = ..\.venv\Scripts\python.exe -c "import secrets; print(secrets.token_urlsafe(48))"
-..\.venv\Scripts\python.exe -m uvicorn app:app --host 127.0.0.1 --port 8000
+$env:S3_ENDPOINT_URL = "http://127.0.0.1:5000"
+$env:S3_BUCKET_NAME = "novaflow-local"
+$env:AWS_ACCESS_KEY_ID = "test"; $env:AWS_SECRET_ACCESS_KEY = "test"; $env:AWS_REGION = "us-east-1"
+$env:ANALYSIS_PROVIDER = "fixture"; $env:ANALYSIS_FIXTURE_SCENARIO = "by_filename"
+$env:ANALYSIS_FIXTURE_DELAY_MS = "600"     # slow enough to watch the stages
+$env:JOB_EXECUTION_MODE = "worker"
+$env:JWT_SECRET_KEY = "local-walkthrough-only-key-change-me-0123456789abcdef"
+cd backend
+..\.venv\Scripts\python.exe -m uvicorn app:app --host 127.0.0.1 --port 8000   # terminal 3
+..\.venv\Scripts\python.exe worker.py                                         # terminal 4
 
-# 3. The frontend, in a second terminal (production build, as tested)
+# 3. The frontend (terminal 5), production build as tested
 cd frontend
 npm ci
 $env:NEXT_PUBLIC_API_URL = "http://localhost:8000"
+$env:NEXT_PUBLIC_UPLOAD_ORIGIN = "http://127.0.0.1:5000"
 npm run build; npm run start
 ```
 
-Open **http://localhost:3000** (not 127.0.0.1), choose **Get started**, create
-an account, create a project, open it, edit it under **Settings**, archive it
-and restore it from **Projects > Archived**, sign out from the account menu,
-sign in again and check the project is still there. Stop both with Ctrl+C and
-run `docker stop novaflow-mongo` (the container and its data are discarded).
+Open **http://localhost:3000**, create an account and a project, open it and
+choose **Upload video**. Pick a short MP4 (under 60 s) and choose **Upload and
+analyze**: you see real upload progress, then the video page moves through
+*Queued*, *Validating and extracting frames* and *Analysing frames* (with frame
+counts) to *Analysed*. Select a finding to jump the player to it and see the
+analysed frame and its region. Name a file with `[fail-once]` to see a failure
+and recover it with **Retry**, or `[clean]` for a no-findings result. Stop
+everything with Ctrl+C and `docker stop novaflow-mongo`. The JWT key above is
+for this walkthrough only.
 
 | Symptom | Cause and fix |
 | :-- | :-- |
@@ -279,27 +311,30 @@ run `docker stop novaflow-mongo` (the container and its data are discarded).
 | 403 `origin_rejected` | The page's origin is not in `CORS_ALLOWED_ORIGINS` (default `http://localhost:3000`) |
 | 403 `csrf_failed` | A POST/PATCH arrived without `X-CSRF-Token`; reload the page to re-read it |
 | "Projects are temporarily unavailable" | The projects collection could not be read; check MongoDB and the API log |
+| "Uploads are not configured for this site" | `NEXT_PUBLIC_UPLOAD_ORIGIN` was not set at build time; rebuild with it |
+| Video stays *Queued* | No worker is running, or it uses a different `MONGODB_DB_NAME`; `/health/worker` shows `live_workers` |
+| "The upload did not finish" | Storage (Moto) unreachable at `S3_ENDPOINT_URL`, or the bucket was not created |
 
 ---
 
 ## Tests
 
 ```bash
-# Backend  (1368 passed, 48 skipped without MongoDB; 1416 passed, 0 skipped
-#           with a disposable mongo:7 - measured 2026-12-14 on Windows and
-#           Linux, Python 3.11 and 3.14)
+# Backend  (1370 passed, 56 skipped without MongoDB; 1426 passed, 0 skipped
+#           with a disposable mongo:7 - measured 2026-12-19)
 cd backend && pytest
-pytest --cov=. --cov-branch --cov-report=term-missing   # 93% statements
+pytest --cov=. --cov-branch --cov-report=term-missing   # 92% statements+branches
 pytest -m requires_mongodb                # needs MONGODB_TEST_URL
-pytest -m requires_ffmpeg                 # 46 tests; needs ffmpeg on PATH
+pytest -m requires_ffmpeg                 # 68 tests; needs ffmpeg on PATH
+# NOVAFLOW_REQUIRE_INTEGRATION=1 turns a missing FFmpeg/MongoDB into a FAILURE (CI)
 ```
 
 ```powershell
 # Frontend  (see frontend/README.md)
 cd frontend
-npm test                        # Vitest: 158 tests
+npm test                        # Vitest: 205 tests
 npm run test:e2e                # Playwright, backend MOCKED: 56 passed, 2 skipped (device-specific)
-npm run test:e2e:integration    # Playwright vs the REAL backend: 24 tests (needs :8000 and :8001, below)
+npm run test:e2e:integration    # Playwright vs the REAL backend: 32 tests (needs :8000, :8001, Moto, below)
 ```
 
 The browser suites run against a production build and fail on any console
@@ -307,7 +342,11 @@ error, Content-Security-Policy violation or axe (WCAG 2.2 A/AA) violation.
 The real-backend suite (`e2e/integration/`) signs up, signs in, creates,
 edits, archives and restores projects, checks two-account isolation, CSRF from
 another origin, password-change revocation, pagination, responsive layouts and
-failure recovery - against the real API and a disposable MongoDB. Journey 6
+failure recovery - against the real API and a disposable MongoDB. The eight
+Phase 3 journeys (`videos.spec.ts`) upload real FFmpeg-generated clips through
+Moto, run real worker processes they start and kill (including a crash and
+recovery), and check evidence geometry in rendered pixels; they need the
+walkthrough's environment variables in the shell that runs Playwright. Journey 6
 also needs a second API instance on :8001 whose MongoDB is unreachable
 (`MONGODB_URL=mongodb://127.0.0.1:1/?serverSelectionTimeoutMS=2000`); the main
 instance needs higher per-address limits because every test account comes from
@@ -316,7 +355,7 @@ Nothing reaches AWS.
 
 There is **no test against real AWS or Bedrock**.
 
-48 backend tests are **skipped by default** - all of them need a MongoDB
+55 backend tests are **skipped by default** - all of them need a MongoDB
 instance (`MONGODB_TEST_URL`, which must name a disposable database, because
 setup drops collections). **Skipped means unverified, not passing.** CI runs
 them against a `mongo:7` service container; they have passed there since
@@ -351,22 +390,26 @@ database.
 
 These are current and deliberate to state plainly.
 
-- **Nothing has ever been run against real AWS or Bedrock.** Every external
-  service is mocked in tests. **Detection accuracy is unmeasured** and no claim
-  is made about it. S3, DynamoDB, Bedrock and the CloudFormation template are
-  unverified against the live services.
+- **Nothing has ever been run against real AWS or Bedrock.** Locally and in
+  CI, S3 is Moto and inference is the scripted test provider. The Converse
+  request is checked against the SDK's own model, not the live service.
+  **Detection accuracy is unmeasured** and no claim is made about it. S3,
+  Bedrock and the CloudFormation template are unverified against the live
+  services; the first real run is planned, not done
+  (`docs/operations/CLOUD_VALIDATION_PLAN.md`).
 - **Execution is a polling worker over MongoDB, not a queue service.** It is
   durable (acceptance is a database write) and recovery runs continuously while
   a worker is up, but it is **not at-most-once**: a job interrupted mid-analysis
-  re-runs from the start, so Bedrock is billed again for frames already
-  analysed. Delivery is polled, not pushed, so a job waits up to one poll
+  re-runs, and while frames with a validated result are reused, a request that
+  was in flight when the worker died is billed and lost. Delivery is polled, not pushed, so a job waits up to one poll
   interval. With every worker down, nothing sweeps until one starts or an
   operator runs `python backend/recover_jobs.py --apply`.
-- **No backpressure.** Submissions are accepted regardless of queue depth;
-  `/health/worker` exposes the depth but nothing throttles on it.
-- **No worker has ever run against real infrastructure**, and no process has
-  been SIGKILLed. Crash recovery is verified as logic - a lapsed lease and its
-  conditional reclaim - not as observed behaviour under a real crash.
+- **Backpressure is per account only**: at most 3 queued or running analyses
+  per account (atomic). There is no global throttle on queue depth.
+- **Worker crash recovery is verified locally with real processes** (a worker
+  SIGKILLed mid-job and recovered by a second process; two concurrent workers
+  never run one job twice), against real MongoDB, FFmpeg and Moto - not on real
+  AWS infrastructure.
 - **Rate limiting is per-process**, so the effective limit multiplies by worker
   count (sign-in, sign-up and password change per address, plus a per-account
   failure window). There is no distributed limiter (Phase 11).
@@ -380,11 +423,18 @@ These are current and deliberate to state plainly.
 - **There is no brand-rule configuration** — one static prompt in
   `backend/prompts.py`. No per-client policies, and no legal or regulatory
   evaluation.
-- **Upload validation does not prove a file is a safe video.** There is no
-  content scanning.
-- **The frontend covers accounts and projects only.** There is no upload or
-  review UI yet (Phase 3 onward). `POST /execute` answers 501; the retired
-  marketplace routes answer 410.
+- **Upload validation does not prove a file is a safe video.** ffprobe must
+  read it and the limits must hold; there is no content scanning.
+- **Uploads cannot resume.** A single presigned POST; an interrupted upload
+  starts again. Against Moto (development only) the signed policy is not
+  enforced; the API re-checks size and pins reads, and refuses an endpoint
+  override in production.
+- **Cancelling cannot stop a model request already in flight**; it completes,
+  is billed, and its result is discarded.
+- **The video workspace is a first slice**: basic finding markers, no detailed
+  timeline, OCR or audio (Phase 7), no correction editor (Phase 8).
+  `POST /execute` answers 501; the retired marketplace and id-only video
+  routes answer 410.
 - **Remediation can now build a corrected video, from an image you supply.**
   Phase 9 resolved whether reconstruction is in scope
   (`docs/REMEDIATION.md` §9): an owner approves a proposal, uploads the

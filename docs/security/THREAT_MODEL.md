@@ -1,8 +1,7 @@
 # Threat model - accounts, sessions and projects (upgrade Phase 2)
 
 Scope: the browser, the Next.js frontend, the FastAPI API and MongoDB as built
-in Phase 2. Out of scope until later phases: video upload and analysis (3),
-AWS deployment (12). "Test" names the evidence; "Residual" is what remains.
+in Phase 2. Upgrade Phase 3 rows are at the end. Out of scope: AWS deployment (12). "Test" names the evidence; "Residual" is what remains.
 
 | Threat | Control | Test | Residual |
 | :-- | :-- | :-- | :-- |
@@ -27,3 +26,22 @@ AWS deployment (12). "Test" names the evidence; "Residual" is what remains.
 | Cached personal data | `Cache-Control: no-store` default on API responses; HTML is dynamic `no-store`; query cache keyed by account and cleared on sign-out/switch | `test_session_restores_after_a_reload`, cache-isolation unit + browser tests | Browser back/forward cache shows the last rendered page until a request runs |
 | Event-loop starvation by Argon2 | Hashing in the thread pool | `test_password_hashing_never_blocks_other_requests` | CPU-bound under load |
 | Historical secret | Refused in every environment; sessions unsigned | `test_security_config.py` | Rotation unconfirmed (owner) |
+
+## Upgrade Phase 3 - uploads, processing and analysis
+
+| Threat | Control | Test | Residual |
+| :-- | :-- | :-- | :-- |
+| Cross-account / cross-project video access | Owner in every query (`videos`, `analysis_frames`); project read vs owner-only mutation; 404 for others | `test_video_routes.py`, `test_security_db_integrity.py`, browser journey "another account" | - |
+| Unauthorized upload start / finalization / analysis / retry / cancel | Session + CSRF + project OWNER + active lifecycle on every mutation; assigned agents cannot mutate | `test_an_assigned_agent_cannot_upload...`, `test_only_the_owner_can_finalize` | - |
+| Storage-key manipulation, path traversal | Keys server-minted (`incoming/{vid}/{uuid}`, `sources/{vid}/source.ext`); filename is display metadata only; extension allowlisted | `test_disallowed_or_degenerate_names_are_refused`, `test_stored_names_are_server_generated` | - |
+| Upload replay / object swap after acceptance | Server-only final key; copy read-back; reads pinned to ETag + VersionId | `test_replaying_the_grant...`, `test_an_ignored_copy_condition...`, `test_a_source_replaced_after_finalization_is_refused` | Against Moto (development only) a grant can write any key - S3_ENDPOINT_URL refused in production |
+| Oversized / empty / corrupt / hostile media | S3 policy size range; finalize re-checks the stored size; ffprobe (timeout) + duration/dimension limits; extraction deadline; FFmpeg killed on stop | `test_video_uploads.py`, `test_extractor.py` (real FFmpeg, pipe-flood and hang tests) | No content scanning beyond decodability |
+| FFmpeg resource exhaustion | Timeouts, frame cap, dimension cap, no pipes, temp dir per job removed on every path | `test_a_hung_process_is_killed_at_the_deadline`, `test_the_temporary_directory_is_removed` | CPU per job is unbounded within the deadline |
+| Prompt injection through video content | Untrusted-content instruction in the prompt; no tools; strict schema validation; output never triggers an action | `test_the_prompt_treats_frame_text_as_untrusted`, parser tests | A successful injection can still corrupt that frame's findings (bounded, visible) |
+| Unbounded inference spending | Frame cap, per-frame request budget (SDK retries off), job attempts, atomic per-account job slots, reuse after crashes | `test_persistent_throttling_stops_at_the_budget...`, `test_the_job_cap_holds_across_separate_api_processes` (real processes) | Duplicate spend after a crash is reduced, not eliminated |
+| Job replay / stale worker writes | Claim fencing; publish only in the fenced completed transition; frame rows written once | `test_a_stale_worker_cannot_publish`, `test_publication_is_fenced_on_the_real_driver`, `test_worker_processes.py` | - |
+| Media-token misuse / revocation | Token bound to one video and a live session; frame route rechecks owner and published attempt | `test_an_evidence_frame_needs_a_token...`, browser journey (sign-out ends playback) | Tokens travel in URLs (browser history, proxies) |
+| Sensitive metadata exposure | Responses omit bucket, keys, claim ids; errors are written sentences | `test_an_unanalysed_video_has_no_result...` | - |
+| Unsafe logs | No presigned URL, policy, token or analysis text logged; Bedrock error bodies not logged | `test_no_presigned_url_or_key_is_logged`, `test_error_bodies_are_not_logged` | - |
+| Cross-account frontend cache leakage | Every video query key starts with the account id; cleared on sign-out | `queries.ts` keys; Phase 2 cache tests | - |
+| Fake results presented as real | Fixture provider refused in production; labelled in API and UI | `test_the_fixture_provider_is_refused_in_production`, browser journey | - |

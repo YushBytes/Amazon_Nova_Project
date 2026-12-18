@@ -14,6 +14,13 @@ Guidance for Claude Code sessions in this repository.
 > development rules of the upgrade, and `docs/FRONTEND_MIGRATION.md` for what the old
 > frontend knew. The numbered Phases 0–10 elsewhere in this file are the
 > *original* roadmap and are historical.
+>
+> **Owner handbook (from 2026-12-18): `PROMPTS.md`** holds the master prompt,
+> acceptance criteria and approval gates for every remaining upgrade phase
+> (3-13). Read the current phase's section at every session; it authorizes
+> planning only. Verified phase status lives in **`docs/PHASE_LEDGER.md`**.
+> **Upgrade Phase 3 (video pipeline)** is implemented locally and awaiting
+> Checkpoint B - see §11.0.3.
 
 Facts below are marked **[VERIFIED]** (proven during the audit) or **[UNVERIFIED]** (read from source but never executed — most of the backend falls here, because required dependencies and AWS credentials were unavailable). Do not upgrade an [UNVERIFIED] claim without running something.
 
@@ -140,7 +147,7 @@ Amazon Nova/                         <- project root (flattened in Phase 0; hold
   (default `amazon.nova-pro-v1:0`); it was a hardcoded constant until Phase 10.
   *(Docs elsewhere say "Nova 2 Pro"; the code default says `nova-pro-v1:0`. The
   naming question is still open — §9 q6 — but it is no longer a code edit.)*
-- **Storage:** S3 for source videos (`sources/`), frame JPEGs (`frames/`), agent reels (`raw/`), replacement images (`remediation-assets/`, Phase 9) and reconstructed outputs (`remediated/`, Phase 9) — one bucket named by `S3_BUCKET_NAME`; DynamoDB (`NovaFlowFrames`, `NovaFlowProjects`) for metadata; MongoDB for accounts (`novaflow.users`), ownership plus job state (`novaflow.videos`), and remediation records (`novaflow.remediations`, Phase 8). ⚠️ **Nothing writes to `sources/` except an upload** — a reconstruction's output is a separate object under its own video id. Local `backend/uploads/` is **read-only legacy** — pre-Phase-4.1 records only; new uploads never land there.
+- **Storage:** S3 for upload staging (`incoming/`, Phase 3, the only browser-writable prefix), finalized source videos (`sources/`), attempt-scoped frame JPEGs (`frames/{id}/a{attempt}/`), agent reels (`raw/`, retired), replacement images (`remediation-assets/`, Phase 9) and reconstructed outputs (`remediated/`, Phase 9) — one bucket named by `S3_BUCKET_NAME`; MongoDB for accounts (`novaflow.users`), video ownership plus upload/job state and the published-result pointer (`novaflow.videos`), **frame results (`novaflow.analysis_frames`, Phase 3, ADR 0009)**, job slots, worker heartbeats, projects and remediation records. DynamoDB `NovaFlowFrames`/`NovaFlowProjects` are **retired** - nothing writes them; definitions stay until an operator records the cutover. ⚠️ **Nothing writes to `sources/` except an upload** — a reconstruction's output is a separate object under its own video id. Local `backend/uploads/` is **read-only legacy** — pre-Phase-4.1 records only; new uploads never land there.
 - **Video:** `ffmpeg-python` + the FFmpeg binary, 1 fps extraction.
 - **Deploy:** **no deployment definition exists.** The only one, `frontend/amplify.yml` (AWS Amplify), was removed with the frontend. `backend/Dockerfile` exists with no deployment definition. **Two backend processes** now: the API (`uvicorn app:app`) and the worker (`python backend/worker.py`). Both run from the same image; neither has a deployment definition. §9 question 9 is still open.
 
@@ -154,7 +161,9 @@ The pipeline uses **S3 + DynamoDB** for media and frame metadata. **MongoDB hold
 
 The original audit's flow diagram described a pre-Phase-3 system (unauthenticated
 uploads to local disk, mocked `/submissions`). That is no longer accurate. Current
-surface — **31 paths, 32 operations** (re-counted from OpenAPI 2026-12-13; full
+surface — **50 paths, 55 operations** after upgrade Phase 3 (re-counted from
+OpenAPI 2026-12-18; the diagram below predates Phase 3 - the video routes are
+in `docs/architecture/API_CONTRACTS.md`; full
 inventory in `docs/architecture/API_CONTRACTS.md`):
 
 ```
@@ -255,9 +264,10 @@ Use the venv interpreter for the backend. Frontend commands (Node
 ```bash
 npm ci
 npm run lint && npm run format:check && npm run typecheck
-npm test                        # Vitest: 158 tests
+npm test                        # Vitest: 205 tests (upgrade Phase 3)
 npm run test:e2e                # Playwright, backend MOCKED: 56 passed, 2 skipped (device-specific)
-npm run test:e2e:integration    # Playwright vs the REAL backend: 24 passed (API on :8000 with
+npm run test:e2e:integration    # Playwright vs the REAL backend: 32 passed - Phase 3 adds Moto, the
+                                #   fixture provider and worker processes (README walkthrough env) (API on :8000 with
                                 #   raised per-address limits + an API on :8001 whose MongoDB
                                 #   is unreachable; exact commands in README "Tests")
 NEXT_PUBLIC_API_URL=http://localhost:8000 npm run build   # required for build AND start
@@ -273,6 +283,10 @@ uv pip sync -p .venv/Scripts/python.exe backend/requirements-dev.lock
 #   or without uv: ./.venv/Scripts/python.exe -m pip install --require-hashes -r backend/requirements-dev.lock
 
 # Backend tests — measured 2026-12-13 (upgrade Phase 1 backend corrections):
+#   UPGRADE PHASE 3 (2026-12-19, after the Checkpoint B review): without
+#   MONGODB_TEST_URL 1370 passed, 56 skipped; with a disposable mongo:7 AND
+#   NOVAFLOW_REQUIRE_INTEGRATION=1 1426 passed, 0 skipped, 1 warning, 93%
+#   coverage. Why 1416 -> 1338 -> 1426: docs/DEVELOPMENT_STATE.md item 1.
 #   UPGRADE PHASE 2 (2026-12-15): without MONGODB_TEST_URL 1368 passed,
 #   48 skipped; with a disposable mongo:7 1416 passed, 0 skipped, 1 warning,
 #   93% coverage - on Windows and Linux (Docker), Python 3.11 and 3.14.
@@ -311,9 +325,9 @@ pytest -m requires_mongodb                                 # needs MONGODB_TEST_
 # CLI utilities — require the FFmpeg binary, which IS now installed here
 # (9.0.1), but these entry points still need AWS credentials and a reachable
 # MongoDB, so they remain unverified end to end.
-cd backend && python extractor.py <video.mp4> [video_id]
-cd backend && python analyzer.py <image.jpg | video_id>
-cd backend && python video_stitcher.py <video_id> [out.mp4]
+cd backend && python extractor.py <video.mp4>   # probe + extract locally (Phase 3: no AWS)
+cd backend && python migrate_frames.py --verify  # legacy DynamoDB frame rows (read-only)
+# analyzer.py and video_stitcher.py were DELETED in upgrade Phase 3 (ADR 0009).
 cd backend && python recover_jobs.py            # dry run; --apply to requeue
 cd backend && python worker.py                  # the durable worker
 cd backend && python worker.py --status         # queue depth; needs MongoDB
@@ -676,7 +690,7 @@ Observed in the existing code, for consistency. Several are **bad practices the 
 - 4-space indent; module-level constants in `SCREAMING_SNAKE_CASE`; `load_dotenv()` at module top.
 - boto3 clients are built at module scope — convenient for CLI use, but it makes testing harder and means no shared timeout config. New code should accept an injected client.
 - Each pipeline module has an `if __name__ == "__main__":` CLI block with `sys.argv` parsing. Keep this; it is genuinely useful.
-- `logging` is used in `app.py`, `auth.py`, `config.py`, `projects.py`, `video_repo.py`, `analyzer.py`, `extractor.py`, `pipeline.py` and `source_store.py`. ⚠️ `video_stitcher.py` and `safety.py` still use `print()`. **Use `logging` in new code.**
+- `logging` is used throughout; ⚠️ `safety.py` still uses `print()`. **Use `logging` in new code.**
 - ⚠️ **Bare `except Exception` that logs and continues** is still common in the older modules, and was the direct cause of the §1.3 defects being silent. **Catch specific exceptions and record a terminal failure state.**
 - Raw exception strings are **no longer** returned to clients: `app.py` has a catch-all handler returning a generic 500, and AWS errors become a generic 502. Keep it that way.
 - Pydantic `BaseModel` for request/response schemas — follow this, and extend it to **validating AI model output**, which is currently unvalidated everywhere.
@@ -819,6 +833,43 @@ Implemented through Checkpoint B; **not yet committed or accepted.**
   zoom and text-spacing tests; credential rotation/revocation (owner);
   distributed rate limiting (Phase 11); ESLint 10 peer mismatch; FastAPI /
   OpenTelemetry warning (Phase 11).
+
+### 11.0.3 Upgrade Phase 3 (2026-12-18) - core video pipeline
+
+Checkpoint A approved M1-M9 with safeguards; implemented locally, **not yet
+committed or accepted**. Authoritative docs: `docs/architecture/VIDEO_PIPELINE.md`,
+`VIDEO_UPLOADS.md`, ADR 0009, `docs/operations/CLOUD_VALIDATION_PLAN.md`.
+
+- **Frame results in MongoDB** (`frame_store.py` is the only reader/writer),
+  keyed (video, attempt, frame); `published_attempt` moves only in the fenced
+  completed transition. **Never read an unpublished attempt as the result.**
+  `analyzer.py` and `video_stitcher.py` are deleted and test-guarded.
+- **Uploads**: presigned POST to `incoming/`, finalize = HEAD + copy to the
+  server-only `sources/` key + read-back; every source read is pinned
+  (`source_store.identity_kwargs`). Moto does NOT enforce policies or copy
+  conditions (measured) - never treat it as AWS evidence.
+- **Pipeline**: async `run_job_async`; independent lease monitor (renewal,
+  lost claim, cancel, archive); FFmpeg supervised without pipes; Bedrock
+  **Converse** (`analysis_provider.py`) with SDK retries off; strict parsing;
+  usage/stopReason recorded; reuse only by full input fingerprint from
+  unpublished attempts; atomic per-account job slots (`job_slots.py`).
+- **Worker**: one asyncio loop, heartbeats in `worker_heartbeats`, upload sweep.
+- **Fixture provider** (`ANALYSIS_PROVIDER=fixture`) and `S3_ENDPOINT_URL` are
+  refused in production; fixture output is labelled "Test provider - not
+  Amazon Nova" in API and UI. Never present it as model output.
+- **Routes**: project-scoped `/projects/{id}/videos`, `/videos/*`; the six
+  id-only routes answer 410. CORS now allows DELETE (found by the browser suite).
+- **Video ids** are 64-bit (`vid_` + 16 hex); legacy 8-hex ids stay valid.
+- New config: see `.env.example` "Video pipeline" and `VIDEO_PIPELINE.md` §9;
+  frontend `NEXT_PUBLIC_UPLOAD_ORIGIN`; production requires `FRAME_STORE_CUTOVER`.
+- Defects found and fixed during the phase: retry of a completed analysis
+  silently reused every frame (reuse now limited to unpublished attempts); job
+  slots could be stolen in the window before `queued` (60 s reconcile grace,
+  found by a cross-process test); CORS refused DELETE; startup with MongoDB
+  down took ~40 s (now one ping); fake MongoDB ignored dotted `$set` paths;
+  `video_stitcher` CLI would have read an empty store.
+- **Still unverified:** any real AWS or Bedrock behaviour, pricing, detection
+  accuracy; manual assistive-technology checks.
 
 ### 11.1 Vertical-slice development
 

@@ -8,7 +8,7 @@ approved **Redline + dark viewer** direction.
 It is the authoritative visual specification; `app/globals.css` implements its
 tokens and nothing else may introduce a colour, size or duration.
 
-## What exists (Phase 2)
+## What exists (Phase 3)
 
 | Route                            | What it is                                                      | Data                                                                          |
 | :------------------------------- | :-------------------------------------------------------------- | :---------------------------------------------------------------------------- |
@@ -23,6 +23,27 @@ tokens and nothing else may introduce a colour, size or duration.
 
 Videos, brand policies, knowledge base, remediation and reports are shown with
 their phase and are not links: they are not built.
+
+### Upgrade Phase 3 additions
+
+- **Project video library** (`/projects/[id]`): real records with the first
+  analysed frame as a thumbnail (or "No preview yet"), status, duration, size.
+- **Upload panel**: drag and drop or an ordinary file input, local preview,
+  real byte progress (XMLHttpRequest upload events) and cancel, "Upload and
+  analyze" / "Upload only", a plain statement that uploads cannot resume.
+- **Video workspace** (`/projects/[id]/videos/[videoId]`): authorized playback
+  on the dark viewer, measured processing stages and frame counts (polling
+  2 s, then 5 s, stopping at a terminal state), cancel and retry, findings with
+  category and severity filters, timestamp seek, finding markers, the exact
+  analysed frame with its region placed over the letterboxed content, honest
+  no-findings / failed / cancelled / interrupted states, and a "Test provider -
+  not Amazon Nova" label wherever scripted findings appear.
+- **Earlier uploads** on the dashboard: videos from before projects held
+  videos, each movable into a project once.
+
+Configuration: `NEXT_PUBLIC_UPLOAD_ORIGIN` - the exact storage origin the
+presigned POST goes to (Moto locally). It is the only non-API origin in the
+CSP `connect-src`; unset means uploads are blocked and the panel says so.
 
 ## Stack
 
@@ -67,7 +88,7 @@ The backend allows `http://localhost:3000` by default (`CORS_ALLOWED_ORIGINS`).
 | `npm run lint`                       | ESLint (Next core-web-vitals + TypeScript rules; `any`, `@ts-ignore`, `alert`, and importing `zod`/`zod/mini` outside `lib/zod.ts` are errors) |
 | `npm run format:check`               | Prettier (`lib/api/schema.d.ts` is generated and excluded)                                                                                     |
 | `npm run typecheck`                  | `tsc --noEmit`, including the Zod-vs-generated-type drift checks                                                                               |
-| `npm test` / `npm run test:coverage` | Vitest: 158 unit and component tests (fetch is stubbed; no server is reached)                                                                  |
+| `npm test` / `npm run test:coverage` | Vitest: 205 unit and component tests (fetch is stubbed; no server is reached)                                                                  |
 | `npm run test:e2e`                   | Playwright, **backend mocked**, desktop 1440×900 and mobile 390×844, against a production build                                                |
 | `npm run test:e2e:integration`       | Playwright against the **real** backend (journeys 1-7, CSRF, cache isolation, accessibility). Fails - does not skip - if a backend is down     |
 
