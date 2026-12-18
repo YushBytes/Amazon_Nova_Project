@@ -108,6 +108,7 @@ async def register_frame(
     width: int | None,
     height: int | None,
     fingerprint: str,
+    sample_reason: str = "fixed",
 ) -> None:
     """Record an extracted frame as pending. Idempotent per (video, attempt, frame)."""
     col = await _collection()
@@ -123,6 +124,7 @@ async def register_frame(
                 "width": width,
                 "height": height,
                 "fingerprint": fingerprint,
+                "sample_reason": sample_reason,
                 "updated_at": now,
             },
             "$setOnInsert": {

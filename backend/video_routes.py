@@ -168,6 +168,28 @@ class ResultPolicyView(BaseModel):
     guidance_unavailable: bool = False
 
 
+class SampleView(BaseModel):
+    timestamp: float
+    reason: Literal["fixed", "scene"]
+
+
+class SamplingView(BaseModel):
+    """What the analysed frames cover (upgrade Phase 7)."""
+    profile: Literal["fixed", "adaptive"]
+    fixed: int
+    scene: int
+    max_gap_seconds: float
+    samples: list[SampleView] = []
+
+
+class AudioView(BaseModel):
+    """Sound vs silence from FFmpeg silencedetect - NOT speech or content."""
+    silent_segments: list[list[float]]
+    silent_seconds: float
+    audible_seconds: float
+    method: str
+
+
 class ResultView(BaseModel):
     attempt: int
     published_at: datetime | None = None
@@ -184,6 +206,9 @@ class ResultView(BaseModel):
     usage: UsageView | None = None
     # None: the fixed baseline policy (policy_version says which).
     policy: ResultPolicyView | None = None
+    # None for results published before upgrade Phase 7.
+    sampling: SamplingView | None = None
+    audio: AudioView | None = None
 
 
 class VideoView(BaseModel):
@@ -390,6 +415,8 @@ def _result_view(record: dict) -> ResultView | None:
         detections=int(published.get("detections") or 0),
         usage=_usage_view(published.get("usage")),
         policy=ResultPolicyView(**published["policy"]) if published.get("policy") else None,
+        sampling=SamplingView(**published["sampling"]) if published.get("sampling") else None,
+        audio=AudioView(**published["audio"]) if published.get("audio") else None,
     )
 
 

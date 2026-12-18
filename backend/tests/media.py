@@ -112,3 +112,23 @@ def pixel(image: Path, x: int, y: int) -> tuple[int, int, int]:
         check=True, capture_output=True, timeout=30,
     ).stdout
     return out[0], out[1], out[2]
+
+
+# Upgrade Phase 7: an annotated clip for sampling-coverage measurement.
+FLASH_START, FLASH_END = 1.3, 1.7
+
+
+def make_flash_clip(path: Path, *, seconds: float = 4, fps: int = 25) -> Path:
+    """Grey video with ONE brief full-frame red event (FLASH_START..FLASH_END)
+    that a 1 fps grid at 0, 1, 2, 3 s cannot sample, and audio that is a tone
+    for the first 2 s and silence after - the ground truth for the tests."""
+    ffmpeg_or_skip()
+    command = [
+        FFMPEG, "-v", "error", "-y",
+        "-f", "lavfi", "-i", f"color=c=gray:size=640x360:rate={fps}:duration={seconds}",
+        "-f", "lavfi", "-i", f"aevalsrc='if(lt(t,2),0.5*sin(440*2*PI*t),0)':d={seconds}",
+        "-vf", f"drawbox=x=0:y=0:w=iw:h=ih:color=red@1:t=fill:enable='between(t,{FLASH_START},{FLASH_END})'",
+        "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest", str(path),
+    ]
+    subprocess.run(command, check=True, timeout=120)
+    return path

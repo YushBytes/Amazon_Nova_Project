@@ -301,6 +301,38 @@ def load_frame_sample_fps() -> int:
     return _int_env("FRAME_SAMPLE_FPS", 1, minimum=1)
 
 
+SAMPLING_PROFILES = ("fixed", "adaptive")
+
+
+def load_sampling_profile() -> str:
+    """`fixed` (default): FRAME_SAMPLE_FPS only. `adaptive` (upgrade Phase 7):
+    the fixed samples PLUS frames at detected scene changes, deduplicated by
+    time and bounded by MAX_SCENE_FRAMES - more frames, so more model calls.
+    """
+    value = (os.getenv("FRAME_SAMPLING_PROFILE") or "fixed").strip().lower()
+    if value not in SAMPLING_PROFILES:
+        raise ConfigurationError(
+            f"FRAME_SAMPLING_PROFILE must be one of {', '.join(SAMPLING_PROFILES)}.")
+    return value
+
+
+def load_scene_threshold() -> float:
+    """FFmpeg scene score (0-1) above which a frame counts as a scene change."""
+    raw = os.getenv("SCENE_CHANGE_THRESHOLD") or "0.3"
+    try:
+        value = float(raw)
+    except ValueError as exc:
+        raise ConfigurationError("SCENE_CHANGE_THRESHOLD must be a number.") from exc
+    if not 0.05 <= value <= 0.95:
+        raise ConfigurationError("SCENE_CHANGE_THRESHOLD must be between 0.05 and 0.95.")
+    return value
+
+
+def load_max_scene_frames() -> int:
+    """Cap on extra scene-change frames added by the adaptive profile."""
+    return _int_env("MAX_SCENE_FRAMES", 40, minimum=0)
+
+
 def load_max_frames_per_video() -> int:
     """Hard cap on extracted frames.
 

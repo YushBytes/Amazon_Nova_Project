@@ -248,7 +248,8 @@ async def cancel(video_id: str, owner: str) -> dict:
 def frame_fingerprint(*, record: dict, source_sha256: str, frame_sha256: str,
                       frame_number: int, timestamp: float, provider,
                       prompt_version: str | None = None,
-                      policy_version: str | None = None) -> str:
+                      policy_version: str | None = None,
+                      sample_reason: str = "fixed") -> str:
     """The complete input identity of one frame's analysis.
 
     Two results are interchangeable only if every material input matches:
@@ -270,6 +271,10 @@ def frame_fingerprint(*, record: dict, source_sha256: str, frame_sha256: str,
         "frame_number": int(frame_number),
         "timestamp": float(timestamp),
         "fps": config.load_frame_sample_fps(),
+        "sampling_profile": config.load_sampling_profile(),
+        "scene_threshold": (config.load_scene_threshold()
+                            if config.load_sampling_profile() == "adaptive" else None),
+        "sample_reason": sample_reason,
         "max_frames": config.load_max_frames_per_video(),
         "max_edge": config.load_frame_max_edge(),
         "jpeg_quality": JPEG_QUALITY,
@@ -454,6 +459,18 @@ async def _run_claimed(record, claim_id, monitor, provider, work_dir: Path) -> d
     except extractor.ExtractionError as exc:
         await _terminal(record, claim_id, JobState.FAILED, str(exc), stage="validation")
         return failed
+    audio = None
+    if media.has_audio:
+        try:
+            audio = await asyncio.to_thread(
+                extractor.audio_activity, fetched.path, duration=media.duration_seconds,
+                timeout=config_module().load_ffprobe_timeout_seconds() * 4,
+                should_stop=monitor.stop.is_set)
+        except extractor.ExtractionStopped:
+            return await _stopped(record, claim_id, monitor) or failed
+        except extractor.ExtractionError:
+            # Audio activity is supplementary evidence: unknown, never a failure.
+            logger.warning("Audio activity could not be measured for %s", video_id)
     await video_repo.record_progress(
         video_id, claim_id=claim_id, media=media.as_fields(),
         source_sha256=fetched.sha256, stage_detail="extracting",
@@ -496,8 +513,9 @@ async def _run_claimed(record, claim_id, monitor, provider, work_dir: Path) -> d
                     frame_sha256=hashlib.sha256(data).hexdigest(),
                     frame_number=frame.frame_number, timestamp=frame.timestamp,
                     provider=provider, prompt_version=prompt_version,
-                    policy_version=policy_version,
+                    policy_version=policy_version, sample_reason=frame.reason,
                 ),
+                sample_reason=frame.reason,
             )
     except Exception:
         logger.exception("Frame storage failed for %s", video_id)
@@ -699,6 +717,11 @@ async def _run_claimed(record, claim_id, monitor, provider, work_dir: Path) -> d
                     "detections": tally["detections"],
                     "usage": usage_fields["usage"],
                     "policy": policy_summary,
+                    "sampling": {"profile": config.load_sampling_profile(),
+                                 **extractor.coverage(frames, media.duration_seconds),
+                                 "samples": [{"timestamp": f.timestamp, "reason": f.reason}
+                                             for f in frames]},
+                    "audio": audio,
                 },
             },
         )
@@ -753,6 +776,12 @@ async def _attach_guidance(summary: dict, owner: str, project_id: str | None) ->
         summary["guidance_unavailable"] = True
         for check in summary["rule_checks"]:
             check.pop("evidence", None)
+
+
+def config_module():
+    import config
+
+    return config
 
 
 def _detection_doc(detection) -> dict:

@@ -35,6 +35,13 @@ export interface AssignProject {
   project_id: string;
 }
 
+export interface AudioView {
+  silent_segments: Array<Array<number>>;
+  silent_seconds: number;
+  audible_seconds: number;
+  method: string;
+}
+
 export interface Body_upload_asset_remediations__remediation_id__asset_post {
   file: Blob;
 }
@@ -341,6 +348,8 @@ export interface ResultView {
   detections: number;
   usage?: UsageView | null;
   policy?: ResultPolicyView | null;
+  sampling?: SamplingView | null;
+  audio?: AudioView | null;
 }
 
 export interface RevisionBody {
@@ -394,6 +403,19 @@ export interface RunView {
   created_at: string;
   updated_at: string;
   ended_at?: string | null;
+}
+
+export interface SampleView {
+  timestamp: number;
+  reason: "fixed" | "scene";
+}
+
+export interface SamplingView {
+  profile: "fixed" | "adaptive";
+  fixed: number;
+  scene: number;
+  max_gap_seconds: number;
+  samples?: Array<SampleView>;
 }
 
 export interface SearchResult {

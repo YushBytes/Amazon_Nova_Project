@@ -44,6 +44,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import re
 import subprocess
 import sys
 import time
@@ -109,6 +110,9 @@ class ExtractedFrame:
     path: str
     width: int | None
     height: int | None
+    # Why this frame was sampled (upgrade Phase 7): "fixed" (the regular
+    # FRAME_SAMPLE_FPS grid) or "scene" (a detected scene change).
+    reason: str = "fixed"
 
 
 def _ratio(value) -> float | None:
@@ -393,7 +397,112 @@ def extract_frames(
                 height=height,
             )
         )
+    if config.load_sampling_profile() == "adaptive":
+        budget = max(0, min(config.load_max_scene_frames(), max_frames - len(frames)))
+        if budget:
+            scenes = scene_frames(path, out, threshold=config.load_scene_threshold(), edge=edge,
+                                  limit=budget, timeout=timeout, should_stop=should_stop)
+            frames = merge_samples(frames, scenes, fps=fps)
     return frames, truncated
+
+
+SCENE_MIN_GAP = 0.25  # seconds; a scene frame this close to a sample adds nothing
+_PTS = re.compile(r"pts_time:\s*([0-9.]+)")
+
+
+def scene_frames(path, out: Path, *, threshold: float, edge: int, limit: int, timeout: float,
+                 should_stop=None) -> list[ExtractedFrame]:
+    """Frames at detected scene changes, with their presentation timestamps.
+
+    Timestamps come from each frame's PTS (via showinfo), not from a frame
+    count, so they stay correct for variable-frame-rate video.
+    """
+    vf = (f"select='gt(scene,{threshold})',showinfo,"
+          f"scale=w='min({edge},iw)':h='min({edge},ih)':"
+          f"force_original_aspect_ratio=decrease:force_divisible_by=2")
+    command = ["ffmpeg", "-nostdin", "-hide_banner", "-v", "info", "-y", "-i", str(path),
+               "-vf", vf, "-fps_mode", "vfr", "-frames:v", str(limit), "-q:v", "3",
+               "-start_number", "0", str(out / "scene_%04d.jpg")]
+    log = out / "ffmpeg-scene.log"
+    code, _ = _run_supervised(command, timeout=timeout, should_stop=should_stop, stderr_path=log)
+    files = sorted(out.glob("scene_*.jpg"))
+    try:
+        text = log.read_text(errors="replace")
+    except OSError:
+        text = ""
+    if code != 0 and not files and "received no packets" in text:
+        return []  # no scene change cleared the threshold: a real, empty answer
+    times = [float(t) for t in _PTS.findall(text)]
+    if code != 0 or len(times) < len(files):
+        # Scene detection is an addition: if it cannot be trusted, the fixed
+        # samples still stand. Logged, never silently half-used.
+        logger.warning("Scene detection unusable (exit %s, %d times for %d files)",
+                       code, len(times), len(files))
+        return []
+    result = []
+    for file, ts in zip(files, times):
+        width, height = _jpeg_size(file)
+        result.append(ExtractedFrame(frame_number=-1, timestamp=round(ts, 3), path=str(file),
+                                     width=width, height=height, reason="scene"))
+    return result
+
+
+def merge_samples(fixed: list[ExtractedFrame], scenes: list[ExtractedFrame], *,
+                  fps: int) -> list[ExtractedFrame]:
+    """Fixed samples plus scene frames not within SCENE_MIN_GAP of a sample,
+    renumbered in time order."""
+    kept = list(fixed)
+    for scene in scenes:
+        if all(abs(scene.timestamp - f.timestamp) >= SCENE_MIN_GAP for f in kept):
+            kept.append(scene)
+    kept.sort(key=lambda f: (f.timestamp, f.reason != "fixed"))
+    return [ExtractedFrame(frame_number=i, timestamp=f.timestamp, path=f.path, width=f.width,
+                           height=f.height, reason=f.reason) for i, f in enumerate(kept)]
+
+
+def coverage(frames: list[ExtractedFrame], duration: float) -> dict:
+    """What the samples cover: counts by reason and the longest unsampled gap."""
+    times = sorted(f.timestamp for f in frames)
+    edges = [0.0, *times, max(duration, times[-1] if times else 0.0)]
+    gap = max((b - a for a, b in zip(edges, edges[1:])), default=duration)
+    return {"fixed": sum(f.reason == "fixed" for f in frames),
+            "scene": sum(f.reason == "scene" for f in frames),
+            "max_gap_seconds": round(gap, 3)}
+
+
+_SILENCE = re.compile(r"silence_(start|end):\s*(-?[0-9.]+)")
+
+
+def audio_activity(path, *, duration: float, timeout: float, should_stop=None) -> dict:
+    """Silent and audible time from FFmpeg silencedetect (-50 dB, >= 0.5 s).
+
+    Presence of sound only: this is NOT speech recognition or content analysis.
+    """
+    import tempfile
+
+    with tempfile.TemporaryDirectory() as tmp:
+        log = Path(tmp) / "silence.log"
+        command = ["ffmpeg", "-nostdin", "-hide_banner", "-v", "info", "-i", str(path),
+                   "-vn", "-af", "silencedetect=noise=-50dB:d=0.5", "-f", "null", "-"]
+        code, _ = _run_supervised(command, timeout=timeout, should_stop=should_stop,
+                                  stderr_path=log)
+        text = log.read_text(errors="replace") if log.exists() else ""
+    if code != 0:
+        raise ExtractionError("The audio track could not be measured.")
+    segments, start = [], None
+    for kind, value in _SILENCE.findall(text):
+        t = max(0.0, float(value))
+        if kind == "start":
+            start = t
+        elif start is not None:
+            segments.append([round(start, 3), round(min(t, duration), 3)])
+            start = None
+    if start is not None:
+        segments.append([round(start, 3), round(duration, 3)])
+    silent = round(sum(e - s for s, e in segments), 3)
+    return {"silent_segments": segments[:100], "silent_seconds": silent,
+            "audible_seconds": round(max(0.0, duration - silent), 3),
+            "method": "ffmpeg-silencedetect(-50dB,0.5s)"}
 
 
 if __name__ == "__main__":
