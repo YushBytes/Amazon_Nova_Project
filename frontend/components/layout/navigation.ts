@@ -14,7 +14,7 @@ export const APP_NAV: ReadonlyArray<{ group: string; items: ReadonlyArray<AppNav
       { label: "Projects", href: "/projects" },
       // Videos (upgrade Phase 3) live inside their project; there is no
       // separate area to link to.
-      { label: "Brand policies", phase: "Phase 4" },
+      { label: "Brand policies", href: "/policies" },
       { label: "Knowledge base", phase: "Phase 5" },
       { label: "Remediation", phase: "Phase 8" },
       { label: "Reports", phase: "Phase 10" },

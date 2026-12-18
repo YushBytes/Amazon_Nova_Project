@@ -16,6 +16,9 @@ export const projectSchema = z.object({
   revision: z.int().check(z.positive()),
   access: z.enum(["owner", "assigned"]),
   migrated: z.boolean(),
+  policy: z.optional(
+    z.nullable(z.object({ policy_id: z.string(), version: z.int(), name: z.string() })),
+  ),
 });
 
 export const projectPageSchema = z.object({
@@ -90,6 +93,17 @@ export const archiveProject = (projectId: string, revision: number) =>
     schema: projectSchema,
     method: "POST",
     body: { revision },
+  }).then((r) => r.data);
+
+/** Pin a published policy version (or none: the baseline) to the project. */
+export const assignProjectPolicy = (
+  projectId: string,
+  body: { revision: number; policy_id: string | null; version: number | null },
+) =>
+  request(`/projects/${encodeURIComponent(projectId)}/policy`, {
+    schema: projectSchema,
+    method: "POST",
+    body,
   }).then((r) => r.data);
 
 export const restoreProject = (projectId: string, revision: number) =>

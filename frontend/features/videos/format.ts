@@ -33,7 +33,14 @@ export const CATEGORY_LABELS: Record<string, string> = {
   other: "Other",
 };
 
-export const categoryLabel = (key: string) => CATEGORY_LABELS[key] ?? "Other";
+/** A baseline category's name, or a policy category's own words ("competitor_logo"
+ * -> "Competitor logo"). Never maps one category onto another. */
+export const categoryLabel = (key: string) => {
+  const known = CATEGORY_LABELS[key];
+  if (known) return known;
+  const words = key.replace(/_/g, " ").trim();
+  return words ? words.charAt(0).toUpperCase() + words.slice(1) : "Other";
+};
 
 export const SEVERITY_TONE: Record<"high" | "medium" | "low", Tone> = {
   high: "danger",

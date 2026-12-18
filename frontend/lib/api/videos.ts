@@ -70,6 +70,42 @@ export const usageViewSchema = z.object({
   cost: costViewSchema,
 });
 
+const ruleKind = z.enum(["prohibited_visual", "required_visual", "media", "audio_content"]);
+
+export const resultPolicySchema = z.object({
+  policy_id: z.string(),
+  version: z.int(),
+  name: z.string(),
+  content_sha256: z.string(),
+  rules: z.array(
+    z.object({
+      rule_id: z.string(),
+      kind: ruleKind,
+      title: z.string(),
+      category: z.string(),
+      severity: z.enum(["high", "medium", "low"]),
+      check: opt(z.string()),
+      value: opt(z.union([z.number(), z.string()])),
+    }),
+  ),
+  rule_checks: z.array(
+    z.object({
+      rule_id: z.string(),
+      kind: ruleKind,
+      status: z.enum([
+        "findings",
+        "no_findings",
+        "observed",
+        "not_observed",
+        "passed",
+        "failed",
+        "not_checked",
+      ]),
+      detail: z.string(),
+    }),
+  ),
+});
+
 export const resultViewSchema = z.object({
   attempt: count,
   published_at: opt(z.string()),
@@ -84,6 +120,7 @@ export const resultViewSchema = z.object({
   sample_fps: opt(count),
   detections: count,
   usage: opt(usageViewSchema),
+  policy: opt(resultPolicySchema),
 });
 
 export const videoSchema = z.object({
@@ -134,6 +171,7 @@ export const findingSchema = z.object({
   severity: opt(z.enum(["high", "medium", "low"])),
   model_confidence: opt(z.number()),
   bounding_box: opt(z.array(z.number())),
+  rule_id: opt(z.string()),
   frame_width: opt(z.int()),
   frame_height: opt(z.int()),
   frame_url: opt(z.string()),
@@ -158,6 +196,7 @@ export type UploadGrant = z.infer<typeof uploadGrantSchema>;
 export type UploadStarted = z.infer<typeof uploadStartedSchema>;
 export type UploadCompleted = z.infer<typeof uploadCompletedSchema>;
 export type Finding = z.infer<typeof findingSchema>;
+export type ResultPolicy = z.infer<typeof resultPolicySchema>;
 export type FindingPage = z.infer<typeof findingPageSchema>;
 export type JobState = JobView["state"];
 

@@ -13,15 +13,11 @@ import type { Project } from "@/lib/api/projects";
 import { cn } from "@/lib/utils/cn";
 import { formatDateTime } from "./format";
 import { VideoLibrary } from "@/features/videos/video-library";
+import { ProjectPolicySettings, ProjectPolicySummary } from "@/features/policies/project-policy";
 import { ArchiveDialog, EditProjectForm, LifecycleIndicator, useRestore } from "./project-dialogs";
 import { useProject } from "./queries";
 
 const PLANNED: ReadonlyArray<{ title: string; phase: string; description: string }> = [
-  {
-    title: "Brand policies",
-    phase: "Phase 4",
-    description: "The rules this project's videos are checked against.",
-  },
   {
     title: "Knowledge base",
     phase: "Phase 5",
@@ -203,6 +199,7 @@ export function ProjectOverview({ projectId }: { projectId: string }) {
               <dl className="border-ink border-t">
                 {[
                   ["State", <LifecycleIndicator key="s" lifecycle={project.lifecycle} />],
+                  ["Brand policy", <ProjectPolicySummary key="p" project={project} />],
                   ["Created", formatDateTime(project.created_at)],
                   ["Last updated", formatDateTime(project.updated_at)],
                   [
@@ -279,6 +276,7 @@ export function ProjectSettings({ projectId }: { projectId: string }) {
                 </p>
               )}
             </section>
+            <ProjectPolicySettings project={project} />
             {project.access === "owner" ? (
               <section
                 aria-labelledby="lifecycle-heading"

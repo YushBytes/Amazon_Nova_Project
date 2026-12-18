@@ -22,6 +22,7 @@ describe("AppNav", () => {
     expect(links.map((link) => link.textContent)).toEqual([
       "Dashboard",
       "Projects",
+      "Brand policies",
       "System status",
     ]);
     for (const item of APP_NAV.flatMap((group) => group.items).filter((i) => !i.href)) {

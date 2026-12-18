@@ -197,6 +197,9 @@ from **Radix UI** (behaviour and accessibility); styling is ours.
 | **Progress bar** *(Phase 3)* | 6px `sunken` track, `ink` fill, square ends; `role="progressbar"` with a value text in words. Only for **measured** progress (bytes sent, frames finished of frames extracted); a stage with no measurable total shows a sentence instead, never an indeterminate animation. |
 | **Filter chip** *(Phase 3)* | `small` text, `radius-sm`, min height 32px; off: `control` border; on: `ink` fill with `raised` text and `aria-pressed="true"`. Grouped in a `fieldset` with a `caption` legend. |
 | **Dropzone** *(Phase 3)* | Dashed `control` border; `ink` border and `sunken` fill while a file is dragged over it; the file input is a visually hidden `<input type="file">` with a real `<label>`, so keyboard and screen-reader users choose a file the ordinary way. States formats and limits up front. |
+| **Rule editor** *(Phase 4)* | Each rule is a `fieldset` between `rule` lines, numbered in `data` type, with a Badge naming **who decides it** ("Model judgment, per sampled frame", "Measured exactly from the file", "Not checked: audio is not analysed yet" in `warning`). Fields follow Input/Select. Validation problems appear under the field they concern. "Unsaved changes" is a `warning` StatusIndicator; publishing always goes through a Dialog stating that a version is permanent. |
+| **Size meter** *(Phase 4)* | The Progress bar's geometry with `role="meter"`, for a measured quantity against a hard limit (compiled instruction size); `danger` fill past the limit; always followed by the numbers in words. |
+| **Rule outcome list** *(Phase 4)* | Ink top rule; per rule its title (`label`), a StatusIndicator word, the measured detail (`small`, `ink-2`) and who decided it (`small`, `muted`). Words: Findings, None found in samples, Seen, Not seen, Passed, Failed, Not checked - never "compliant". |
 
 **Focus:** every focusable element shows a 2px solid `--color-focus` outline
 with a 2px offset (`--color-viewer-focus` on the viewer). Focus is never removed
@@ -256,6 +259,9 @@ Motion explains a change of state; it never decorates.
   against AWS**, **Planned (Phase N)**. Navigation to an unbuilt area is
   rendered as a non-link with its phase, not as a working link.
 - A missing model value renders "Not reported" — never `0%`, never a default.
+- A policy result states who decided each rule (model, measurement, or not
+  checked). "None found" names the sampled frames; nothing reads as
+  "compliant", and an unchecked rule is never shown as passed.
 - No invented numbers: no customer logos, testimonials, usage counts,
   accuracy figures, uptime percentages, certifications or partnerships.
 

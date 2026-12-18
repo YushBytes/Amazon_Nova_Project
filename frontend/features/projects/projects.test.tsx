@@ -217,7 +217,10 @@ describe("project detail", () => {
     expect(await screen.findByText("No videos yet")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Upload video" })).toBeInTheDocument();
     expect(screen.queryByText("Not built yet · Phase 3")).not.toBeInTheDocument();
-    for (const phase of ["Phase 4", "Phase 5", "Phase 8", "Phase 10"]) {
+    // Upgrade Phase 4 built brand policies: the project names its policy instead.
+    expect(screen.queryByText("Not built yet · Phase 4")).not.toBeInTheDocument();
+    expect(screen.getByText("Baseline (four fixed categories)")).toBeInTheDocument();
+    for (const phase of ["Phase 5", "Phase 8", "Phase 10"]) {
       expect(screen.getByText(`Not built yet · ${phase}`)).toBeInTheDocument();
     }
   });

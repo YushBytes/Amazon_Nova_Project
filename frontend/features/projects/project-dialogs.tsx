@@ -39,7 +39,7 @@ export function projectErrorMessage(error: unknown): string {
   return describeError(error, "The change could not be saved. Try again.");
 }
 
-function InlineError({ message }: { message: string | null }) {
+export function InlineError({ message }: { message: string | null }) {
   return (
     <div role="alert">
       {message ? (

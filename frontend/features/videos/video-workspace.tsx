@@ -10,7 +10,8 @@ import { LoadingRegion, Skeleton } from "@/components/ui/skeleton";
 import { EmptyState, ErrorState, UnavailableState } from "@/components/ui/states";
 import { StatusIndicator } from "@/components/ui/status-indicator";
 import { ApiError, describeError } from "@/lib/api/client";
-import type { Finding, Video } from "@/lib/api/videos";
+import type { Finding, ResultPolicy, Video } from "@/lib/api/videos";
+import { KIND_LABELS, STATUS_LABELS } from "@/features/policies/labels";
 import { cn } from "@/lib/utils/cn";
 import { formatDateTime } from "@/features/projects/format";
 import { useProject } from "@/features/projects/queries";
@@ -380,6 +381,15 @@ function FindingsRail({
 }) {
   const filtered = categories.length > 0 || severities.length > 0;
   if (!video.result) return null;
+  const policy = video.result.policy ?? null;
+  const categoryOptions = policy
+    ? [
+        ...new Set(
+          policy.rules.filter((r) => r.kind === "prohibited_visual").map((r) => r.category),
+        ),
+        "other",
+      ].map((value) => ({ value, label: categoryLabel(value) }))
+    : Object.entries(CATEGORY_LABELS).map(([value, label]) => ({ value, label }));
   return (
     <section aria-labelledby="findings-heading" className="flex flex-col gap-4">
       <div className="flex flex-col gap-1">
@@ -392,7 +402,7 @@ function FindingsRail({
       </div>
       <FilterChips
         label="Category"
-        options={Object.entries(CATEGORY_LABELS).map(([value, label]) => ({ value, label }))}
+        options={categoryOptions}
         value={categories}
         onChange={setCategories}
       />
@@ -450,7 +460,7 @@ function FindingsRail({
                     <span className="type-data text-accent">
                       {formatTimecode(finding.timestamp)}
                     </span>
-                    <span className="type-label">{categoryLabel(finding.category_key)}</span>
+                    <span className="type-label">{findingTitle(finding, policy)}</span>
                     <StatusIndicator
                       tone={finding.severity ? SEVERITY_TONE[finding.severity] : "neutral"}
                       label={severityLabel(finding.severity)}
@@ -478,15 +488,39 @@ function FindingsRail({
   );
 }
 
-function FindingDetail({ finding }: { finding: Finding }) {
+/** The cited rule's title, or the category for a baseline or unattributed finding. */
+function findingTitle(finding: Finding, policy: ResultPolicy | null): string {
+  const rule =
+    policy && finding.rule_id ? policy.rules.find((r) => r.rule_id === finding.rule_id) : undefined;
+  if (rule) return rule.title;
+  return policy ? "Not linked to a rule" : categoryLabel(finding.category_key);
+}
+
+function FindingDetail({ finding, policy }: { finding: Finding; policy: ResultPolicy | null }) {
+  const rule =
+    policy && finding.rule_id ? policy.rules.find((r) => r.rule_id === finding.rule_id) : undefined;
   return (
     <section aria-labelledby="detail-heading" className="flex flex-col gap-4">
       <h2 id="detail-heading" className="type-h3">
-        {categoryLabel(finding.category_key)} at {formatTimecode(finding.timestamp)}
+        {findingTitle(finding, policy)} at {formatTimecode(finding.timestamp)}
       </h2>
       <AnalysedFrame finding={finding} />
       <dl className="border-ink border-t">
         {[
+          ...(policy
+            ? [
+                [
+                  "Policy rule",
+                  rule ? (
+                    <span key="r">
+                      {rule.title} <span className="type-data text-muted">{rule.rule_id}</span>
+                    </span>
+                  ) : (
+                    "The model did not cite a rule of this policy"
+                  ),
+                ],
+              ]
+            : []),
           ["Description", finding.description || "Not reported"],
           ["Model’s label", finding.category],
           ["Severity", severityLabel(finding.severity)],
@@ -522,6 +556,50 @@ function FindingDetail({ finding }: { finding: Finding }) {
 }
 
 // ---------------------------------------------------------------------------
+// policy outcomes
+// ---------------------------------------------------------------------------
+
+function PolicyChecks({ policy }: { policy: ResultPolicy }) {
+  const rules = new Map(policy.rules.map((r) => [r.rule_id, r]));
+  return (
+    <section aria-labelledby="policy-checks-heading" className="flex flex-col gap-3">
+      <div className="flex flex-col gap-1">
+        <h2 id="policy-checks-heading" className="type-h3">
+          Policy checks
+        </h2>
+        <p className="type-small text-ink-2">
+          Checked against{" "}
+          <Link
+            href={`/policies/${policy.policy_id}`}
+            className="underline-offset-4 hover:underline"
+          >
+            {policy.name} v{policy.version}
+          </Link>
+          . File rules are measured exactly; visual rules are model judgments on sampled frames, so
+          “none found” is not a guarantee.
+        </p>
+      </div>
+      <ul className="border-ink border-t" aria-label="Outcome per rule">
+        {policy.rule_checks.map((check) => {
+          const rule = rules.get(check.rule_id);
+          const status = STATUS_LABELS[check.status];
+          return (
+            <li key={check.rule_id} className="border-rule flex flex-col gap-1 border-b py-3">
+              <span className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+                <span className="type-label">{rule?.title ?? check.rule_id}</span>
+                <StatusIndicator tone={status.tone} label={status.label} />
+              </span>
+              <span className="type-small text-ink-2">{check.detail}</span>
+              <span className="type-small text-muted">{KIND_LABELS[check.kind].decidedBy}</span>
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  );
+}
+
+// ---------------------------------------------------------------------------
 // metadata
 // ---------------------------------------------------------------------------
 
@@ -552,6 +630,20 @@ function Metadata({ video }: { video: Video }) {
         result.is_test_provider
           ? "Test provider (not Amazon Nova)"
           : (result.model_id ?? "Not reported"),
+      ],
+      [
+        "Policy",
+        result.policy ? (
+          <Link
+            key="p"
+            href={`/policies/${result.policy.policy_id}`}
+            className="underline-offset-4 hover:underline"
+          >
+            {result.policy.name} v{result.policy.version}
+          </Link>
+        ) : (
+          "Baseline (four fixed categories)"
+        ),
       ],
       ["Prompt", result.prompt_version ?? "Not reported"],
       [
@@ -716,6 +808,7 @@ export function VideoWorkspace({ projectId, videoId }: { projectId: string; vide
           <OutcomeNotice video={video} readOnly={readOnly} />
         </div>
         <div className="flex min-w-0 flex-col gap-8 lg:col-start-2 lg:row-span-2 lg:row-start-1">
+          {video.result?.policy ? <PolicyChecks policy={video.result.policy} /> : null}
           {video.result ? (
             <FindingsRail
               video={video}
@@ -752,7 +845,9 @@ export function VideoWorkspace({ projectId, videoId }: { projectId: string; vide
           </div>
         </div>
         <div className="flex min-w-0 flex-col gap-8 lg:col-start-1">
-          {selected ? <FindingDetail finding={selected} /> : null}
+          {selected ? (
+            <FindingDetail finding={selected} policy={video.result?.policy ?? null} />
+          ) : null}
           <Metadata video={video} />
         </div>
       </div>
