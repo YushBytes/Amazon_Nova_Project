@@ -102,8 +102,24 @@ export const resultPolicySchema = z.object({
         "not_checked",
       ]),
       detail: z.string(),
+      evidence: z.optional(
+        z.array(
+          z.object({
+            document_id: z.string(),
+            filename: z.string(),
+            version: count,
+            page: z.int(),
+            start: count,
+            end: count,
+            text: z.string(),
+            score: opt(z.number()),
+            excerpt: opt(z.string()),
+          }),
+        ),
+      ),
     }),
   ),
+  guidance_unavailable: z.optional(z.boolean()),
 });
 
 export const resultViewSchema = z.object({

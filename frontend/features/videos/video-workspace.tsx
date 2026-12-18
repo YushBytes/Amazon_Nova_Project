@@ -12,6 +12,7 @@ import { StatusIndicator } from "@/components/ui/status-indicator";
 import { ApiError, describeError } from "@/lib/api/client";
 import type { Finding, ResultPolicy, Video } from "@/lib/api/videos";
 import { KIND_LABELS, STATUS_LABELS } from "@/features/policies/labels";
+import { CitationQuote } from "@/features/knowledge/knowledge";
 import { cn } from "@/lib/utils/cn";
 import { formatDateTime } from "@/features/projects/format";
 import { useProject } from "@/features/projects/queries";
@@ -559,7 +560,7 @@ function FindingDetail({ finding, policy }: { finding: Finding; policy: ResultPo
 // policy outcomes
 // ---------------------------------------------------------------------------
 
-function PolicyChecks({ policy }: { policy: ResultPolicy }) {
+function PolicyChecks({ policy, projectId }: { policy: ResultPolicy; projectId: string }) {
   const rules = new Map(policy.rules.map((r) => [r.rule_id, r]));
   return (
     <section aria-labelledby="policy-checks-heading" className="flex flex-col gap-3">
@@ -591,10 +592,27 @@ function PolicyChecks({ policy }: { policy: ResultPolicy }) {
               </span>
               <span className="type-small text-ink-2">{check.detail}</span>
               <span className="type-small text-muted">{KIND_LABELS[check.kind].decidedBy}</span>
+              {check.evidence?.length ? (
+                <div className="mt-2 flex flex-col gap-2">
+                  <span className="type-caption text-muted">From your guidelines</span>
+                  {check.evidence.map((p) => (
+                    <CitationQuote
+                      key={`${p.document_id}:${p.start}`}
+                      passage={p}
+                      projectId={projectId}
+                    />
+                  ))}
+                </div>
+              ) : null}
             </li>
           );
         })}
       </ul>
+      {policy.guidance_unavailable ? (
+        <p className="type-small text-muted">
+          Guideline citations could not be retrieved for this result.
+        </p>
+      ) : null}
     </section>
   );
 }
@@ -808,7 +826,9 @@ export function VideoWorkspace({ projectId, videoId }: { projectId: string; vide
           <OutcomeNotice video={video} readOnly={readOnly} />
         </div>
         <div className="flex min-w-0 flex-col gap-8 lg:col-start-2 lg:row-span-2 lg:row-start-1">
-          {video.result?.policy ? <PolicyChecks policy={video.result.policy} /> : null}
+          {video.result?.policy ? (
+            <PolicyChecks policy={video.result.policy} projectId={projectId} />
+          ) : null}
           {video.result ? (
             <FindingsRail
               video={video}

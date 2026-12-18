@@ -19,11 +19,6 @@ import { useProject } from "./queries";
 
 const PLANNED: ReadonlyArray<{ title: string; phase: string; description: string }> = [
   {
-    title: "Knowledge base",
-    phase: "Phase 5",
-    description: "Brand guidelines and reference documents for context.",
-  },
-  {
     title: "Findings and corrections",
     phase: "Phase 8",
     description: "Review findings and approve corrected versions.",
@@ -32,7 +27,7 @@ const PLANNED: ReadonlyArray<{ title: string; phase: string; description: string
 ];
 
 /** Loads one project and renders `children` with it, or the right state. */
-function WithProject({
+export function WithProject({
   projectId,
   children,
 }: {
@@ -83,10 +78,17 @@ function WithProject({
   );
 }
 
-function ProjectNav({ project, current }: { project: Project; current: "overview" | "settings" }) {
+export function ProjectNav({
+  project,
+  current,
+}: {
+  project: Project;
+  current: "overview" | "knowledge" | "settings";
+}) {
   const base = `/projects/${project.project_id}`;
   const tabs = [
     { key: "overview", label: "Overview", href: base },
+    { key: "knowledge", label: "Knowledge", href: `${base}/knowledge` },
     { key: "settings", label: "Settings", href: `${base}/settings` },
   ] as const;
   return (
@@ -110,7 +112,7 @@ function ProjectNav({ project, current }: { project: Project; current: "overview
   );
 }
 
-function StateNotice({ project }: { project: Project }) {
+export function StateNotice({ project }: { project: Project }) {
   if (project.access === "assigned") {
     return (
       <p className="type-small border-info text-ink-2 mb-6 border-l-2 pl-3">

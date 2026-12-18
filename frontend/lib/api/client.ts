@@ -46,7 +46,7 @@ export interface RequestOptions<T> {
   /** Runtime contract for the body (a Zod schema). A mismatch is an error, never a guess. */
   schema: Schema<T>;
   method?: "GET" | "POST" | "PATCH" | "DELETE";
-  /** Sent as JSON. */
+  /** Sent as JSON, or as multipart when it is FormData (the browser sets the boundary). */
   body?: unknown;
   /** Cancels the request; the caller owns it (abort on unmount). */
   signal?: AbortSignal;
@@ -131,7 +131,8 @@ async function send(
   const timeout = AbortSignal.timeout(timeoutMs);
   const combined = signal ? anySignal([signal, timeout]) : timeout;
   const headers: Record<string, string> = { Accept: "application/json" };
-  if (body !== undefined) headers["Content-Type"] = "application/json";
+  const multipart = typeof FormData !== "undefined" && body instanceof FormData;
+  if (body !== undefined && !multipart) headers["Content-Type"] = "application/json";
   if (method !== "GET") {
     // Session-bound CSRF token, held in memory only (never storage or URLs).
     const csrf = getCsrfToken();
@@ -141,7 +142,7 @@ async function send(
     return await fetch(new URL(path, baseUrl), {
       method,
       headers,
-      body: body === undefined ? undefined : JSON.stringify(body),
+      body: body === undefined ? undefined : multipart ? body : JSON.stringify(body),
       signal: combined,
       cache: "no-store",
       // The session is an HttpOnly cookie on the API origin; JavaScript never
@@ -196,7 +197,7 @@ export async function request<T>(
 /** A request whose success has no body (204). */
 export async function requestNoContent(
   path: string,
-  options: { method: "POST"; signal?: AbortSignal; baseUrl?: string },
+  options: { method: "POST" | "DELETE"; signal?: AbortSignal; baseUrl?: string },
 ): Promise<void> {
   const response = await send(path, options);
   if (!response.ok) throw await errorFromResponse(response);
