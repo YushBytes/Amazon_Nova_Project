@@ -57,6 +57,7 @@ from rate_limit import RateLimitMiddleware, build_credential_rules
 from remediation_routes import router as remediation_router
 from video_routes import router as video_router
 from policy_routes import router as policy_router
+from document_routes import router as document_router
 from source_store import SourceMissing, SourceStoreError
 from video_repo import OwnershipUnknown
 
@@ -259,6 +260,7 @@ app.include_router(projects_router)
 app.include_router(remediation_router)
 app.include_router(video_router)
 app.include_router(policy_router)
+app.include_router(document_router)
 
 
 # ---------------------------------------------------------------------------

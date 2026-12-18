@@ -669,6 +669,13 @@ class FakeCollection:
 
         return Result()
 
+    async def find_one_and_delete(self, query):
+        for doc in self.docs:
+            if self._matches(doc, query):
+                self.docs.remove(doc)
+                return doc
+        return None
+
     async def insert_many(self, documents):
         for document in documents:
             await self.insert_one(document)
@@ -779,7 +786,7 @@ def fake_db(monkeypatch):
     # connection timeout rather than an assertion.
     for module_name in ("auth", "video_repo", "db_init", "remediation_repo",
                         "sessions", "project_repo", "frame_store", "job_slots",
-                        "policy_repo"):
+                        "policy_repo", "document_repo"):
         if module_name in sys.modules:
             monkeypatch.setattr(
                 sys.modules[module_name], "get_database", _get_database, raising=False

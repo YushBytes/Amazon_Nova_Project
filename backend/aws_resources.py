@@ -90,6 +90,8 @@ RAW_PREFIX = "raw"
 #                        reconstruction.
 REMEDIATION_ASSET_PREFIX = "remediation-assets"
 REMEDIATED_PREFIX = "remediated"
+# Upgrade Phase 5: uploaded guideline documents (document_routes / document_ingest).
+DOCUMENT_PREFIX = "documents"
 
 # Upgrade Phase 3. The ONLY prefix a browser may write to, through a presigned
 # POST policy pinned to one exact key. Objects here are untrusted staging
@@ -107,6 +109,7 @@ MANAGED_PREFIXES = (
     RAW_PREFIX,
     REMEDIATION_ASSET_PREFIX,
     REMEDIATED_PREFIX,
+    DOCUMENT_PREFIX,
 )
 
 
@@ -212,6 +215,7 @@ __all__ = (
     "INCOMING_PREFIX",
     "incoming_key",
     "MANAGED_PREFIXES",
+    "DOCUMENT_PREFIX",
     "RAW_PREFIX",
     "SOURCE_PREFIX",
     "aws_region",

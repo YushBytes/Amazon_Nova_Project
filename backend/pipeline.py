@@ -666,10 +666,11 @@ async def _run_claimed(record, claim_id, monitor, provider, work_dir: Path) -> d
             "policy_id": policy.policy_id, "version": policy.version, "name": policy.name,
             "content_sha256": policy.content_sha256,
             "rules": [{k: r.get(k) for k in ("rule_id", "kind", "title", "category",
-                                            "severity", "check", "value")}
+                                            "severity", "check", "value", "description")}
                       for r in version_doc["rules"]],
             "rule_checks": brand_policy.evaluate(version_doc["rules"], media.as_fields(), rows),
         }
+        await _attach_guidance(policy_summary, owner, record.get("project_id"))
 
     # --- publish (the ONLY write that changes what a client is shown) ---------
     previous = record.get("published_attempt")
@@ -719,6 +720,39 @@ async def _run_claimed(record, claim_id, monitor, provider, work_dir: Path) -> d
     logger.info("Published attempt %d of %s (previous %s): %d frame(s), %d reused",
                 attempt, video_id, previous, len(frames), tally["reused"])
     return {"video_id": video_id, "state": JobState.COMPLETED.value, **usage_fields}
+
+
+GUIDANCE_PER_RULE = 2
+
+
+async def _attach_guidance(summary: dict, owner: str, project_id: str | None) -> None:
+    """Cite the project's indexed guideline passages for each rule (Phase 5).
+
+    Retrieval only - no model call - with the rule's own title and
+    description as the query, inside the owner's project. A rule with no
+    passage above the relevance threshold gets none (never a weak match), and
+    a retrieval failure marks the result `guidance_unavailable` rather than
+    failing an analysis that is otherwise complete.
+    """
+    summary["guidance_unavailable"] = False
+    if not project_id:
+        return
+    try:
+        import document_routes
+
+        rules = {r["rule_id"]: r for r in summary["rules"]}
+        for check in summary["rule_checks"]:
+            rule = rules.get(check["rule_id"]) or {}
+            text = " ".join(filter(None, (rule.get("title"), rule.get("description"))))
+            hits = await document_routes.search(owner, project_id, text, GUIDANCE_PER_RULE)
+            check["evidence"] = [
+                {k: h.get(k) for k in ("document_id", "filename", "version", "page", "start",
+                                       "end", "text", "score", "excerpt")} for h in hits]
+    except Exception:
+        logger.warning("Guideline retrieval failed; publishing without citations")
+        summary["guidance_unavailable"] = True
+        for check in summary["rule_checks"]:
+            check.pop("evidence", None)
 
 
 def _detection_doc(detection) -> dict:

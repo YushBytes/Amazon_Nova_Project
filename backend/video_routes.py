@@ -132,6 +132,19 @@ class PolicyRuleView(BaseModel):
     value: float | str | None = None
 
 
+class CitationView(BaseModel):
+    """A guideline passage retrieved for a rule (Phase 5): where it is, exactly."""
+    document_id: str
+    filename: str
+    version: int
+    page: int
+    start: int
+    end: int
+    text: str
+    score: float | None = None
+    excerpt: str | None = None
+
+
 class RuleCheckView(BaseModel):
     rule_id: str
     kind: Literal["prohibited_visual", "required_visual", "media", "audio_content"]
@@ -139,6 +152,9 @@ class RuleCheckView(BaseModel):
     status: Literal["findings", "no_findings", "observed", "not_observed",
                     "passed", "failed", "not_checked"]
     detail: str
+    # Guideline passages supporting the rule, if the project has any that
+    # clear the relevance threshold. Empty is "no supporting passage".
+    evidence: list[CitationView] = []
 
 
 class ResultPolicyView(BaseModel):
@@ -149,6 +165,7 @@ class ResultPolicyView(BaseModel):
     content_sha256: str
     rules: list[PolicyRuleView]
     rule_checks: list[RuleCheckView]
+    guidance_unavailable: bool = False
 
 
 class ResultView(BaseModel):

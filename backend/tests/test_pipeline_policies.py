@@ -174,3 +174,48 @@ def test_the_api_shows_the_pinned_policy_outcomes_and_finding_rules(clip, fake_d
         "findings", "observed", "failed", "not_checked"}
     findings = client.get(f"/videos/{vid}/findings", headers=alice).json()["items"]
     assert findings and {f["rule_id"] for f in findings} == {v1["rules"][0]["rule_id"]}
+
+
+def test_rule_outcomes_cite_the_projects_guideline_passages(clip, fake_db, fake_s3):
+    """Phase 5: each rule is matched against the project's indexed guidelines
+    (retrieval only, no model call); unrelated rules get no citation."""
+    import document_ingest
+    import document_repo
+    from pdfs import GUIDELINES, make_pdf
+
+    pid, policy, v1, vid = _setup(clip, fake_db)
+
+    async def add_guidelines():
+        data = make_pdf(GUIDELINES)
+        key = document_ingest.document_key(pid, "doc_00000000000000aa", "pdf")
+        fake_s3.put_object(Bucket="test-bucket", Key=key, Body=data)
+        await document_repo.create(owner=OWNER, project_id=pid, filename="guide.pdf", ext="pdf",
+                                   size=len(data), sha256="x", s3_bucket="test-bucket", s3_key=key,
+                                   document_id="doc_00000000000000aa")
+        assert await document_ingest.ingest_one()
+
+    anyio.run(add_guidelines)
+    anyio.run(pipeline.submit, vid)
+    _run(vid)
+    checks = {c["rule_id"]: c for c in
+              anyio.run(video_repo.get_video, vid)["published"]["policy"]["rule_checks"]}
+    rival = checks[v1["rules"][0]["rule_id"]]["evidence"]   # "No rival logos ... soft-drink logo"
+    assert rival and rival[0]["filename"] == "guide.pdf" and rival[0]["page"] in (1, 2)
+    profanity = checks[v1["rules"][3]["rule_id"]]["evidence"]  # nothing about profanity
+    assert profanity == []
+
+
+def test_a_retrieval_failure_never_fails_a_complete_analysis(clip, fake_db, monkeypatch):
+    import document_routes
+
+    _, _, _, vid = _setup(clip, fake_db)
+
+    async def broken(*_a, **_k):
+        raise RuntimeError("index unavailable")
+
+    monkeypatch.setattr(document_routes, "search", broken)
+    anyio.run(pipeline.submit, vid)
+    assert _run(vid)["state"] == "completed"
+    policy = anyio.run(video_repo.get_video, vid)["published"]["policy"]
+    assert policy["guidance_unavailable"] is True
+    assert all("evidence" not in c for c in policy["rule_checks"])

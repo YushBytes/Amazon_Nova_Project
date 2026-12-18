@@ -35,6 +35,10 @@ export interface Body_upload_asset_remediations__remediation_id__asset_post {
   file: Blob;
 }
 
+export interface Body_upload_document_projects__project_id__documents_post {
+  file: Blob;
+}
+
 export interface CapabilityResponse {
   remediation_enabled: boolean;
   proposals_supported: boolean;
@@ -54,6 +58,18 @@ export interface CapabilityResponse {
   verification_policy?: string | null;
 }
 
+export interface CitationView {
+  document_id: string;
+  filename: string;
+  version: number;
+  page: number;
+  start: number;
+  end: number;
+  text: string;
+  score?: number | null;
+  excerpt?: string | null;
+}
+
 export interface CostView {
   basis: "operator_prices" | "unknown";
   estimated_usd?: number | null;
@@ -61,6 +77,28 @@ export interface CostView {
 
 export interface DecisionRequest {
   note?: string | null;
+}
+
+export interface DocumentList {
+  items: Array<DocumentView>;
+  max_documents: number;
+}
+
+export interface DocumentView {
+  document_id: string;
+  project_id: string;
+  filename: string;
+  size_bytes: number;
+  state: "queued" | "parsing" | "indexed" | "failed";
+  version: number;
+  error?: string | null;
+  pages?: number | null;
+  pages_without_text?: number | null;
+  chunk_count?: number | null;
+  suggestions?: Array<SuggestionView>;
+  created_at: string;
+  updated_at: string;
+  indexed_at?: string | null;
 }
 
 export interface FindingPage {
@@ -135,6 +173,24 @@ export interface MediaView {
   codec?: string | null;
   rotation?: number;
   has_audio?: boolean;
+}
+
+export interface PassagePage {
+  document_id: string;
+  version: number;
+  items: Array<PassageView>;
+}
+
+export interface PassageView {
+  document_id: string;
+  filename: string;
+  version: number;
+  page: number;
+  start: number;
+  end: number;
+  text: string;
+  score?: number | null;
+  excerpt?: string | null;
 }
 
 export interface PasswordChange {
@@ -263,6 +319,7 @@ export interface ResultPolicyView {
   content_sha256: string;
   rules: Array<PolicyRuleView>;
   rule_checks: Array<RuleCheckView>;
+  guidance_unavailable?: boolean;
 }
 
 export interface ResultView {
@@ -291,6 +348,7 @@ export interface RuleCheckView {
   kind: "prohibited_visual" | "required_visual" | "media" | "audio_content";
   status: "findings" | "no_findings" | "observed" | "not_observed" | "passed" | "failed" | "not_checked";
   detail: string;
+  evidence?: Array<CitationView>;
 }
 
 export interface RuleCounts {
@@ -314,6 +372,13 @@ export interface RulesBody {
   rules: Array<Record<string, unknown>>;
 }
 
+export interface SearchResult {
+  query: string;
+  abstained: boolean;
+  items: Array<PassageView>;
+  min_score: number;
+}
+
 export interface SessionResponse {
   user: AccountResponse;
   csrf_token: string;
@@ -324,6 +389,12 @@ export interface SignupRequest {
   email: string;
   password: string;
   display_name: string;
+}
+
+export interface SuggestionView {
+  kind: "prohibited_visual" | "required_visual";
+  text: string;
+  page: number;
 }
 
 export interface UploadComplete {

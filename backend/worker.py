@@ -242,8 +242,22 @@ class Worker:
             if video_id and await self._run_job(video_id):
                 return True
 
-        # Video jobs first; then one remediation reconstruction (Phase 9).
-        return await self._run_remediation()
+        # Video jobs first; then one remediation reconstruction (Phase 9);
+        # then one guideline document (Phase 5).
+        if await self._run_remediation():
+            return True
+        return await self._run_document()
+
+    async def _run_document(self) -> bool:
+        if self.stopping:
+            return False
+        import document_ingest
+
+        try:
+            return await document_ingest.ingest_one()
+        except Exception:
+            logger.exception("Document ingestion failed")
+            return False
 
     async def _beat(self) -> None:
         try:

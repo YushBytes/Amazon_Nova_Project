@@ -109,6 +109,8 @@
         "  (Phase 9). NOTHING grants write access that could reach an existing",
         "  sources/ object under a different video's id: every key is built",
         "  from a server-minted id in aws_resources.py.",
+        "Phase 5: documents/* - document_routes.py stores an uploaded guideline",
+        "  document; document_ingest.py (worker) reads it back to index it.",
         "Scoped to the three prefixes in use so the role cannot touch anything",
         "else in the bucket. The prefixes are defined in",
         "backend/aws_resources.py MANAGED_PREFIXES; adding one there means",
@@ -125,7 +127,8 @@
         "arn:aws:s3:::${S3_BUCKET_NAME}/frames/*",
         "arn:aws:s3:::${S3_BUCKET_NAME}/raw/*",
         "arn:aws:s3:::${S3_BUCKET_NAME}/remediation-assets/*",
-        "arn:aws:s3:::${S3_BUCKET_NAME}/remediated/*"
+        "arn:aws:s3:::${S3_BUCKET_NAME}/remediated/*",
+        "arn:aws:s3:::${S3_BUCKET_NAME}/documents/*"
       ]
     },
     {
@@ -150,7 +153,9 @@
         "Phase 3: incoming/* - finalization, cancellation and the upload sweep",
         "remove untrusted staging copies; never a finalized source.",
         "Phase 3: frames/* - images of SUPERSEDED attempts, after a newer",
-        "attempt is published. A published attempt's frames are never deleted."
+        "attempt is published. A published attempt's frames are never deleted.",
+        "Phase 5: documents/* - the owner deletes a guideline document, or its",
+        "database record could not be written after the upload."
       ],
       "Effect": "Allow",
       "Action": "s3:DeleteObject",
@@ -159,7 +164,8 @@
         "arn:aws:s3:::${S3_BUCKET_NAME}/remediation-assets/*",
         "arn:aws:s3:::${S3_BUCKET_NAME}/remediated/*",
         "arn:aws:s3:::${S3_BUCKET_NAME}/incoming/*",
-        "arn:aws:s3:::${S3_BUCKET_NAME}/frames/*"
+        "arn:aws:s3:::${S3_BUCKET_NAME}/frames/*",
+        "arn:aws:s3:::${S3_BUCKET_NAME}/documents/*"
       ]
     },
     {

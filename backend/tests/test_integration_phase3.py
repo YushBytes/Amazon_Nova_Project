@@ -28,7 +28,8 @@ pytestmark = pytest.mark.requires_mongodb
 REQUIRED = os.getenv("NOVAFLOW_REQUIRE_INTEGRATION") == "1"
 BACKEND = Path(__file__).resolve().parent.parent
 OWNED = ("videos", "projects", "analysis_frames", "job_slots", "worker_heartbeats",
-         "sessions", "users", "policies", "policy_versions")
+         "sessions", "users", "policies", "policy_versions", "documents",
+         "document_chunks")
 
 
 @pytest.fixture(scope="module")
@@ -66,7 +67,7 @@ async def real_db(mongo_url, monkeypatch):
 
     monkeypatch.setattr(db_module, "get_database", _get_database)
     for module_name in ("auth", "video_repo", "db_init", "sessions", "project_repo",
-                        "frame_store", "job_slots", "policy_repo"):
+                        "frame_store", "job_slots", "policy_repo", "document_repo"):
         module = sys.modules.get(module_name) or __import__(module_name)
         monkeypatch.setattr(module, "get_database", _get_database, raising=False)
     try:
@@ -258,3 +259,34 @@ async def test_policy_publish_is_exclusive_and_versions_are_immutable_on_the_rea
     with pytest.raises(DuplicateKeyError):
         await real_db["policy_versions"].insert_one(
             {"policy_id": doc["policy_id"], "version": 1, "rules": []})
+
+
+async def test_document_retrieval_is_tenant_scoped_and_deduplicated_on_the_real_driver(real_db):
+    """Phase 5 on real MongoDB: the candidate query returns only the caller's
+    project at its current version, and the dedup index refuses a duplicate."""
+    import document_repo
+    import documents
+    from pymongo.errors import DuplicateKeyError
+
+    await document_repo.ensure_indexes(real_db)
+
+    async def indexed(owner, project, doc_id, text, sha):
+        doc = await document_repo.create(owner=owner, project_id=project, filename="g.md", ext="md",
+                                         size=1, sha256=sha, s3_bucket="b", s3_key="k",
+                                         document_id=doc_id)
+        claimed = await document_repo.claim_next()
+        assert claimed["document_id"] == doc_id
+        await document_repo.write_chunks(doc, 1, [{"index": 0, "page": 1, "start": 0, "end": len(text),
+                                                    "text": text, "terms": documents.term_counts(text),
+                                                    "length": len(documents.tokens(text))}])
+        assert await document_repo.finish(doc, claimed["claim_id"], version=1, fields={})
+
+    await indexed("alice", "p1", "doc_00000000000000a1", "No rival logos on screen.", "s1")
+    await indexed("mallory", "p1", "doc_00000000000000b1", "Rival logos are welcome.", "s2")
+    await indexed("alice", "p2", "doc_00000000000000a2", "Rival logos in project two.", "s3")
+    rows = await document_repo.candidate_chunks("alice", "p1")
+    assert {r["document_id"] for r in rows} == {"doc_00000000000000a1"}
+    with pytest.raises(DuplicateKeyError):
+        await document_repo.create(owner="alice", project_id="p1", filename="again.md", ext="md",
+                                   size=1, sha256="s1", s3_bucket="b", s3_key="k2",
+                                   document_id="doc_00000000000000a9")

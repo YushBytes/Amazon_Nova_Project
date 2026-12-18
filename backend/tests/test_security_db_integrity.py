@@ -158,6 +158,7 @@ async def test_initialize_database_on_a_clean_database(fake_db):
         "session_indexes": True,
         "project_indexes": True,
         "policy_indexes": True,
+        "document_indexes": True,
         "user_index": True,
         "pipeline_indexes": True,
         "frame_indexes": True,
