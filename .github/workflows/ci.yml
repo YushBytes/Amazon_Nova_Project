@@ -107,6 +107,11 @@ jobs:
           # own guards require the name to contain "test" and the host to be
           # loopback, and it drops only the two collections it owns.
           MONGODB_TEST_URL: mongodb://localhost:27017/novaflow_pytest
+          # Upgrade Phase 3: a missing FFmpeg or MongoDB FAILS the Phase 3
+          # integration tests instead of skipping them (backend/tests/media.py,
+          # test_integration_phase3.py, test_worker_processes.py). The worker
+          # process tests also start Moto (moto_server, from the dev lock).
+          NOVAFLOW_REQUIRE_INTEGRATION: "1"
         run: |
           python -m pytest tests -q --cov=. --cov-branch --cov-report=term-missing
 
@@ -224,6 +229,23 @@ jobs:
           --health-retries 10
     env:
       NEXT_TELEMETRY_DISABLED: "1"
+      # Upgrade Phase 3. Shared by the API started below AND the worker
+      # processes the video journeys start and kill themselves
+      # (frontend/e2e/integration/pipeline.ts). Storage is a Moto S3 server
+      # and inference is the labelled fixture adapter: no AWS, no Bedrock.
+      MONGODB_URL: mongodb://localhost:27017
+      MONGODB_DB_NAME: novaflow_e2e_test
+      S3_ENDPOINT_URL: http://127.0.0.1:5000
+      S3_BUCKET_NAME: novaflow-e2e
+      AWS_ACCESS_KEY_ID: test
+      AWS_SECRET_ACCESS_KEY: test
+      AWS_REGION: us-east-1
+      AWS_DEFAULT_REGION: us-east-1
+      ANALYSIS_PROVIDER: fixture
+      ANALYSIS_FIXTURE_SCENARIO: by_filename
+      JOB_EXECUTION_MODE: worker
+      E2E_PYTHON: python
+      E2E_UPLOAD_ORIGIN: http://127.0.0.1:5000
     steps:
       - name: Check out the repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -233,15 +255,33 @@ jobs:
         with:
           python-version: "3.11"
           cache: pip
-          cache-dependency-path: backend/requirements.lock
+          cache-dependency-path: backend/requirements-dev.lock
 
       - name: Install the backend
-        run: pip install --require-hashes -r backend/requirements.lock
+        # The dev lock: it adds Moto, the S3 stand-in (hash-checked like the rest).
+        run: pip install --require-hashes -r backend/requirements-dev.lock
+
+      - name: Install FFmpeg
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ffmpeg
+          ffmpeg -version | head -1
+
+      - name: Start the S3 stand-in (Moto)
+        run: |
+          nohup moto_server -H 127.0.0.1 -p 5000 > "$RUNNER_TEMP/moto.log" 2>&1 &
+          for _ in $(seq 1 30); do
+            python -c "import boto3; boto3.client('s3', endpoint_url='http://127.0.0.1:5000').create_bucket(Bucket='novaflow-e2e')" && exit 0
+            sleep 1
+          done
+          cat "$RUNNER_TEMP/moto.log"
+          exit 1
 
       - name: Start the backends
-        # Development mode: an ephemeral JWT key, inline job execution. The
-        # journeys use accounts, sessions, projects and health only, all in
-        # MongoDB - no AWS call is made.
+        # Development mode, ephemeral JWT key, `worker` execution: the API only
+        # queues; the video journeys start and kill their own worker processes.
+        # Storage is Moto and inference is the fixture adapter (job env above):
+        # no AWS or Bedrock call is made.
         #
         # Every test account comes from this one runner address, so the
         # per-ADDRESS sign-in/sign-up limits are raised for this test server
@@ -253,7 +293,7 @@ jobs:
           MONGODB_DB_NAME: novaflow_e2e_test
           RECOVER_JOBS_ON_STARTUP: "false"
         run: |
-          MONGODB_URL=mongodb://localhost:27017 RATE_LIMIT_LOGIN=300/minute RATE_LIMIT_SIGNUP=300/minute \
+          RATE_LIMIT_LOGIN=300/minute RATE_LIMIT_SIGNUP=300/minute \
             nohup python -m uvicorn app:app --host 127.0.0.1 --port 8000 > "$RUNNER_TEMP/backend.log" 2>&1 &
           MONGODB_URL="mongodb://127.0.0.1:1/?serverSelectionTimeoutMS=2000" \
             nohup python -m uvicorn app:app --host 127.0.0.1 --port 8001 > "$RUNNER_TEMP/broken-backend.log" 2>&1 &
@@ -296,5 +336,6 @@ jobs:
             frontend/test-results/
             ${{ runner.temp }}/backend.log
             ${{ runner.temp }}/broken-backend.log
+            ${{ runner.temp }}/moto.log
           if-no-files-found: ignore
           retention-days: 7

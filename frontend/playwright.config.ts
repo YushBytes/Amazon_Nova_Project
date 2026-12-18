@@ -42,6 +42,11 @@ export default defineConfig({
     url: "http://localhost:3000",
     reuseExistingServer: !process.env.CI,
     timeout: 240_000,
-    env: { NEXT_PUBLIC_API_URL: API_URL, NEXT_TELEMETRY_DISABLED: "1" },
+    env: {
+      NEXT_PUBLIC_API_URL: API_URL,
+      // Upgrade Phase 3: the storage origin the CSP lets uploads reach (Moto in CI).
+      NEXT_PUBLIC_UPLOAD_ORIGIN: process.env.E2E_UPLOAD_ORIGIN ?? "",
+      NEXT_TELEMETRY_DISABLED: "1",
+    },
   },
 });

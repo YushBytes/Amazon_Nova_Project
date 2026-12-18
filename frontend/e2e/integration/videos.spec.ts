@@ -1,0 +1,293 @@
+import { expect, test, type Page } from "@playwright/test";
+import AxeBuilder from "@axe-core/playwright";
+import type { ChildProcess } from "node:child_process";
+import { apiFromPage, createProject, signOut, signUp, uniqueEmail, uniqueName } from "./helpers";
+import { killWorker, makeClip, makeFakeVideo, makeFile, snap, startWorker } from "./pipeline";
+
+// UPGRADE PHASE 3 - real pipeline journeys.
+//
+// REAL: the production Next build, FastAPI, MongoDB, FFmpeg (probing and
+// extraction), the worker processes, sessions, CSRF, ownership and every
+// state transition. SUBSTITUTED, and labelled as such: storage is a Moto S3
+// server (not AWS), and inference is the fixture adapter - its findings are
+// scripted and the UI says "Test provider - not Amazon Nova". No step reaches
+// AWS or Bedrock. Serial: these journeys own the only worker process.
+
+test.describe.configure({ mode: "serial" });
+test.setTimeout(180_000);
+
+let worker: ChildProcess | null = null;
+test.beforeAll(() => {
+  worker = startWorker();
+});
+test.afterAll(async () => {
+  await killWorker(worker);
+});
+
+async function uploadVia(page: Page, file: string, action: "Upload and analyze" | "Upload only") {
+  await page.getByRole("button", { name: "Upload video" }).click();
+  await page.locator('input[type="file"]').setInputFiles(file);
+  await page.getByRole("button", { name: action }).click();
+  await expect(page).toHaveURL(/\/videos\/vid_[0-9a-f]{16}$/, { timeout: 60_000 });
+  return new URL(page.url()).pathname.split("/").pop()!;
+}
+
+async function waitForStatus(page: Page, label: string, timeout = 90_000) {
+  // The status beside the page title (StatusIndicator in WorkspaceHeader).
+  await expect(page.getByRole("main").getByText(label, { exact: true }).first()).toBeVisible({
+    timeout,
+  });
+}
+
+test("upload, follow real processing, inspect evidence, and recover state on reload", async ({
+  page,
+}) => {
+  await signUp(page, uniqueEmail("p3-main"));
+  const projectId = await createProject(page, uniqueName("Launch"));
+  await expect(page.getByText("No videos yet")).toBeVisible();
+  await snap(page, "01-empty-library");
+
+  await page.getByRole("button", { name: "Upload video" }).click();
+  await page.locator('input[type="file"]').setInputFiles(makeClip("launch-cut.mp4", 4));
+  await expect(page.getByLabel("Preview of launch-cut.mp4")).toBeVisible();
+  await snap(page, "02-selected-preview");
+  await page.getByRole("button", { name: "Upload and analyze" }).click();
+  await expect(page).toHaveURL(/\/videos\/vid_[0-9a-f]{16}$/, { timeout: 60_000 });
+
+  // Real backend state as it moves; the test provider is labelled on arrival.
+  await waitForStatus(page, "Analysed");
+  await expect(page.getByText("Test provider — not Amazon Nova")).toBeVisible();
+  await expect(page.getByText(/From attempt 1, 4 sampled frames/)).toBeVisible();
+  await snap(page, "05-completed-workspace");
+
+  // Jump to evidence: the player seeks to the finding and the region appears
+  // over the content rectangle.
+  await page.getByRole("button", { name: /0:01.*Competitor branding/ }).click();
+  const player = page.locator("video[aria-label^='Video:']");
+  await expect
+    .poll(() => player.evaluate((v: HTMLVideoElement) => Math.round(v.currentTime)))
+    .toBe(1);
+  const frame = page.getByRole("img", { name: "Analysed frame at 0:01" });
+  await expect(frame).toBeVisible();
+  await expect(page.getByText("0.90 (model-reported, uncalibrated)")).toBeVisible();
+
+  // The overlay on the analysed frame sits where FIXTURE_BOX says, measured
+  // in real rendered pixels against the image's content rectangle.
+  const geometry = await page.evaluate(() => {
+    const img = document.querySelector<HTMLImageElement>("img[alt='Analysed frame at 0:01']")!;
+    const box = img.parentElement!.querySelector<HTMLElement>("[data-testid='finding-box']")!;
+    const i = img.getBoundingClientRect();
+    const b = box.getBoundingClientRect();
+    const scale = Math.min(i.width / img.naturalWidth, i.height / img.naturalHeight);
+    const cw = img.naturalWidth * scale;
+    const ch = img.naturalHeight * scale;
+    const cx = i.left + (i.width - cw) / 2;
+    const cy = i.top + (i.height - ch) / 2;
+    return {
+      xmin: ((b.left - cx) / cw) * 1000,
+      ymin: ((b.top - cy) / ch) * 1000,
+      xmax: ((b.right - cx) / cw) * 1000,
+      ymax: ((b.bottom - cy) / ch) * 1000,
+    };
+  });
+  expect(geometry.ymin).toBeCloseTo(120, -1);
+  expect(geometry.xmin).toBeCloseTo(560, -1);
+  expect(geometry.ymax).toBeCloseTo(420, -1);
+  expect(geometry.xmax).toBeCloseTo(900, -1);
+  await snap(page, "06-bounding-box-evidence");
+
+  // Filters narrow the real findings.
+  await page.getByRole("button", { name: "Unsafe content", exact: true }).click();
+  await expect(page.getByRole("button", { name: /0:02.*Unsafe content/ })).toBeVisible();
+  await expect(page.getByRole("button", { name: /0:01.*Competitor branding/ })).toHaveCount(0);
+  await snap(page, "07-findings-filtered");
+  await page.getByRole("button", { name: "Unsafe content", exact: true }).click();
+
+  // Keyboard only: focus a finding and press Enter.
+  await page.getByRole("button", { name: /0:02.*Unsafe content/ }).focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("heading", { name: "Unsafe content at 0:02" })).toBeVisible();
+  await expect(page.getByText("No single location reported")).toBeVisible();
+
+  // The workspace, with evidence open, passes axe and reflows at every width.
+  const workspaceAxe = await new AxeBuilder({ page })
+    .withTags(["wcag2a", "wcag2aa", "wcag22aa"])
+    .analyze();
+  expect(workspaceAxe.violations).toEqual([]);
+  for (const width of [1440, 1280, 1024, 768, 390, 320]) {
+    await page.setViewportSize({ width, height: 900 });
+    const overflow = await page.evaluate(
+      () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+    );
+    expect(overflow, `horizontal overflow at ${width}px`).toBeLessThanOrEqual(0);
+  }
+  await page.setViewportSize({ width: 1280, height: 720 });
+
+  // Reload: everything comes back from the server, nothing from memory.
+  await page.reload();
+  await waitForStatus(page, "Analysed");
+  await expect(page.getByRole("button", { name: /0:01.*Competitor branding/ })).toBeVisible();
+
+  // The library shows the real record with its first analysed frame.
+  await page.goto(`/projects/${projectId}`);
+  await expect(page.getByRole("link", { name: "launch-cut.mp4" })).toBeVisible();
+  await expect(page.getByText("Test provider")).toBeVisible();
+  await snap(page, "08-project-library");
+
+  const axe = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag22aa"]).analyze();
+  expect(axe.violations).toEqual([]);
+});
+
+test("invalid and unsupported inputs are rejected truthfully", async ({ page }) => {
+  await signUp(page, uniqueEmail("p3-invalid"));
+  await createProject(page, uniqueName("Inputs"));
+
+  // Refused in the browser: nothing is sent.
+  await page.getByRole("button", { name: "Upload video" }).click();
+  const posts: string[] = [];
+  page.on("request", (r) => r.method() === "POST" && posts.push(r.url()));
+  await page.locator('input[type="file"]').setInputFiles(makeFile("page.html", "<b>x</b>"));
+  await expect(page.getByText(/is not a supported video/)).toBeVisible();
+  expect(posts).toEqual([]);
+  await page.getByRole("button", { name: "Close upload" }).click();
+
+  // A video extension over non-video bytes: accepted as a file, refused by
+  // the real FFmpeg probe, and never sent to the model.
+  await uploadVia(page, makeFakeVideo("not-really.mp4"), "Upload and analyze");
+  await waitForStatus(page, "Analysis failed");
+  await expect(page.getByText(/could not be read as a video/)).toBeVisible();
+  await snap(page, "09-processing-failure");
+});
+
+test("a failed analysis recovers through the real retry operation", async ({ page }) => {
+  await signUp(page, uniqueEmail("p3-retry"));
+  await createProject(page, uniqueName("Retry"));
+  await uploadVia(page, makeClip("ad [fail-once].mp4", 3), "Upload and analyze");
+  await waitForStatus(page, "Analysis failed");
+  await expect(page.getByText("3 of 3 frames could not be analysed.")).toBeVisible();
+  await page.getByRole("button", { name: /Retry analysis \(attempt 2 of 3\)/ }).click();
+  await snap(page, "10-retry-state");
+  await waitForStatus(page, "Analysed");
+  await expect(page.getByText(/From attempt 2/)).toBeVisible();
+});
+
+test("a killed worker's job is recovered by a new worker process", async ({ page }) => {
+  await killWorker(worker);
+  worker = startWorker({ delayMs: 1500 });
+  await signUp(page, uniqueEmail("p3-crash"));
+  await createProject(page, uniqueName("Crash"));
+  await uploadVia(page, makeClip("long-take.mp4", 8), "Upload and analyze");
+  await expect(page.getByText(/[2-7] of 8 sampled frames analysed/)).toBeVisible({
+    timeout: 60_000,
+  });
+  await snap(page, "04-ai-analysis-progress");
+
+  // Crash: no shutdown handler, the lease is left to lapse (30s).
+  await killWorker(worker);
+  worker = startWorker({ delayMs: 50 });
+  await waitForStatus(page, "Analysed");
+  // The recovery stays on the record after completion, not only mid-run.
+  await expect(page.getByText("Restarted automatically 1× after a worker stopped")).toBeVisible();
+  await expect(page.getByText(/From attempt 2/)).toBeVisible();
+  await expect(page.getByText(/frames reused/)).toBeVisible();
+});
+
+test("another account cannot reach the video, its results, frames or media", async ({
+  page,
+  browser,
+}) => {
+  await signUp(page, uniqueEmail("p3-owner"));
+  const projectId = await createProject(page, uniqueName("Private"));
+  const videoId = await uploadVia(page, makeClip("private.mp4", 2), "Upload and analyze");
+  await waitForStatus(page, "Analysed");
+  await page.getByRole("button", { name: /0:01.*Competitor branding/ }).click();
+  const frameUrl = await page
+    .getByRole("img", { name: "Analysed frame at 0:01" })
+    .getAttribute("src");
+
+  const other = await browser.newContext();
+  const intruder = await other.newPage();
+  await signUp(intruder, uniqueEmail("p3-intruder"));
+  for (const path of [
+    `/videos/${videoId}`,
+    `/videos/${videoId}/findings`,
+    `/projects/${projectId}/videos`,
+  ]) {
+    const answer = await apiFromPage(intruder, "GET", path);
+    expect(answer.status, path).toBe(404);
+  }
+  for (const [method, path] of [
+    ["POST", `/videos/${videoId}/analysis/retry`],
+    ["POST", `/videos/${videoId}/analysis/cancel`],
+    ["DELETE", `/videos/${videoId}/upload`],
+  ] as const) {
+    expect((await apiFromPage(intruder, method, path)).status, path).toBe(404);
+  }
+  await intruder.goto(`/projects/${projectId}/videos/${videoId}`);
+  await expect(intruder.getByText(/no video at this address that you can open/)).toBeVisible();
+  await other.close();
+
+  // Signing out ends the owner's media grants (session-bound tokens).
+  const playback = await page.locator("video[aria-label^='Video:']").getAttribute("src");
+  await signOut(page);
+  const after = await page.request.get(playback!);
+  expect(after.status()).toBe(401);
+  expect((await page.request.get(frameUrl!)).status()).toBe(401);
+});
+
+test("an archived project blocks uploads and analysis but stays readable", async ({ page }) => {
+  await signUp(page, uniqueEmail("p3-archive"));
+  const projectId = await createProject(page, uniqueName("Archive"));
+  const videoId = await uploadVia(page, makeClip("kept.mp4", 2), "Upload only");
+  await expect(page.getByRole("button", { name: "Start analysis" })).toBeVisible();
+
+  await page.goto(`/projects/${projectId}`);
+  await page.getByRole("button", { name: "Archive" }).click();
+  await page
+    .getByRole("dialog")
+    .getByRole("button", { name: /Archive/ })
+    .click();
+  await expect(page.getByText(/nothing can be uploaded or analysed/)).toBeVisible();
+  await expect(page.getByRole("button", { name: "Upload video" })).toHaveCount(0);
+
+  const refused = await apiFromPage(page, "POST", `/videos/${videoId}/analysis`);
+  expect(refused.status).toBe(409);
+  await page.goto(`/projects/${projectId}/videos/${videoId}`);
+  await expect(page.getByRole("button", { name: "Start analysis" })).toHaveCount(0);
+});
+
+test("a storage connection failure during upload is reported, never faked", async ({ page }) => {
+  await signUp(page, uniqueEmail("p3-netfail"));
+  await createProject(page, uniqueName("Network"));
+  // Fault injection on the STORAGE leg only: the browser's POST to the bucket
+  // is dropped. Authentication, the API and the database stay real.
+  await page.route(/127\.0\.0\.1:5055|amazonaws\.com/, (route) => route.abort("connectionfailed"));
+  await page.getByRole("button", { name: "Upload video" }).click();
+  await page.locator('input[type="file"]').setInputFiles(makeClip("drop.mp4", 1));
+  await page.getByRole("button", { name: "Upload and analyze" }).click();
+  await expect(page.getByText(/Uploads cannot resume/)).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByRole("button", { name: "Start again and analyze" })).toBeVisible();
+  await snap(page, "11-upload-failure");
+});
+
+test.describe("mobile", () => {
+  test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+
+  test("upload and review on a phone-sized screen", async ({ page }) => {
+    await signUp(page, uniqueEmail("p3-mobile"));
+    await createProject(page, uniqueName("Mobile"));
+    await page.getByRole("button", { name: "Upload video" }).click();
+    await page.locator('input[type="file"]').setInputFiles(makeClip("phone.mp4", 2));
+    await snap(page, "12-mobile-upload");
+    await page.getByRole("button", { name: "Upload and analyze" }).click();
+    await expect(page).toHaveURL(/\/videos\//, { timeout: 60_000 });
+    await waitForStatus(page, "Analysed");
+    await page.getByRole("button", { name: /0:01.*Competitor branding/ }).click();
+    await expect(page.getByRole("img", { name: "Analysed frame at 0:01" })).toBeVisible();
+    const overflow = await page.evaluate(
+      () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+    );
+    expect(overflow).toBeLessThanOrEqual(0);
+    await snap(page, "13-mobile-workspace");
+  });
+});
