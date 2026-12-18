@@ -12,8 +12,9 @@ Evidence labels follow CLAUDE.md §11.6.
 | 1 Frontend foundation | Accepted | - | CLAUDE.md §11, CI on GitHub |
 | 2 Accounts, sessions, projects | Accepted | `2a4712f` | All nine hosted jobs green: CI run 50290027995, Security run 50290027994 |
 | 3 Core video pipeline | **Accepted locally** (delegated, 2026-12-19). Live AWS/Bedrock verification **blocked** (no cloud authorization) | `cdcb69b` | All nine hosted jobs green: CI run 50369404615, Security run 50369404535 (first push `d62a1ee` failed one e2e job on a hard-coded port; fixed in `cdcb69b`) |
-| 4 Brand policy engine | **Implemented and locally verified**; pending push and hosted CI | - | Below |
-| 5-13 | Not started | - | `PROMPTS.md` |
+| 4 Brand policy engine | **Accepted locally** (delegated). Live Nova judgments **blocked** | `32032c3` | All nine hosted jobs green: CI 50375280561, Security 50375280555 |
+| 5 RAG and document intelligence | **Implemented and locally verified** (free lexical path, ADR 0011); embedding provider is an open owner decision; pending push | - | Below |
+| 6-13 | Not started | - | `PROMPTS.md` |
 
 ## Phase 3 - current evidence (local, 2026-12-19, after the Checkpoint B review)
 
@@ -50,11 +51,29 @@ Review items and their resolutions: `docs/DEVELOPMENT_STATE.md`.
 - Labels: integration-tested locally; inference mock-tested only (fixture
   provider). Not live-service verified.
 
+## Phase 5 - evidence (local, 2026-12-19)
+
+- Backend: 1501 passed, 0 skipped (mongo:7, FFmpeg, REQUIRE_INTEGRATION), 93%;
+  real PDFs built at test time (multi-page, scanned, encrypted, damaged);
+  real-MongoDB tenant scoping and dedup; retrieval recall@1 6/7 on the
+  labelled set, abstention on irrelevant queries.
+- Frontend: Vitest 233 (85.11% statements, 78.38% branches); mocked
+  Playwright 56 + 2 device skips; real-backend Playwright 34, including upload
+  -> worker indexing -> search/abstain -> reader suggestions -> analysis with
+  a guideline citation beside the rule.
+- Defects found by the browser journey and fixed: BM25 abstained on exact
+  matches in one-chunk corpora (added term-coverage relevance); citations
+  quoted whole chunks including unrelated/injected text (now the supporting
+  sentence).
+- Labels: integration-tested locally. No embedding provider; nothing reaches AWS.
+
 ## Outstanding blockers (all phases)
 
 - Owner: rotate any environment's historical `JWT_SECRET_KEY`; revoke the
   exposed 21st.dev key (blocks production deployment).
 - Phase 3 full cloud-operational acceptance needs an authorized real S3 +
   Bedrock run.
+- Phase 5: choose (or decline) an embedding provider and spend for semantic
+  retrieval (ADR 0011 "Owner decision left open").
 - Manual screen-reader, Windows High Contrast, real zoom and text-spacing
   checks remain undone.

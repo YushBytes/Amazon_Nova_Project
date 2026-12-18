@@ -13,14 +13,47 @@ settings or visibility, history rewrites.
 
 ## Current checkpoint
 
-- **Phase 3:** accepted locally under delegated authority; hosted CI green on
-  `cdcb69b` (CI 50369404615, Security 50369404535). Live AWS/Bedrock: blocked.
-- **Phase 4:** brand policy engine implemented and verified locally (ADR 0010;
-  evidence in `PHASE_LEDGER.md`). Committing and pushing next.
-- **Next action:** commit Phase 4 (backend, frontend, e2e, docs), push, watch
-  the nine hosted jobs, record the SHA; then Phase 5 (RAG). Phase 5 needs an
-  embedding provider and vector store: plan the free/local path and record the
-  paid-provider decision as an owner-only blocker (zero authorized spend).
+- **Phase 3:** accepted locally; CI green on `cdcb69b`. Live AWS: blocked.
+- **Phase 4:** accepted locally; all nine hosted jobs green on `32032c3`
+  (CI 50375280561, Security 50375280555). Live Nova: blocked.
+- **Phase 5:** implemented and verified locally (ADR 0011; evidence in
+  `PHASE_LEDGER.md`); committing and pushing now.
+- **Next action:** after Phase 5 CI is green, start Phase 6 (agentic AI
+  architecture) from PROMPTS.md: reassess Strands Agents first (CLAUDE.md
+  §11.0.1); any real model call is paid and therefore needs owner
+  authorization, so the agent layer must run against the fixture/test
+  provider locally and state that plainly.
+
+## Phase 5 plan (RAG and document intelligence) - decided 2026-12-19
+
+Spend authorized: $0, so the working path must be free and local; paid
+providers are optional adapters, off by default, and their activation is an
+owner-only action.
+
+- Parsing: `pypdf` 7.4.1 (BSD-3, pure Python) for PDF text with page numbers;
+  `.txt`/`.md` as one page each. Encrypted PDFs refused; scanned pages with no
+  text layer reported as "no extractable text" (no OCR - stated in the UI).
+  Bounds: 10 MiB, 300 pages, 2,000 chunks per document.
+- Storage: S3 `documents/{project}/{doc}/source` (Moto locally); MongoDB
+  `documents` (state machine queued -> parsing -> indexed | failed, version,
+  sha256 for dedup per project) and `document_chunks` (owner, project,
+  document, version, page, offsets, text, term counts).
+- Ingestion is durable: the API stores bytes + a queued record; the worker
+  claims and parses (same claim/lease pattern as remediation).
+- Retrieval: Okapi BM25 in pure Python over chunks selected by
+  `{owner, project_id, current version}` IN THE QUERY (tenant filter before
+  scoring, never post-filter). Bounded top-k (<= 8), relevance threshold,
+  abstain when nothing clears it. Embedding adapter interface with
+  `none` (default) and an optional Titan Text Embeddings V2 adapter verified
+  against AWS docs, disabled unless configured (paid).
+- Product integration: project Knowledge tab (library, upload progress,
+  statuses, reader with page passages, search preview), deterministic rule
+  suggestions from imperative guideline sentences ("must not", "never", ...)
+  that the owner reviews and adds to a policy DRAFT (never auto-published),
+  and guideline citations attached per rule in the published analysis
+  result (retrieved with the rule text; no model call).
+- Evaluation: labelled retrieval cases over fixture guidelines (recall@k,
+  abstention), injection fixtures (document text is data, never instructions).
 
 ## Phase 4 decisions (ADR 0010)
 

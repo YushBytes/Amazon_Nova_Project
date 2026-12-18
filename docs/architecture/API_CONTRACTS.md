@@ -186,3 +186,21 @@ Owner-only throughout; another account's policy is 404 `policy_not_found`.
 `ProjectResponse` gains `policy`; `ResultView` gains `policy` (rules plus one
 outcome per rule); `FindingView` gains `rule_id`. Assignment uses POST so CORS
 keeps its method allowlist.
+
+## 8. Additions in upgrade Phase 5 (guideline documents, ADR 0011)
+
+Additive. Owner-only and project-scoped (404 for anything not the caller's).
+
+| Method | Path | Purpose |
+| :-- | :-- | :-- |
+| GET | `/projects/{p}/documents` | Documents with indexing state (at most 50) |
+| POST | `/projects/{p}/documents` | Multipart upload, PDF/.txt/.md, at most 10 MB (409 `duplicate_document`, 413, 415) |
+| GET | `/projects/{p}/documents/{d}` | State, pages, pages without text, suggestions |
+| GET | `/projects/{p}/documents/{d}/passages` | Indexed text of the current version (reader) |
+| POST | `/projects/{p}/documents/{d}/reindex` | Build a new version (409 `document_busy`) |
+| DELETE | `/projects/{p}/documents/{d}` | Remove document, index and original (204) |
+| GET | `/projects/{p}/knowledge/search?q=&k=` | Cited passages, or `abstained: true` |
+
+`RuleCheckView` gains `evidence` (citations with page, offsets and `excerpt`);
+`ResultPolicyView` gains `guidance_unavailable`. The API client sends
+`FormData` bodies as multipart.

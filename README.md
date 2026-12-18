@@ -320,8 +320,8 @@ for this walkthrough only.
 ## Tests
 
 ```bash
-# Backend  (1466 passed, 0 skipped with a disposable mongo:7 -
-#           measured 2026-12-19, upgrade Phase 4)
+# Backend  (1501 passed, 0 skipped with a disposable mongo:7 -
+#           measured 2026-12-19, upgrade Phase 5)
 cd backend && pytest
 pytest --cov=. --cov-branch --cov-report=term-missing   # 92% statements+branches
 pytest -m requires_mongodb                # needs MONGODB_TEST_URL
@@ -332,9 +332,9 @@ pytest -m requires_ffmpeg                 # 68 tests; needs ffmpeg on PATH
 ```powershell
 # Frontend  (see frontend/README.md)
 cd frontend
-npm test                        # Vitest: 225 tests
+npm test                        # Vitest: 233 tests
 npm run test:e2e                # Playwright, backend MOCKED: 56 passed, 2 skipped (device-specific)
-npm run test:e2e:integration    # Playwright vs the REAL backend: 33 tests (needs :8000, :8001, Moto, below)
+npm run test:e2e:integration    # Playwright vs the REAL backend: 34 tests (needs :8000, :8001, Moto, below)
 ```
 
 The browser suites run against a production build and fail on any console
@@ -425,6 +425,9 @@ These are current and deliberate to state plainly.
   exactly; audio rules are stored but not checked until audio analysis exists.
   Projects without a policy use the fixed baseline (`backend/prompts.py`).
   No legal or regulatory evaluation.
+- **Guideline retrieval (Phase 5) is lexical, not semantic.** It finds
+  passages that share words with a rule or query, abstains below a relevance
+  bar, and misses synonyms. PDFs without a text layer are not OCR'd.
 - **Upload validation does not prove a file is a safe video.** ffprobe must
   read it and the limits must hold; there is no content scanning.
 - **Uploads cannot resume.** A single presigned POST; an interrupted upload

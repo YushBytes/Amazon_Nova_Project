@@ -268,7 +268,7 @@ Use the venv interpreter for the backend. Frontend commands (Node
 ```bash
 npm ci
 npm run lint && npm run format:check && npm run typecheck
-npm test                        # Vitest: 225 tests (upgrade Phase 4)
+npm test                        # Vitest: 233 tests (upgrade Phase 5)
 npm run test:e2e                # Playwright, backend MOCKED: 56 passed, 2 skipped (device-specific)
 npm run test:e2e:integration    # Playwright vs the REAL backend: 32 passed - Phase 3 adds Moto, the
                                 #   fixture provider and worker processes (README walkthrough env) (API on :8000 with
@@ -287,6 +287,10 @@ uv pip sync -p .venv/Scripts/python.exe backend/requirements-dev.lock
 #   or without uv: ./.venv/Scripts/python.exe -m pip install --require-hashes -r backend/requirements-dev.lock
 
 # Backend tests — measured 2026-12-13 (upgrade Phase 1 backend corrections):
+#   UPGRADE PHASE 5 (2026-12-19): with a disposable mongo:7 AND
+#   NOVAFLOW_REQUIRE_INTEGRATION=1 1501 passed, 0 skipped, 93% coverage.
+#   ⚠ Run pytest in a shell WITHOUT the local stack's env (S3_BUCKET_NAME
+#   etc.): sourcing it makes 28 upload tests fail on bucket names.
 #   UPGRADE PHASE 4 (2026-12-19): with a disposable mongo:7 AND
 #   NOVAFLOW_REQUIRE_INTEGRATION=1 1466 passed, 0 skipped, 93% coverage.
 #   UPGRADE PHASE 3 (2026-12-19, after the Checkpoint B review): without
@@ -890,6 +894,17 @@ rule read as passed, never call any outcome "compliant", never fall back to
 the baseline when a pinned version cannot be loaded. Frontend: `/policies`,
 `/policies/[id]` (rule editor, live validation preview, publish dialog,
 versions), project settings assignment, workspace "Policy checks".
+
+### 11.0.5 Upgrade Phase 5 (2026-12-19) - guideline documents and retrieval
+
+ADR 0011. `documents.py` (parse with pypdf, chunk, BM25 + term coverage,
+sentence excerpts, pattern suggestions; no I/O), `document_repo.py` (only
+reader/writer of `documents`/`document_chunks`), `document_ingest.py` (worker,
+leased, fenced), `document_routes.py`. Tenant filter is IN the query, never a
+post-filter. Document text is data: never instructions, never sent to a model.
+Suggestions go to a policy DRAFT only by owner action. No embedding provider
+(spend $0): semantic retrieval is an open owner decision. Frontend: project
+Knowledge tab, document reader, citations under each rule outcome.
 
 ### 11.1 Vertical-slice development
 
