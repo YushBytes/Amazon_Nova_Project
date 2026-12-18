@@ -18,12 +18,15 @@ settings or visibility, history rewrites.
   (CI 50375280561, Security 50375280555). Live Nova: blocked.
 - **Phase 5:** accepted locally; all nine hosted jobs green on `43bb1e6`
   (CI 50408839750, Security 50408839700). Embedding provider: owner decision.
-- **Phase 6:** implemented and verified locally (ADR 0012); committing now.
-- **Next action:** after Phase 6 CI, Phase 7 (advanced multimodal): adaptive
-  sampling / scene-change detection with FFmpeg (free, local) measured against
-  1 fps on synthetic annotated clips; OCR and audio need a provider/tool -
-  check what is free and local before anything paid; unsupported modalities
-  stay explicit.
+- **Phase 6:** accepted locally; all nine hosted jobs green on `22c8539`
+  (CI 50411292082, Security 50411292046).
+- **Phase 7:** adaptive sampling + audio activity implemented and verified
+  locally (ADR 0013); OCR/transcription blocked (owner). Committing now.
+- **Next action:** after Phase 7 CI, Phase 8 (intelligent video remediation)
+  from PROMPTS.md: build the in-app remediation experience on the existing
+  Phase 8/9 backend (proposals, approval, asset upload, overlay
+  reconstruction, verification). Image generation (Nova Canvas) is paid and
+  its schema unverified: keep the owner-supplied image path.
 
 ## Phase 5 plan (RAG and document intelligence) - decided 2026-12-19
 

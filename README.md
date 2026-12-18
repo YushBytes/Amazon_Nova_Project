@@ -320,8 +320,8 @@ for this walkthrough only.
 ## Tests
 
 ```bash
-# Backend  (1514 passed, 0 skipped with a disposable mongo:7 -
-#           measured 2026-12-19, upgrade Phase 6)
+# Backend  (1523 passed, 0 skipped with a disposable mongo:7 -
+#           measured 2026-12-19, upgrade Phase 7)
 cd backend && pytest
 pytest --cov=. --cov-branch --cov-report=term-missing   # 92% statements+branches
 pytest -m requires_mongodb                # needs MONGODB_TEST_URL
@@ -332,9 +332,9 @@ pytest -m requires_ffmpeg                 # 68 tests; needs ffmpeg on PATH
 ```powershell
 # Frontend  (see frontend/README.md)
 cd frontend
-npm test                        # Vitest: 240 tests
+npm test                        # Vitest: 244 tests
 npm run test:e2e                # Playwright, backend MOCKED: 56 passed, 2 skipped (device-specific)
-npm run test:e2e:integration    # Playwright vs the REAL backend: 35 tests (needs :8000, :8001, Moto, below)
+npm run test:e2e:integration    # Playwright vs the REAL backend: 36 tests (needs :8000, :8001, Moto, below)
 ```
 
 The browser suites run against a production build and fail on any console
@@ -418,7 +418,8 @@ These are current and deliberate to state plainly.
   may finish. No email service: no verification, email change or password reset.
 - **Media tokens travel in URLs**, so they can reach browser history, `Referer`
   headers and proxy/CDN logs that this application cannot redact.
-- **Frame sampling is 1 fps**, so a violation visible for under ~1 second can be
+- **Frame sampling is 1 fps by default** (FRAME_SAMPLING_PROFILE=adaptive adds
+  scene-change frames, ADR 0013), so a violation visible for under ~1 second can be
   missed.
 - **Brand policies (Phase 4) are owner-defined rules, not legal review.**
   Visual rules are model judgments on sampled frames; file rules are measured

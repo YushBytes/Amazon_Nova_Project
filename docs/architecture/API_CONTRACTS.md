@@ -218,3 +218,10 @@ Additive. Owner-only and project-scoped (404 for anything not the caller's).
 | POST | `/workflows/{r}/retry` | Resume a failed run at its failed step |
 
 **Breaking:** `POST /execute` answers 410 `endpoint_retired` (was 501).
+
+## 10. Additions in upgrade Phase 7 (coverage, ADR 0013)
+
+Additive: `ResultView.sampling` (`profile`, `fixed`, `scene`,
+`max_gap_seconds`, `samples[{timestamp, reason}]`) and `ResultView.audio`
+(`silent_segments`, `silent_seconds`, `audible_seconds`, `method`). Both are
+null for results published earlier.

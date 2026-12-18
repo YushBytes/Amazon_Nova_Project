@@ -14,8 +14,9 @@ Evidence labels follow CLAUDE.md §11.6.
 | 3 Core video pipeline | **Accepted locally** (delegated, 2026-12-19). Live AWS/Bedrock verification **blocked** (no cloud authorization) | `cdcb69b` | All nine hosted jobs green: CI run 50369404615, Security run 50369404535 (first push `d62a1ee` failed one e2e job on a hard-coded port; fixed in `cdcb69b`) |
 | 4 Brand policy engine | **Accepted locally** (delegated). Live Nova judgments **blocked** | `32032c3` | All nine hosted jobs green: CI 50375280561, Security 50375280555 |
 | 5 RAG and document intelligence | **Accepted locally** (free lexical path, ADR 0011); embedding provider is an open owner decision | `43bb1e6` | All nine hosted jobs green: CI 50408839750, Security 50408839700 |
-| 6 Agentic AI architecture | **Implemented and locally verified** (ADR 0012); pending push | - | Below |
-| 7-13 | Not started | - | `PROMPTS.md` |
+| 6 Agentic AI architecture | **Accepted locally** (ADR 0012) | `22c8539` | All nine hosted jobs green: CI 50411292082, Security 50411292046 |
+| 7 Advanced multimodal intelligence | **Implemented and locally verified** for adaptive sampling and audio activity (ADR 0013); OCR and transcription **blocked** (no free local tool; paid services need authorization); pending push | - | Below |
+| 8-13 | Not started | - | `PROMPTS.md` |
 
 ## Phase 3 - current evidence (local, 2026-12-19, after the Checkpoint B review)
 
@@ -81,6 +82,17 @@ Review items and their resolutions: `docs/DEVELOPMENT_STATE.md`.
 - Labels: integration-tested locally; analysis via the fixture provider only.
   No model plans anything (by design, ADR 0012).
 
+## Phase 7 - evidence (local, 2026-12-19)
+
+- Measured on an annotated clip: fixed 1 fps (4 frames) misses a 0.4 s
+  event; adaptive (6 frames, +2 scene changes) samples it. Audio activity
+  matches ground truth (2.0 s sound, 2.0 s silence +-0.25 s).
+- Backend 1523 passed (mongo, FFmpeg). Frontend Vitest 244; real-backend
+  Playwright 36 including an adaptive-worker journey (coverage statement,
+  timeline, axe clean).
+- Not built: dedicated OCR and speech transcription (no local tool;
+  Textract/Transcribe are paid). Stated in the product.
+
 ## Outstanding blockers (all phases)
 
 - Owner: rotate any environment's historical `JWT_SECRET_KEY`; revoke the
@@ -89,5 +101,7 @@ Review items and their resolutions: `docs/DEVELOPMENT_STATE.md`.
   Bedrock run.
 - Phase 5: choose (or decline) an embedding provider and spend for semantic
   retrieval (ADR 0011 "Owner decision left open").
+- Phase 7: authorize (or not) a paid OCR/transcription service, or approve
+  installing a local OCR engine (e.g. Tesseract) as a runtime dependency.
 - Manual screen-reader, Windows High Contrast, real zoom and text-spacing
   checks remain undone.
