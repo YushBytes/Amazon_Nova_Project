@@ -202,6 +202,8 @@ from **Radix UI** (behaviour and accessibility); styling is ours.
 | **Rule outcome list** *(Phase 4)* | Ink top rule; per rule its title (`label`), a StatusIndicator word, the measured detail (`small`, `ink-2`) and who decided it (`small`, `muted`). Words: Findings, None found in samples, Seen, Not seen, Passed, Failed, Not checked - never "compliant". |
 | **Citation** *(Phase 5)* | A `figure`: the supporting sentence as a `blockquote` (`small`, `ink-2`, 2px `rule` left border), and a `figcaption` link "{file}, page {n}" into the reader at that page. Never a paraphrase; never shown when nothing cleared the relevance bar - say "no passage is relevant enough to cite" instead. |
 | **Document row** *(Phase 5)* | Filename link with a file icon, size, pages (and pages without text), suggestion count; a StatusIndicator for Waiting / Indexing / Indexed / Failed, with the failure message in `danger` below. |
+| **Workflow timeline** *(Phase 6)* | Numbered steps (`data`) between `rule` lines: label, a StatusIndicator word, an effect Badge ("Read-only", or "Calls the analysis provider" / "Creates records" in `warning`), "Approved by you" in `info` when approved, and one sentence of what the step actually returned (never a progress guess). Usage against budget in one `small` line. |
+| **Approval card** *(Phase 6)* | `raised` panel with a 2px `warning` left border, `role="group"` named "Approval needed": the exact action in plain words, any staleness note, then Approve (primary) and Decline (secondary). Never auto-confirmed. |
 
 **Focus:** every focusable element shows a 2px solid `--color-focus` outline
 with a 2px offset (`--color-viewer-focus` on the viewer). Focus is never removed

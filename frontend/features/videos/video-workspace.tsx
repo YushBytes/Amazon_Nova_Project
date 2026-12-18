@@ -13,6 +13,7 @@ import { ApiError, describeError } from "@/lib/api/client";
 import type { Finding, ResultPolicy, Video } from "@/lib/api/videos";
 import { KIND_LABELS, STATUS_LABELS } from "@/features/policies/labels";
 import { CitationQuote } from "@/features/knowledge/knowledge";
+import { ReviewWorkflow } from "@/features/workflows/review-workflow";
 import { cn } from "@/lib/utils/cn";
 import { formatDateTime } from "@/features/projects/format";
 import { useProject } from "@/features/projects/queries";
@@ -851,6 +852,9 @@ export function VideoWorkspace({ projectId, videoId }: { projectId: string; vide
               </p>
             </section>
           )}
+          {video.upload.state === "complete" ? (
+            <ReviewWorkflow videoId={video.video_id} canAct={!readOnly} />
+          ) : null}
           <div className="flex flex-col gap-4">
             <UnavailableState
               title="Corrections"
