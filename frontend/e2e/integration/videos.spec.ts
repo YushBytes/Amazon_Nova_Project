@@ -421,6 +421,37 @@ test("upgrade Phase 5: guidelines are indexed, searched, suggested and cited bes
   expect(axe.violations).toEqual([]);
 });
 
+test("upgrade Phase 6: a bounded review workflow with human approvals and real tools", async ({
+  page,
+}) => {
+  await signUp(page, uniqueEmail("p6-agent"));
+  await createProject(page, uniqueName("Reviewed"));
+  await uploadVia(page, makeClip("review-cut.mp4", 4), "Upload only");
+  const panel = page.getByRole("region", { name: "Review workflow" });
+  await panel.getByRole("button", { name: "Start review" }).click();
+
+  // The spending step stops for a human, with the exact action stated.
+  const approval = panel.getByRole("group", { name: "Approval needed" });
+  await expect(approval.getByText(/Start one analysis of this video/)).toBeVisible({
+    timeout: 30_000,
+  });
+  await snap(page, "p6-01-approval");
+  await approval.getByRole("button", { name: "Approve" }).click();
+
+  // The real worker runs the analysis; the workflow waits, then asks again
+  // before creating anything.
+  await expect(approval.getByText(/remediation proposal/)).toBeVisible({ timeout: 90_000 });
+  await approval.getByRole("button", { name: "Approve" }).click();
+  await expect(panel.getByText("Completed", { exact: true })).toBeVisible({ timeout: 30_000 });
+  const steps = panel.getByRole("list", { name: "Workflow steps" });
+  await expect(steps.getByText(/proposal\(s\) created/)).toBeVisible();
+  await expect(steps.getByText("Approved by you")).toHaveCount(2);
+  await expect(panel.getByText(/analysis starts 1 of 1/)).toBeVisible();
+  await snap(page, "p6-02-completed");
+  const axe = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag22aa"]).analyze();
+  expect(axe.violations).toEqual([]);
+});
+
 test.describe("mobile", () => {
   test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
 
