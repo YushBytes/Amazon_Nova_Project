@@ -143,90 +143,62 @@ def _as_int(value: Any, default: int = 0) -> int:
     return default
 
 
-def read_output_findings(output_video_id: str) -> dict:
-    """Read every persisted detection for the output video.
+async def read_output_findings(output_video_id: str, owner: str) -> dict:
+    """Read every persisted detection of the output video's PUBLISHED attempt.
 
-    Uses the same key-based Query the violations route uses, so this reads
-    exactly what the pipeline wrote - no second analysis path, no separate
-    store.
+    Upgrade Phase 3: results live in `frame_store` (ADR 0009), keyed by
+    attempt. Only the published attempt is evidence - an attempt that failed,
+    was cancelled or is still running is never read here.
 
-    Returns a mapping with the detections and the per-frame audit counts, so a
-    caller can tell "no violations" from "no frames were audited". The second
-    is not evidence of compliance and this is where that distinction is kept.
+    Returns the detections and per-frame audit counts, so a caller can tell
+    "no violations" from "no frames were audited"; the second is not evidence
+    of compliance.
 
     Raises:
         VerificationError: the analysis store could not be read. Explicitly
             NOT a verdict - a storage outage must never read as a clean video.
     """
-    import aws_clients
-    import aws_resources
-    from boto3.dynamodb.conditions import Key
+    from pymongo.errors import PyMongoError
 
-    table = aws_clients.dynamodb_table(aws_resources.frames_table_name())
-
-    detections: list[dict] = []
-    frames_seen = 0
-    audited = 0
-    failed = 0
-    cursor = None
-    pages = 0
+    import frame_store
 
     try:
-        while True:
-            kwargs: dict[str, Any] = {
-                "KeyConditionExpression": Key("video_id").eq(output_video_id),
-                "Limit": 200,
-            }
-            if cursor is not None:
-                kwargs["ExclusiveStartKey"] = {
-                    "video_id": output_video_id,
-                    "frame_number": cursor,
-                }
-            response = table.query(**kwargs)
-            items = response.get("Items") or []
-
-            for item in items:
-                frames_seen += 1
-                status = item.get("status")
-                if status == "audited":
-                    audited += 1
-                elif status == "audit_failed":
-                    failed += 1
-                timestamp = _as_float(item.get("timestamp"))
-                for raw in item.get("detections") or []:
-                    if not isinstance(raw, dict):
-                        continue
-                    detections.append(
-                        {
-                            "category": str(raw.get("category") or "").strip(),
-                            "description": str(raw.get("description") or ""),
-                            "risk_level": (
-                                str(raw["risk_level"])
-                                if raw.get("risk_level") is not None
-                                else None
-                            ),
-                            # Absent stays absent. A fabricated 0.0 would
-                            # assert certainty the model never expressed.
-                            "confidence": _as_float(raw.get("confidence")),
-                            "timestamp": timestamp,
-                            "frame_number": _as_int(item.get("frame_number")),
-                        }
-                    )
-
-            last = response.get("LastEvaluatedKey") or None
-            pages += 1
-            if not last or pages >= 25:
-                break
-            cursor = _as_int(last.get("frame_number"))
-    except (BotoCoreError, ClientError) as exc:
+        _, items = await frame_store.published_items(output_video_id, owner)
+    except PyMongoError as exc:
         logger.exception("Could not read the output video's analysis results")
         raise VerificationError(
             "The analysis results for the corrected video could not be read."
         ) from exc
 
+    detections: list[dict] = []
+    audited = failed = 0
+    for item in items:
+        status = item.get("status")
+        if status == "audited":
+            audited += 1
+        elif status == "audit_failed":
+            failed += 1
+        timestamp = _as_float(item.get("timestamp"))
+        for raw in item.get("detections") or []:
+            if not isinstance(raw, dict):
+                continue
+            detections.append(
+                {
+                    "category": str(raw.get("category") or "").strip(),
+                    "description": str(raw.get("description") or ""),
+                    "risk_level": (
+                        str(raw["risk_level"]) if raw.get("risk_level") is not None else None
+                    ),
+                    # Absent stays absent. A fabricated 0.0 would assert
+                    # certainty the model never expressed.
+                    "confidence": _as_float(raw.get("confidence")),
+                    "timestamp": timestamp,
+                    "frame_number": _as_int(item.get("frame_number")),
+                }
+            )
     return {
         "detections": detections,
-        "frames_seen": frames_seen,
+        "frames_seen": len(items),
         "frames_audited": audited,
         "frames_failed": failed,
     }
@@ -494,9 +466,7 @@ async def advance(remediation_id: str, owner: str) -> dict:
         return record
 
     try:
-        analysis = await run_in_threadpool(
-            read_output_findings, str(output_video_id)
-        )
+        analysis = await read_output_findings(str(output_video_id), owner)
     except VerificationError as exc:
         # A storage failure is not a verdict either. Left in VERIFYING so a
         # later call can try again.

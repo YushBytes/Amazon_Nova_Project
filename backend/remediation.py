@@ -1,19 +1,20 @@
-"""Building a remediation proposal from a finding the analyzer really stored.
+"""Building a remediation proposal from a finding the pipeline really stored.
 
-Phase 8. No I/O: this module turns a persisted DynamoDB frame row into a
+Phase 8. No I/O: this module turns a persisted frame row (since upgrade
+Phase 3 a row of the PUBLISHED attempt in `frame_store`, ADR 0009) into a
 validated proposal, and nothing here contacts a provider or writes anything.
 `remediation_repo` persists; `remediation_routes` authorizes and serves.
 
 WHAT A FINDING IS, AND HOW IT IS NAMED
 --------------------------------------
-The analyzer writes one DynamoDB row per frame, keyed (video_id,
-frame_number), with `detections` as an ordered list. There is no per-detection
+The pipeline writes one row per frame and attempt (`frame_store`), with
+`detections` as an ordered list; a finding is read from the published attempt. There is no per-detection
 identifier stored, so a finding is addressed positionally:
 
     (video_id, frame_number, detection_index)
 
-That address is not stable across a re-analysis. `analyzer._record_frame_result`
-overwrites the row for a frame, and a second Bedrock call on the same frame can
+That address is not stable across a re-analysis: a newly published attempt
+replaces the rows that are read, and a second Bedrock call on the same frame can
 return a different number of violations in a different order - so index 2 after
 a retry may be a different finding, or may not exist. A proposal that stored
 only the address would silently come to describe something else.

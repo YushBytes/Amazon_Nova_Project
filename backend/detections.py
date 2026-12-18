@@ -40,6 +40,42 @@ COORD_MAX = 1000.0
 
 RISK_LEVELS = frozenset({"high", "medium", "low"})
 
+# Upgrade Phase 3. The finding contract this parser produces. Recorded on every
+# frame row so a stored finding can be traced to the validation rules applied.
+SCHEMA_VERSION = "findings-v1"
+
+# The baseline policy's categories (prompts.POLICY_VERSION). `category` keeps
+# the model's own words; `category_key` maps them onto this fixed set, or
+# "other" when the model named something outside it - never a guess at a
+# canonical category the model did not name.
+BASELINE_CATEGORIES = (
+    "competitor_branding",
+    "unsafe_content",
+    "offensive_text",
+    "prohibited_activity",
+)
+_CATEGORY_SYNONYMS = {
+    "competitor_branding": ("competitor", "competitor logo", "competitor logos",
+                            "competitor branding", "competitor brand"),
+    "unsafe_content": ("unsafe", "unsafe item", "unsafe items", "unsafe content"),
+    "offensive_text": ("offensive", "offensive text", "profanity", "offensive language"),
+    "prohibited_activity": ("prohibited activity", "prohibited activities",
+                            "prohibited brand activity", "prohibited brand activities"),
+}
+
+# A frame reporting more findings than this is treated as degenerate output:
+# the excess is discarded and counted, so one frame cannot flood the store.
+MAX_DETECTIONS_PER_FRAME = 25
+
+
+def category_key(raw: str) -> str:
+    """The canonical baseline category for a model-supplied label, or 'other'."""
+    text = re.sub(r"[\s_\-]+", " ", str(raw or "").strip().lower())
+    for key, words in _CATEGORY_SYNONYMS.items():
+        if text == key.replace("_", " ") or text in words:
+            return key
+    return "other"
+
 
 class AnalysisParseError(ValueError):
     """The model response could not be read as an analysis result.
@@ -117,7 +153,9 @@ class Detection(BaseModel):
     category: str = Field(min_length=1, max_length=200)
     description: str = Field(default="", max_length=2000)
     risk_level: str | None = None
-    # Only ever set when the model supplied a usable value.
+    category_key: str = "other"
+    # The MODEL'S OWN, uncalibrated figure. Only ever set when the model
+    # supplied a usable value; never shown as a statistical probability.
     confidence: float | None = None
     bounding_box: list[float] | None = None
 
@@ -156,6 +194,7 @@ class Detection(BaseModel):
 
         return cls(
             category=category,
+            category_key=category_key(category),
             description=raw.get("description") or raw.get("label") or "",
             risk_level=raw.get("risk_level"),
             confidence=_parse_confidence(raw.get("confidence")),
@@ -286,7 +325,7 @@ def _balanced_objects(text: str) -> list[str]:
     return spans
 
 
-def parse_frame_analysis(payload: Any) -> FrameAnalysis:
+def parse_frame_analysis(payload: Any, *, strict: bool = True) -> FrameAnalysis:
     """Validate a model response into a FrameAnalysis.
 
     Accepts either an already-decoded dict or the raw response text.
@@ -306,7 +345,13 @@ def parse_frame_analysis(payload: Any) -> FrameAnalysis:
 
     raw_violations = data.get("violations")
     if raw_violations is None:
-        raw_violations = data.get("detections") or []
+        raw_violations = data.get("detections")
+    if raw_violations is None:
+        if strict:
+            # An object with no findings list is not "no findings": a refusal,
+            # an error object or a truncated answer must not read as clean.
+            raise AnalysisParseError("the model response had no violations list")
+        raw_violations = []
     if isinstance(raw_violations, dict):
         raw_violations = [raw_violations]
     if not isinstance(raw_violations, list):
@@ -316,7 +361,7 @@ def parse_frame_analysis(payload: Any) -> FrameAnalysis:
     discarded = 0
     for entry in raw_violations:
         detection = Detection.parse(entry)
-        if detection is None:
+        if detection is None or len(detections) >= MAX_DETECTIONS_PER_FRAME:
             discarded += 1
         else:
             detections.append(detection)
@@ -353,6 +398,10 @@ __all__ = (
     "COORD_MIN",
     "Detection",
     "FrameAnalysis",
+    "BASELINE_CATEGORIES",
+    "MAX_DETECTIONS_PER_FRAME",
+    "SCHEMA_VERSION",
+    "category_key",
     "extract_json_object",
     "failed_analysis",
     "parse_frame_analysis",

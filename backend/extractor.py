@@ -1,358 +1,415 @@
-"""Frame extraction stage.
+"""Media probing and frame extraction: local FFmpeg work only (upgrade Phase 3).
 
-Phase 4 rewrite of the extraction contract. Previously `extract_and_store`
-returned `None` on every failure path — no video stream, duration over the
-limit, a probe error — so the caller could not tell success from failure and a
-job stayed "pending" forever. It now returns a result on success and raises
-`ExtractionError` on every failure, so `pipeline` can record a truthful
-terminal state.
+This module touches no network and no database. The pipeline downloads the
+finalized source, calls `probe_media` and `validate_media`, then
+`extract_frames` into a temporary directory, and stores what comes out.
+Keeping FFmpeg separate from S3 and MongoDB is what lets every failure mode
+here be tested against the real binary.
 
-Also added: an explicit frame cap, an FFmpeg timeout, real logging instead of
-`print`, and cleanup of the subprocess on every path.
-
-What is unchanged: frames still go to S3 under `frames/{video_id}/`, their
-metadata still goes to the DynamoDB frames table keyed on
-(`video_id`, `frame_number`), and the default sampling rate is still 1 fps so
-results stay comparable with earlier runs.
+WHAT CHANGED FROM PHASE 4, AND WHY (Checkpoint A defects D-6, D-7, D-8)
+-----------------------------------------------------------------------
+* ffprobe ran through `ffmpeg.probe`, which has no timeout, so a hostile
+  container could hang a worker indefinitely. It now runs with a wall-clock
+  limit and is killed on expiry.
+* Extraction read MJPEG from FFmpeg's stdout while never reading stderr. A
+  noisy input could fill the stderr pipe and deadlock both processes, and the
+  timeout only applied after stdout closed, so a stalled decoder blocked
+  forever. FFmpeg now writes frames to files and its diagnostics to a file -
+  no pipes - and a supervising loop enforces an overall deadline and an
+  external stop signal (cancellation, lost lease), killing the process when
+  either fires.
+* Frames were full resolution at near-maximum JPEG quality. They are now
+  scaled down (never up) to FRAME_MAX_EDGE on the long side, which bounds the
+  request size and the image-token cost.
+* Only duration was known. Width, height, frame rate, codec, rotation and
+  audio presence are now probed and validated before any frame is produced.
 
 SAMPLING POLICY AND ITS LIMITS
-
-Frames are sampled at a fixed `FRAME_SAMPLE_FPS` (default 1) up to
-`MAX_FRAMES_PER_VIDEO` (default 120), for clips no longer than
-`MAX_VIDEO_DURATION_SECONDS` (default 60). Consequences worth stating plainly:
+------------------------------
+Frames are sampled uniformly at FRAME_SAMPLE_FPS (default 1) with FFmpeg's
+`fps` filter, up to MAX_FRAMES_PER_VIDEO. Frame `n` represents time
+`n / fps` seconds - the sampling instant, which is what the player seeks to.
 
 * A violation visible for less than one sampling interval can be missed
-  entirely. At 1 fps this is anything under ~1 second.
-* Each frame's timestamp is `frame_number / fps`, which is the *sampling*
-  time, not a container-reported presentation timestamp. It is accurate for
-  constant-rate sampling and is what the UI uses to seek.
-* Nothing here does scene detection or keyframe selection; sampling is
-  uniform.
+  entirely. Sampled frames are NOT exhaustive coverage of a video.
+* Variable-frame-rate sources are resampled onto the fixed grid by the `fps`
+  filter; the frame chosen for an instant is the nearest decoded frame.
+* FFmpeg applies the container's rotation metadata while decoding, so frames
+  are in display orientation; reported width/height are display dimensions.
+* Adaptive sampling, scene detection, OCR and audio are Phase 7.
 """
 
 from __future__ import annotations
 
+import json
 import logging
 import os
+import subprocess
 import sys
-from dataclasses import dataclass, field
-from datetime import datetime, timezone
-
-import boto3
-import ffmpeg
-from botocore.exceptions import BotoCoreError, ClientError
-from dotenv import load_dotenv
-
-import aws_resources
-import aws_clients
-from config import get_settings
-
-load_dotenv()
+import time
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Callable
 
 logger = logging.getLogger(__name__)
 
-# Resource names come from aws_resources (Phase 4.1), the single place they
-# are defined. The module-level names are kept for the tests and tooling that
-# refer to them.
-S3_BUCKET = aws_resources.media_bucket()
-DYNAMO_TABLE = aws_resources.frames_table_name()
-AWS_REGION = aws_resources.aws_region()
-
-# AWS clients come from aws_clients (Phase 6), which applies finite connect and
-# read timeouts plus a bounded retry budget. Built at module scope as before, so
-# the names below stay patchable by the test fakes.
-s3_client = aws_clients.get_client("s3")
-dynamodb = aws_clients.get_resource("dynamodb")
-table = aws_clients.dynamodb_table(DYNAMO_TABLE)
-
-# Retained for backwards compatibility with anything importing these names.
-# The authoritative values come from config so they stay configurable.
+# Retained for anything importing these names; authoritative values are config.
 FPS = 1
 MAX_DURATION = 60
 
-# JPEG start-of-image and end-of-image markers, used to split the MJPEG
-# stream FFmpeg writes to the pipe.
-_SOI = b"\xff\xd8"
-_EOI = b"\xff\xd9"
-
-STATUS_PENDING = "pending_audit"
+# How often the supervising loop checks the deadline and the stop signal.
+_POLL_SECONDS = 0.1
 
 
 class ExtractionError(RuntimeError):
-    """Frame extraction failed.
+    """Probing or extraction failed.
 
-    The message is a safe, operator-readable summary with no credentials,
-    bucket names, or filesystem paths, so it can be stored as a job's
-    `error_summary` and shown to the owner.
+    The message is a safe, owner-readable summary - no path, bucket or FFmpeg
+    output - so it can be stored as a job's `error_summary`.
+    `retryable` is False for anything that would fail identically next time.
     """
 
+    def __init__(self, message: str, *, retryable: bool = False):
+        super().__init__(message)
+        self.retryable = retryable
 
-@dataclass
-class ExtractionResult:
-    """What extraction actually produced."""
 
-    video_id: str
-    frames_stored: int
+class ExtractionStopped(ExtractionError):
+    """The caller's stop signal fired (cancellation or a lost lease)."""
+
+
+@dataclass(frozen=True)
+class MediaInfo:
     duration_seconds: float
-    fps: int
-    truncated: bool = False
-    frame_timestamps: list[float] = field(default_factory=list)
+    width: int
+    height: int
+    frame_rate: float | None
+    codec: str | None
+    rotation: int
+    has_audio: bool
+    container: str | None
 
-    @property
-    def summary(self) -> str:
-        text = f"{self.frames_stored} frame(s) at {self.fps} fps"
-        if self.truncated:
-            text += " (truncated at the frame cap)"
-        return text
+    def as_fields(self) -> dict:
+        return {
+            "duration_seconds": round(self.duration_seconds, 3),
+            "width": self.width,
+            "height": self.height,
+            "frame_rate": round(self.frame_rate, 3) if self.frame_rate else None,
+            "codec": self.codec,
+            "rotation": self.rotation,
+            "has_audio": self.has_audio,
+            "container": self.container,
+        }
 
 
-def get_video_duration(file_path: str) -> float:
-    """Probe the clip's duration in seconds.
+@dataclass(frozen=True)
+class ExtractedFrame:
+    frame_number: int
+    timestamp: float
+    path: str
+    width: int | None
+    height: int | None
 
-    Raises:
-        ExtractionError: if the file cannot be probed or has no video stream.
-    """
+
+def _ratio(value) -> float | None:
+    """'30000/1001' -> 29.97; None for 0/0 or junk."""
+    if not isinstance(value, str) or "/" not in value:
+        return None
+    num, _, den = value.partition("/")
     try:
-        probe = ffmpeg.probe(file_path)
-    except FileNotFoundError as exc:
-        # The ffmpeg-python wrapper is installed but the executable is not.
-        raise ExtractionError(
-            "Video processing is unavailable on this server (FFmpeg not found)."
-        ) from exc
-    except ffmpeg.Error as exc:
-        raise ExtractionError(
-            "The file could not be read as a video. It may be corrupt or in an "
-            "unsupported format."
-        ) from exc
-    except Exception as exc:
-        raise ExtractionError("The video could not be inspected.") from exc
+        n, d = float(num), float(den)
+    except ValueError:
+        return None
+    if d == 0 or n <= 0:
+        return None
+    return n / d
 
-    streams = probe.get("streams") or []
-    video_stream = next(
-        (s for s in streams if s.get("codec_type") == "video"), None
-    )
-    if not video_stream:
-        raise ExtractionError("The file contains no video stream.")
 
-    raw = video_stream.get("duration") or probe.get("format", {}).get("duration")
+def _rotation(stream: dict) -> int:
+    for side in stream.get("side_data_list") or []:
+        if "rotation" in side:
+            try:
+                return int(round(float(side["rotation"]))) % 360
+            except (TypeError, ValueError):
+                pass
     try:
-        duration = float(raw)
+        return int((stream.get("tags") or {}).get("rotate", 0)) % 360
     except (TypeError, ValueError):
-        raise ExtractionError(
-            "The video's duration could not be determined."
-        ) from None
-
-    if duration <= 0:
-        raise ExtractionError("The video reports a zero or negative duration.")
-
-    return duration
+        return 0
 
 
-def extract_and_store(file_path: str, video_id: str | None = None) -> ExtractionResult:
-    """Extract frames, store them in S3, and register metadata in DynamoDB.
+def _run_supervised(
+    command: list[str],
+    *,
+    timeout: float,
+    should_stop: Callable[[], bool] | None,
+    stderr_path: Path | None,
+    capture_stdout: bool = False,
+) -> tuple[int, bytes]:
+    """Run a subprocess with no pipes it could block on, under a deadline.
 
-    Returns:
-        ExtractionResult describing what was stored.
-
-    Raises:
-        ExtractionError: on any failure. Never returns silently, because the
-            caller uses the outcome to decide a job's terminal state.
+    stdout is captured only for ffprobe (small, bounded JSON) via a file, not
+    a pipe. The process is killed - and reaped - when the deadline passes or
+    `should_stop()` returns True; both raise.
     """
-    settings = get_settings()
-    fps = settings.frame_sample_fps
-    max_frames = settings.max_frames_per_video
-    max_duration = settings.max_video_duration_seconds
-    timeout = settings.ffmpeg_timeout_seconds
+    stdout_handle = None
+    stdout_file = None
+    if capture_stdout:
+        import tempfile
 
-    if not video_id:
-        video_id = f"video_{datetime.now(timezone.utc).strftime('%Y%m%d_%H%M%S')}"
-
-    duration = get_video_duration(file_path)
-
-    if duration > max_duration:
-        # A real, reported failure rather than the previous silent return.
-        raise ExtractionError(
-            f"The video is {duration:.1f}s long; the limit for analysis is "
-            f"{max_duration}s."
-        )
-
-    logger.info(
-        "Extracting frames for %s: %.1fs at %d fps (cap %d)",
-        video_id, duration, fps, max_frames,
-    )
-
-    process = None
-    frame_count = 0
-    truncated = False
-    timestamps: list[float] = []
-
+        stdout_file = tempfile.TemporaryFile()
+        stdout_handle = stdout_file
+    stderr_handle = open(stderr_path, "wb") if stderr_path else subprocess.DEVNULL
     try:
-        process = (
-            ffmpeg.input(file_path)
-            .filter("fps", fps=fps)
-            .output("pipe:", format="image2pipe", vcodec="mjpeg", qscale=2)
-            .run_async(pipe_stdout=True, pipe_stderr=True)
-        )
-
-        buffer = bytearray()
-        chunk_size = 1024 * 1024
-        # Bound the buffer: a stream that never yields an EOI marker must not
-        # grow without limit. 64 MiB is far beyond any single sampled frame.
-        max_buffer = 64 * 1024 * 1024
-
-        while True:
-            chunk = process.stdout.read(chunk_size)
-            if not chunk:
-                if process.poll() is not None:
-                    break
-                continue
-
-            buffer.extend(chunk)
-            if len(buffer) > max_buffer:
-                raise ExtractionError(
-                    "The video produced an unreadable frame stream."
-                )
-
-            while True:
-                start = buffer.find(_SOI)
-                if start == -1:
-                    break
-                if start > 0:
-                    del buffer[:start]
-                end = buffer.find(_EOI)
-                if end == -1:
-                    break
-
-                frame_data = bytes(buffer[: end + 2])
-                del buffer[: end + 2]
-
-                if frame_count >= max_frames:
-                    truncated = True
-                    break
-
-                timestamp = round(frame_count / fps, 3)
-                _store_frame(video_id, frame_count, timestamp, frame_data)
-                timestamps.append(timestamp)
-                frame_count += 1
-
-            if truncated:
-                break
-
-        # Reap the process and surface a non-zero exit.
         try:
-            returncode = process.wait(timeout=timeout)
-        except Exception as exc:
+            process = subprocess.Popen(
+                command,
+                stdin=subprocess.DEVNULL,
+                stdout=stdout_handle or subprocess.DEVNULL,
+                stderr=stderr_handle,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0) if sys.platform == "win32" else 0,
+            )
+        except FileNotFoundError as exc:
             raise ExtractionError(
-                "Video processing took too long and was stopped."
+                "Video processing is unavailable on this server (FFmpeg not found).",
+                retryable=False,
             ) from exc
 
-        if returncode != 0 and frame_count == 0:
-            # Log stderr for operators; never return it to a client.
-            stderr = b""
-            try:
-                stderr = process.stderr.read() or b""
-            except Exception:
-                pass
-            logger.error(
-                "FFmpeg exited %s for %s: %s",
-                returncode, video_id, stderr.decode(errors="replace")[:500],
-            )
-            raise ExtractionError("The video could not be decoded.")
+        deadline = time.monotonic() + timeout
+        try:
+            while True:
+                code = process.poll()
+                if code is not None:
+                    break
+                if should_stop is not None and should_stop():
+                    raise ExtractionStopped("Processing was stopped.")
+                if time.monotonic() > deadline:
+                    raise ExtractionError(
+                        "Video processing took too long and was stopped.", retryable=False
+                    )
+                time.sleep(_POLL_SECONDS)
+        except BaseException:
+            _kill(process)
+            raise
 
-    except ExtractionError:
-        raise
-    except (BotoCoreError, ClientError) as exc:
-        logger.exception("Frame storage failed for %s", video_id)
-        raise ExtractionError(
-            "Frame storage is currently unavailable."
-        ) from exc
-    except Exception as exc:
-        logger.exception("Unexpected extraction failure for %s", video_id)
-        raise ExtractionError("Frame extraction failed.") from exc
+        output = b""
+        if stdout_file is not None:
+            stdout_file.seek(0)
+            output = stdout_file.read(4 * 1024 * 1024)
+        return code, output
     finally:
-        # Always release the subprocess and its pipes, on success or failure.
-        _terminate(process)
-
-    if frame_count == 0:
-        raise ExtractionError(
-            "No frames could be extracted from the video."
-        )
-
-    logger.info("Extraction complete for %s: %d frame(s)", video_id, frame_count)
-    return ExtractionResult(
-        video_id=video_id,
-        frames_stored=frame_count,
-        duration_seconds=duration,
-        fps=fps,
-        truncated=truncated,
-        frame_timestamps=timestamps,
-    )
+        if stdout_file is not None:
+            stdout_file.close()
+        if stderr_path:
+            stderr_handle.close()
 
 
-def _store_frame(
-    video_id: str, frame_number: int, timestamp: float, frame_data: bytes
-) -> None:
-    """Put one frame in S3 and its metadata in DynamoDB.
-
-    The S3 key is entirely server-generated. A failure here aborts extraction
-    rather than being swallowed: the previous implementation logged and
-    continued without incrementing the counter, which silently reused the same
-    key and frame number for the next frame and corrupted the sequence.
-    """
-    s3_key = aws_resources.frame_key(video_id, frame_number)
-
-    s3_client.put_object(
-        Bucket=S3_BUCKET,
-        Key=s3_key,
-        Body=frame_data,
-        ContentType="image/jpeg",
-    )
-
-    table.put_item(
-        Item={
-            "video_id": video_id,
-            "frame_number": frame_number,
-            # Stored as a string for backwards compatibility with existing
-            # rows; readers coerce with float().
-            "timestamp": str(timestamp),
-            "s3_key": s3_key,
-            "s3_bucket": S3_BUCKET,
-            "status": STATUS_PENDING,
-            "created_at": datetime.now(timezone.utc).isoformat(),
-        }
-    )
-
-
-def _terminate(process) -> None:
-    """Close pipes and stop the subprocess if it is still running."""
-    if process is None:
-        return
-    for stream in ("stdout", "stderr", "stdin"):
-        handle = getattr(process, stream, None)
-        if handle is not None:
-            try:
-                handle.close()
-            except Exception:
-                pass
+def _kill(process) -> None:
+    """Terminate and reap. FFmpeg spawns no children, so the PID is the tree."""
     try:
         if process.poll() is None:
             process.kill()
-            process.wait(timeout=10)
+        process.wait(timeout=10)
     except Exception:
-        logger.warning("Could not cleanly stop the FFmpeg subprocess")
+        logger.warning("Could not cleanly stop an FFmpeg subprocess")
+
+
+def probe_media(path: str, *, timeout: float | None = None) -> MediaInfo:
+    """Read container and stream metadata with ffprobe, under a time limit.
+
+    Raises:
+        ExtractionError: unreadable, not a video, or ffprobe unavailable/slow.
+    """
+    import config
+
+    limit = timeout if timeout is not None else config.load_ffprobe_timeout_seconds()
+    code, output = _run_supervised(
+        ["ffprobe", "-v", "error", "-print_format", "json",
+         "-show_format", "-show_streams", str(path)],
+        timeout=limit, should_stop=None, stderr_path=None, capture_stdout=True,
+    )
+    if code != 0:
+        raise ExtractionError(
+            "The file could not be read as a video. It may be corrupt or in an "
+            "unsupported format."
+        )
+    try:
+        data = json.loads(output.decode("utf-8", "replace") or "{}")
+    except ValueError:
+        raise ExtractionError("The video could not be inspected.") from None
+
+    streams = data.get("streams") or []
+    video = next(
+        (
+            s for s in streams
+            if s.get("codec_type") == "video"
+            and not (s.get("disposition") or {}).get("attached_pic")
+        ),
+        None,
+    )
+    if video is None:
+        raise ExtractionError("The file contains no video stream.")
+
+    fmt = data.get("format") or {}
+    raw_duration = video.get("duration") or fmt.get("duration")
+    try:
+        duration = float(raw_duration)
+    except (TypeError, ValueError):
+        raise ExtractionError("The video's duration could not be determined.") from None
+    if not (duration > 0) or duration != duration:
+        raise ExtractionError("The video reports a zero or invalid duration.")
+
+    try:
+        width, height = int(video.get("width") or 0), int(video.get("height") or 0)
+    except (TypeError, ValueError):
+        width = height = 0
+    if width <= 0 or height <= 0:
+        raise ExtractionError("The video's dimensions could not be determined.")
+
+    rotation = _rotation(video)
+    if rotation in (90, 270):
+        width, height = height, width
+
+    return MediaInfo(
+        duration_seconds=duration,
+        width=width,
+        height=height,
+        frame_rate=_ratio(video.get("avg_frame_rate")) or _ratio(video.get("r_frame_rate")),
+        codec=(video.get("codec_name") or None),
+        rotation=rotation,
+        has_audio=any(s.get("codec_type") == "audio" for s in streams),
+        container=(fmt.get("format_name") or None),
+    )
+
+
+def validate_media(info: MediaInfo) -> None:
+    """Refuse inputs over the configured bounds before any frame is produced."""
+    import config
+
+    max_duration = config.load_max_video_duration_seconds()
+    if info.duration_seconds > max_duration:
+        raise ExtractionError(
+            f"The video is {info.duration_seconds:.1f}s long; the limit for "
+            f"analysis is {max_duration}s."
+        )
+    max_dim = config.load_max_video_dimension()
+    if info.width > max_dim or info.height > max_dim:
+        raise ExtractionError(
+            f"The video is {info.width}x{info.height}; the largest accepted "
+            f"dimension is {max_dim} pixels."
+        )
+
+
+def _jpeg_size(path: Path) -> tuple[int | None, int | None]:
+    """Width and height from a JPEG's SOF marker, without an image library."""
+    try:
+        data = path.read_bytes()
+    except OSError:
+        return None, None
+    i = 2
+    while i + 9 < len(data):
+        if data[i] != 0xFF:
+            i += 1
+            continue
+        marker = data[i + 1]
+        if marker in (0xC0, 0xC1, 0xC2):
+            height = int.from_bytes(data[i + 5:i + 7], "big")
+            width = int.from_bytes(data[i + 7:i + 9], "big")
+            return width, height
+        length = int.from_bytes(data[i + 2:i + 4], "big")
+        i += 2 + length
+    return None, None
+
+
+def extract_frames(
+    path: str,
+    out_dir: str,
+    *,
+    duration_seconds: float,
+    should_stop: Callable[[], bool] | None = None,
+) -> tuple[list[ExtractedFrame], bool]:
+    """Sample frames into `out_dir` as JPEGs. Returns (frames, truncated).
+
+    `truncated` is True when the frame cap, not the end of the video, stopped
+    sampling - so coverage claims can say so.
+
+    Raises:
+        ExtractionStopped: `should_stop()` returned True; FFmpeg was killed.
+        ExtractionError: decode failure, timeout, or no frames produced.
+    """
+    import config
+
+    fps = config.load_frame_sample_fps()
+    max_frames = config.load_max_frames_per_video()
+    edge = config.load_frame_max_edge()
+    timeout = config.load_ffmpeg_timeout_seconds()
+
+    expected = int(duration_seconds * fps) + 1
+    truncated = expected > max_frames
+
+    out = Path(out_dir)
+    out.mkdir(parents=True, exist_ok=True)
+    # Scale down to fit edge x edge, never up; even dimensions for the encoder.
+    vf = (
+        f"fps={fps},"
+        f"scale=w='min({edge},iw)':h='min({edge},ih)':"
+        f"force_original_aspect_ratio=decrease:force_divisible_by=2"
+    )
+    command = [
+        "ffmpeg", "-nostdin", "-hide_banner", "-v", "error", "-y",
+        "-i", str(path),
+        "-vf", vf,
+        "-frames:v", str(max_frames),
+        "-q:v", "3",
+        "-start_number", "0",
+        str(out / "frame_%04d.jpg"),
+    ]
+    stderr_path = out / "ffmpeg-stderr.log"
+    code, _ = _run_supervised(
+        command, timeout=timeout, should_stop=should_stop, stderr_path=stderr_path
+    )
+
+    files = sorted(out.glob("frame_*.jpg"))
+    if code != 0 and not files:
+        try:
+            detail = stderr_path.read_text(errors="replace")[:500]
+        except OSError:
+            detail = ""
+        # Operators see FFmpeg's words in the log; the owner sees a safe line.
+        logger.error("FFmpeg exited %s: %s", code, detail)
+        raise ExtractionError("The video could not be decoded.")
+    if not files:
+        raise ExtractionError("No frames could be extracted from the video.")
+
+    frames = []
+    for number, file in enumerate(files):
+        width, height = _jpeg_size(file)
+        frames.append(
+            ExtractedFrame(
+                frame_number=number,
+                timestamp=round(number / fps, 3),
+                path=str(file),
+                width=width,
+                height=height,
+            )
+        )
+    return frames, truncated
 
 
 if __name__ == "__main__":
+    import tempfile
+
     logging.basicConfig(level=logging.INFO)
     if len(sys.argv) < 2:
-        print("Usage: python extractor.py path/to/video.mp4 [video_id]")
+        print("Usage: python extractor.py path/to/video.mp4")
         sys.exit(1)
-
-    path = sys.argv[1]
-    vid = sys.argv[2] if len(sys.argv) > 2 else None
     try:
-        result = extract_and_store(path, vid)
+        media = probe_media(sys.argv[1])
+        validate_media(media)
+        with tempfile.TemporaryDirectory() as tmp:
+            result, cut = extract_frames(sys.argv[1], tmp, duration_seconds=media.duration_seconds)
+            print(json.dumps(media.as_fields()))
+            print(f"{len(result)} frame(s){' (truncated)' if cut else ''}")
     except ExtractionError as error:
         print(f"Extraction failed: {error}")
         sys.exit(1)
-    print(f"Extraction complete: {result.summary}")

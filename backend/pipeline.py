@@ -1,108 +1,162 @@
-"""Pipeline orchestration: upload -> extract -> analyse -> persisted result.
+"""Pipeline orchestration: queued -> fetch -> probe -> extract -> analyse -> publish.
 
-Phase 4 built the state machine. Phase 4.1 made its execution survivable:
+Upgrade Phase 3 rewrite of the execution path. Unchanged contracts:
+`submit` persists `queued` before the API answers; a worker claims under a
+lease with a fencing token; every later write is fenced; recovery requeues a
+lapsed lease; `completed` requires every frame audited AND persisted.
 
-* the source video is fetched from S3 rather than assumed to be on this host's
-  local disk, so any worker on any host can run any job;
-* a worker takes a **lease** on the job and every later write is fenced on the
-  claim it won, so a worker that was reclaimed cannot corrupt a newer attempt;
-* `recover_abandoned_jobs()` finds jobs whose lease lapsed and returns them to
-  the queue (or fails them once attempts are exhausted).
+What is new, and why
+--------------------
+* **Attempt-scoped results, published by one fenced write.** Frame rows are
+  keyed (video_id, attempt, frame_number) in `frame_store`. The video's
+  `published_attempt` moves only in the same conditional transition that
+  marks the job `completed`, and only after every frame of the attempt is
+  audited. A failed, cancelled or interrupted attempt can never replace a
+  published result, and a stale worker cannot publish (defect D-2).
+* **One event loop.** `run_job_async` awaits the database directly; FFmpeg,
+  S3 and Bedrock run in worker threads (`asyncio.to_thread`) with their own
+  timeouts. The old `anyio.run` per database call (D-4) is gone; `run_job`
+  remains as a one-loop-per-job wrapper for the development `inline` mode.
+* **An independent lease monitor.** A task renews the lease every
+  lease/3 seconds for the WHOLE job - download, probe, extraction, inference
+  and persistence - not only after each analysed frame (D-5). Every two
+  seconds it also checks, in one read, that this worker still holds the claim,
+  whether the owner asked to cancel, and whether the project was archived. Any
+  of those sets a stop event that FFmpeg's supervisor and the frame loop obey.
+* **Cancelling a thread is not stopping it.** An in-flight model request
+  cannot be interrupted; it is allowed to finish (it is billed) and its result
+  lands in this attempt's rows, which are never published. FFmpeg, by
+  contrast, IS killed by its supervisor when the stop event fires.
+* **Recovery reuse.** A frame whose complete input identity (see
+  `frame_fingerprint`) matches a validated, audited frame from an earlier
+  attempt is carried over instead of re-billed, with `reused_from_attempt`
+  recording the provenance. Failed, truncated or malformed results are stored
+  as `audit_failed` and never reused.
+* **Cost and quota.** `submit` takes one of the account's job slots
+  (`job_slots`, atomic across API processes); terminal states release it.
 
-STAGES
-
-    submit()                    UPLOADED/COMPLETED/FAILED -> QUEUED
-    run_job()  claim            QUEUED     -> EXTRACTING   (+ lease)
-               stage 1          download source, extract frames
-               stage 2          EXTRACTING -> ANALYZING    (fenced)
-               stage 3          ANALYZING  -> COMPLETED | FAILED (fenced)
-
-WHAT CRASH RECOVERY DOES AND DOES NOT DO
-----------------------------------------
-Execution still uses FastAPI's in-process `BackgroundTasks`, which is what
-this deployment has. The honest scope of the recovery mechanism:
-
-* **It is not continuous.** `recover_abandoned_jobs()` runs once at
-  application startup and whenever an operator invokes
-  `python backend/recover_jobs.py`. A job abandoned while the process stays up
-  - a killed thread, say - is not noticed until the next sweep. Continuous
-  recovery needs a recurring execution mechanism; the required deployment
-  configuration is in docs/PIPELINE_OPERATIONS.md, and it is NOT claimed to be
-  running.
-* **A single-instance restart recovers on boot.** Because the source video is
-  in S3 and the lease is in the database, the recovered run is a genuine
-  re-run, not a resume: it re-extracts and re-analyses from the start.
-* **It never resets a terminal job**, and it never touches a job whose lease
-  is still live, so a slow-but-healthy run is left alone.
-* **No backpressure.** Submitting many videos at once runs many background
-  tasks in the server's threadpool.
-
-Moving to a durable queue (SQS, Celery, Step Functions) remains the real fix
-for throughput and is deliberately out of scope here.
+Execution is at-least-once, never exactly-once: a worker killed mid-inference
+leaves calls that were billed but whose results may be lost; reuse limits,
+but cannot eliminate, the duplicate spend after a crash.
 """
 
 from __future__ import annotations
 
+import asyncio
+import hashlib
+import json
 import logging
+import shutil
+import tempfile
+import threading
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 
+import frame_store
+import job_slots
 import video_repo
 from job_state import MAX_ATTEMPTS, InvalidTransition, JobState, coerce
 from video_repo import ClaimLost, OwnershipUnknown
 
 logger = logging.getLogger(__name__)
 
-# A job in a non-terminal state with no update for this long is very likely
-# orphaned. Used by the reporting helper `find_stuck_jobs`; the recovery sweep
-# uses the lease instead, which is a far better signal.
 STUCK_AFTER = timedelta(minutes=30)
-
-# Upper bound on how many jobs one recovery sweep will touch, so a database
-# full of abandoned jobs cannot make startup take unbounded time.
 MAX_RECOVERIES_PER_SWEEP = 25
+
+# How often the lease monitor checks claim / cancellation / archive.
+MONITOR_INTERVAL_SECONDS = 2.0
+
+# Bumped when extraction or preprocessing changes what a frame IS, so frames
+# produced by different code are never treated as reusable for each other.
+EXTRACTOR_VERSION = "ffmpeg-fps-scale-v1"
+JPEG_QUALITY = 3
 
 
 class PipelineError(RuntimeError):
-    """A pipeline operation could not be performed.
+    """A pipeline operation could not be performed. The message is client-safe."""
 
-    The message is safe for a client: it never carries an exception string,
-    credential, bucket name, or path.
-    """
+    code = "analysis_not_allowed"
 
 
 class AlreadyRunning(PipelineError):
-    """Analysis is already in flight for this video."""
+    code = "analysis_running"
 
 
 class RetryLimitReached(PipelineError):
-    """The job has used its attempt budget."""
+    code = "retry_limit"
+
+
+class UploadNotComplete(PipelineError):
+    code = "upload_not_complete"
+
+
+class ProjectArchived(PipelineError):
+    code = "project_archived"
+
+
+class QuotaExceeded(PipelineError):
+    code = "quota_exceeded"
+
+
+class SourceUnavailable(PipelineError):
+    code = "source_unavailable"
 
 
 # ---------------------------------------------------------------------------
 # Submission
 # ---------------------------------------------------------------------------
 
-async def submit(video_id: str, *, allow_retry: bool = True) -> dict:
+def upload_complete(record: dict) -> bool:
+    """True when the record names a finalized source. Legacy records carry no
+    `upload` field and are complete if they point at a durable object."""
+    import source_store
+
+    upload = record.get("upload")
+    if upload is not None and upload.get("state") != "complete":
+        return False
+    return source_store.has_durable_source(record)
+
+
+async def project_is_active(project_id: str | None, owner: str) -> bool:
+    """True for no project (legacy/unassigned) or an ACTIVE project of `owner`."""
+    if not project_id:
+        return True
+    from db import get_database
+    import project_repo
+
+    database = await get_database()
+    doc = await database[project_repo.COLLECTION].find_one(
+        {"project_id": project_id, "owner": owner}
+    )
+    return doc is not None and doc.get("lifecycle") == project_repo.ACTIVE
+
+
+async def submit(video_id: str, *, allow_retry: bool = True, enforce_quota: bool = True) -> dict:
     """Move a job to QUEUED so a worker may pick it up.
 
-    Idempotency and duplicate protection:
-
-    * a job already QUEUED/EXTRACTING/ANALYZING raises AlreadyRunning, so a
-      double-clicked button cannot start two runs;
-    * a COMPLETED or FAILED job is re-queued only when `allow_retry` is set,
-      and only while attempts remain;
-    * re-queuing bumps `attempt`, clears the previous `error_summary`, and
-      releases any lease, so a stale failure is never read as current.
-
-    Returns:
-        The updated record.
+    * refuses an incomplete upload, an archived project, an active job and an
+      exhausted attempt budget;
+    * takes one of the owner's job slots atomically (`job_slots`) and gives it
+      back if the queue write loses a race.
     """
+    from config import load_max_active_jobs_per_account
+
     record = await video_repo.get_video(video_id)
     state = coerce(record.get("status"))
+    owner = record.get("owner")
 
+    upload = record.get("upload")
+    if upload is not None and upload.get("state") != "complete":
+        raise UploadNotComplete("The upload has not finished, so it cannot be analysed yet.")
+    if not upload_complete(record):
+        # A pre-Phase-4.1 record whose only copy is on the API host's disk:
+        # still playable, but the worker reads only from S3.
+        raise SourceUnavailable(
+            "This video has no stored copy that can be analysed. Upload it again "
+            "to analyse it."
+        )
     if state.is_active:
         raise AlreadyRunning("Analysis is already running for this video.")
-
     if state.is_terminal:
         if not allow_retry:
             raise PipelineError("This analysis has already finished.")
@@ -112,395 +166,589 @@ async def submit(video_id: str, *, allow_retry: bool = True) -> dict:
                 f"This video has already been analysed {attempt} time(s), "
                 f"which is the maximum of {MAX_ATTEMPTS}."
             )
+    if not await project_is_active(record.get("project_id"), owner):
+        raise ProjectArchived("This project is archived. Restore it to analyse its videos.")
+
+    token = None
+    if enforce_quota:
+        try:
+            token = await job_slots.acquire(owner, video_id, load_max_active_jobs_per_account())
+        except job_slots.QuotaExceeded as exc:
+            raise QuotaExceeded(str(exc)) from exc
 
     try:
-        return await video_repo.transition(video_id, JobState.QUEUED, expected=state)
+        # Fenced: queued only if reconciliation has not revoked this slot
+        # while we were getting here (job_slots module docstring).
+        return await video_repo.transition(
+            video_id, JobState.QUEUED, expected=state,
+            fields={"slot_token": token} if token else None,
+            extra_condition={"slot_revoked": {"$ne": token}} if token else None,
+        )
     except InvalidTransition as exc:
-        # Another request won the race between our read and our write.
+        if token:
+            await job_slots.release(owner, video_id, token)
+            current = await video_repo.get_video(video_id)
+            if current.get("slot_revoked") == token:
+                raise QuotaExceeded(
+                    "This analysis could not be admitted in time. Try again."
+                ) from exc
         raise AlreadyRunning("Analysis was started by another request.") from exc
+
+
+async def cancel(video_id: str, owner: str) -> dict:
+    """Cancel a queued job now, or ask a running one to stop.
+
+    Returns the updated record. Raises PipelineError when nothing is running.
+    """
+    record = await video_repo.get_video(video_id)
+    state = coerce(record.get("status"))
+    if state is JobState.QUEUED:
+        try:
+            updated = await video_repo.transition(
+                video_id, JobState.CANCELLED, expected=JobState.QUEUED,
+                fields={"error_summary": "Cancelled before processing started.",
+                        "failed_stage": "cancelled"},
+            )
+        except InvalidTransition:
+            # A worker claimed it in between; fall through to a stop request.
+            updated = None
+        if updated is not None:
+            await job_slots.release(owner, video_id)
+            return updated
+    flagged = await video_repo.request_cancel(video_id, owner)
+    if flagged is None:
+        raise PipelineError("This analysis is not running, so there is nothing to cancel.")
+    return flagged
 
 
 # ---------------------------------------------------------------------------
 # Execution
 # ---------------------------------------------------------------------------
 
-def run_job(video_id: str, file_path: str | None = None) -> dict:
-    """Execute the pipeline for one queued video.
+def frame_fingerprint(*, record: dict, source_sha256: str, frame_sha256: str,
+                      frame_number: int, timestamp: float, provider) -> str:
+    """The complete input identity of one frame's analysis.
 
-    Synchronous by design: it is handed to `BackgroundTasks`, which runs sync
-    callables in a worker thread. The database calls inside are async, so each
-    is driven with `anyio.run` on this thread.
-
-    Args:
-        video_id: the queued job to run.
-        file_path: an already-local source file. Normally omitted - the source
-            is fetched from S3 using the record's stored reference, which is
-            what makes a job runnable on a host that never saw the upload.
-            Supplying a path is used by the legacy local-disk path and by
-            tests that provide their own fixture file.
-
-    Never raises. Every failure path persists FAILED with a safe summary,
-    because an exception escaping a background task would leave the job
-    non-terminal forever.
-
-    Returns:
-        A summary dict for logging and tests.
+    Two results are interchangeable only if every material input matches:
+    the finalized source and its SHA-256, the frame's own bytes, number and
+    timestamp, the sampling/preprocessing configuration, the provider, model
+    or inference profile, prompt, inference configuration, parser/finding
+    schema and baseline policy. Anything else would let a reused result
+    describe an input it never saw.
     """
-    import anyio
+    import config
+    import detections
+    import prompts
 
-    def sync(coro_fn, *args, **kwargs):
-        return anyio.run(lambda: coro_fn(*args, **kwargs))
+    identity = {
+        "source_etag": record.get("s3_etag"),
+        "source_version": record.get("s3_version_id"),
+        "source_sha256": source_sha256,
+        "frame_sha256": frame_sha256,
+        "frame_number": int(frame_number),
+        "timestamp": float(timestamp),
+        "fps": config.load_frame_sample_fps(),
+        "max_frames": config.load_max_frames_per_video(),
+        "max_edge": config.load_frame_max_edge(),
+        "jpeg_quality": JPEG_QUALITY,
+        "extractor": EXTRACTOR_VERSION,
+        "provider": provider.name,
+        "model_id": provider.model_id,
+        "prompt_version": prompts.PROMPT_VERSION,
+        "policy_version": prompts.POLICY_VERSION,
+        "max_tokens": config.load_bedrock_max_output_tokens(),
+        "temperature": 0.0,
+        "schema_version": detections.SCHEMA_VERSION,
+    }
+    return hashlib.sha256(json.dumps(identity, sort_keys=True).encode()).hexdigest()
 
-    logger.info("Pipeline starting for %s", video_id)
 
-    # --- claim the job, taking a lease -----------------------------------
+class _Monitor:
+    """Renews the lease and watches for loss, cancellation and archive."""
+
+    def __init__(self, video_id: str, claim_id: str, owner: str, project_id: str | None):
+        self.video_id = video_id
+        self.claim_id = claim_id
+        self.owner = owner
+        self.project_id = project_id
+        # threading.Event so FFmpeg's supervisor (in a thread) can read it.
+        self.stop = threading.Event()
+        self.reason: str | None = None
+        self._task: asyncio.Task | None = None
+
+    def _set(self, reason: str) -> None:
+        if self.reason is None:
+            self.reason = reason
+        self.stop.set()
+
+    async def _run(self) -> None:
+        renew_every = max(1.0, video_repo.lease_seconds() / 3)
+        loop = asyncio.get_running_loop()
+        last_renewal = loop.time()
+        while not self.stop.is_set():
+            await asyncio.sleep(MONITOR_INTERVAL_SECONDS)
+            try:
+                if loop.time() - last_renewal >= renew_every:
+                    await video_repo.heartbeat(self.video_id, self.claim_id)
+                    last_renewal = loop.time()
+                record = await video_repo.get_video(self.video_id)
+                if record.get("claim_id") != self.claim_id:
+                    self._set("lost")
+                elif record.get("cancel_requested"):
+                    self._set("cancelled")
+                elif not await project_is_active(self.project_id, self.owner):
+                    self._set("archived")
+            except ClaimLost:
+                self._set("lost")
+            except asyncio.CancelledError:
+                raise
+            except Exception:
+                # A failed check is not a verdict. The lease still expires on
+                # its own if renewals keep failing, and recovery takes over.
+                logger.warning("Lease monitor check failed for %s", self.video_id)
+
+    def start(self) -> None:
+        self._task = asyncio.create_task(self._run())
+
+    async def close(self) -> None:
+        self.stop.set()
+        if self._task is not None:
+            self._task.cancel()
+            try:
+                await self._task
+            except (asyncio.CancelledError, Exception):
+                pass
+
+
+async def run_job_async(video_id: str, *, provider=None) -> dict:
+    """Execute one queued job. Never raises: every path ends in a recorded
+    state or a fenced-off "skipped"."""
     try:
-        record, claim_id = sync(
-            video_repo.claim,
-            video_id,
-            JobState.EXTRACTING,
-            expected=JobState.QUEUED,
+        record, claim_id = await video_repo.claim(
+            video_id, JobState.EXTRACTING, expected=JobState.QUEUED
         )
-    except InvalidTransition:
-        # Not ours to run: another worker holds a live lease, or the job is
-        # not queued. Do not touch its state.
-        logger.warning("Pipeline skipped for %s: job was not claimable", video_id)
-        return {"video_id": video_id, "skipped": True, "reason": "not_claimable"}
     except OwnershipUnknown:
-        logger.warning("Pipeline skipped for %s: no such video", video_id)
         return {"video_id": video_id, "skipped": True, "reason": "unknown_video"}
+    except InvalidTransition:
+        return {"video_id": video_id, "skipped": True, "reason": "not_claimable"}
     except Exception:
         logger.exception("Pipeline could not claim %s", video_id)
         return {"video_id": video_id, "skipped": True, "reason": "claim_failed"}
 
+    if provider is None:
+        import analysis_provider
+
+        provider = analysis_provider.get_provider()
+
+    monitor = _Monitor(video_id, claim_id, record.get("owner"), record.get("project_id"))
+    work_dir = tempfile.mkdtemp(prefix=f"novaflow-{video_id}-")
+    monitor.start()
     try:
-        return _run_claimed(sync, video_id, record, claim_id, file_path)
+        return await _run_claimed(record, claim_id, monitor, provider, Path(work_dir))
     except Exception:
-        # Belt and braces: nothing below should escape, but a background task
-        # that raises would strand the job non-terminal.
         logger.exception("Unhandled pipeline failure for %s", video_id)
-        _fail(sync, video_id, claim_id, "Analysis failed.", stage="unknown")
+        await _terminal(record, claim_id, JobState.FAILED, "Analysis failed.", stage="unknown")
         return {"video_id": video_id, "state": JobState.FAILED.value}
+    finally:
+        await monitor.close()
+        shutil.rmtree(work_dir, ignore_errors=True)
 
 
-def _run_claimed(sync, video_id, record, claim_id, file_path):
-    """Stages 1-3, with the lease already held."""
+def run_job(video_id: str, file_path: str | None = None) -> dict:
+    """Synchronous entry for the development `inline` mode: one loop per job."""
+    import anyio
+
+    if file_path is not None:
+        raise ValueError("run_job no longer accepts a local file; sources come from S3")
+    return anyio.run(run_job_async, video_id)
+
+
+async def _stopped(record, claim_id, monitor) -> dict | None:
+    """If the monitor fired, record the outcome and return the result dict."""
+    if not monitor.stop.is_set():
+        return None
+    video_id = record["video_id"]
+    if monitor.reason == "lost":
+        logger.warning("Abandoning %s: the lease was taken over", video_id)
+        return {"video_id": video_id, "skipped": True, "reason": "claim_lost"}
+    summary = (
+        "The project was archived, so analysis stopped."
+        if monitor.reason == "archived"
+        else "Cancelled by the owner."
+    )
+    await _terminal(record, claim_id, JobState.CANCELLED, summary, stage="cancelled",
+                    fields={"cancel_reason": monitor.reason})
+    return {"video_id": video_id, "state": JobState.CANCELLED.value}
+
+
+async def _run_claimed(record, claim_id, monitor, provider, work_dir: Path) -> dict:
+    import extractor
     import source_store
-    from extractor import ExtractionError, extract_and_store
 
-    failed = {"video_id": video_id, "state": JobState.FAILED.value}
-    # The attempt this run represents. Read before stage 1 because a retryable
-    # failure in stage 1 needs it to decide between requeueing and failing.
+    video_id = record["video_id"]
+    owner = record.get("owner")
     attempt = int(record.get("attempt") or 0)
+    failed = {"video_id": video_id, "state": JobState.FAILED.value}
 
-    # --- stage 1: fetch the source and extract ---------------------------
-    # `materialise` yields a local path - downloaded from S3 into a unique
-    # temporary directory, or the legacy local file - and removes anything it
-    # created when the block exits, on success or failure.
-    def extract_with_source():
-        if file_path is not None:
-            return extract_and_store(file_path, video_id)
-        upload_dir = _legacy_upload_dir()
-        with source_store.materialise(record, upload_dir) as local_path:
-            return extract_and_store(local_path, video_id)
+    if not await project_is_active(record.get("project_id"), owner):
+        monitor._set("archived")
+    if (stop := await _stopped(record, claim_id, monitor)) is not None:
+        return stop
 
+    # --- fetch the finalized source -------------------------------------
     try:
-        extraction = extract_with_source()
-    except source_store.SourceMissing as exc:
-        # Permanent: no amount of retrying conjures the object back.
-        _fail(sync, video_id, claim_id, str(exc), stage="source")
-        return failed
+        fetched = await asyncio.to_thread(source_store.fetch_source, record, work_dir)
     except source_store.SourceStoreError as exc:
-        # `retryable` is set at the raise site: True for transport failures,
-        # False for deterministic ones like an object that breaches the size
-        # ceiling, which would fail identically on every attempt.
-        if getattr(exc, "retryable", False):
-            return _retry_or_fail(
-                sync, video_id, claim_id, attempt, str(exc), stage="source"
-            )
-        _fail(sync, video_id, claim_id, str(exc), stage="source")
+        if exc.retryable:
+            return await _retry_or_fail(record, claim_id, attempt, str(exc), stage="source")
+        await _terminal(record, claim_id, JobState.FAILED, str(exc), stage="source")
         return failed
-    except ExtractionError as exc:
-        # ExtractionError messages are written to be shown to the owner.
-        _fail(sync, video_id, claim_id, str(exc), stage="extraction")
+    if (stop := await _stopped(record, claim_id, monitor)) is not None:
+        return stop
+
+    # --- probe and validate ----------------------------------------------
+    try:
+        media = await asyncio.to_thread(extractor.probe_media, fetched.path)
+        extractor.validate_media(media)
+    except extractor.ExtractionError as exc:
+        await _terminal(record, claim_id, JobState.FAILED, str(exc), stage="validation")
         return failed
-    except Exception:
-        logger.exception("Unexpected extraction failure for %s", video_id)
-        _fail(sync, video_id, claim_id, "Frame extraction failed.", stage="extraction")
+    await video_repo.record_progress(
+        video_id, claim_id=claim_id, media=media.as_fields(),
+        source_sha256=fetched.sha256, stage_detail="extracting",
+        duration_seconds=round(media.duration_seconds, 3),
+    )
+
+    # --- extract ----------------------------------------------------------
+    frames_dir = work_dir / "frames"
+    try:
+        frames, truncated = await asyncio.to_thread(
+            extractor.extract_frames, fetched.path, str(frames_dir),
+            duration_seconds=media.duration_seconds, should_stop=monitor.stop.is_set,
+        )
+    except extractor.ExtractionStopped:
+        return await _stopped(record, claim_id, monitor) or failed
+    except extractor.ExtractionError as exc:
+        await _terminal(record, claim_id, JobState.FAILED, str(exc), stage="extraction")
         return failed
 
-    # Drop frame rows left by a longer previous attempt.
-    #
-    # Only on a re-run: on attempt 1 there is nothing stale by construction,
-    # so pruning would be a pointless pair of DynamoDB calls on the common
-    # path. Done only now that the new extraction has succeeded, so a failed
-    # retry never destroys the results a previous attempt established.
-    if attempt > 1:
-        try:
-            removed = _prune_stale_frames(video_id, extraction.frames_stored)
-            if removed:
-                logger.info(
-                    "Removed %d stale frame row(s) from an earlier attempt of %s",
-                    removed, video_id,
-                )
-        except Exception:
-            # Stale rows beyond the current frame count would be returned as
-            # part of this attempt's results, so this is not cosmetic.
-            logger.exception("Could not prune stale frames for %s", video_id)
-            _fail(
-                sync, video_id, claim_id,
-                "Previous results could not be cleared before re-analysing.",
-                stage="extraction",
+    # --- store frames and register them for this attempt ----------------
+    import aws_resources
+    import config
+
+    bucket = aws_resources.media_bucket()
+    frame_bytes: dict[int, bytes] = {}
+    try:
+        for frame in frames:
+            if monitor.stop.is_set():
+                break
+            data = Path(frame.path).read_bytes()
+            frame_bytes[frame.frame_number] = data
+            key = aws_resources.frame_key(video_id, frame.frame_number, attempt)
+            await asyncio.to_thread(_put_frame, bucket, key, data)
+            await frame_store.register_frame(
+                video_id=video_id, owner=owner, attempt=attempt,
+                frame_number=frame.frame_number, timestamp=frame.timestamp,
+                s3_bucket=bucket, s3_key=key, width=frame.width, height=frame.height,
+                fingerprint=frame_fingerprint(
+                    record=record, source_sha256=fetched.sha256,
+                    frame_sha256=hashlib.sha256(data).hexdigest(),
+                    frame_number=frame.frame_number, timestamp=frame.timestamp,
+                    provider=provider,
+                ),
             )
-            return failed
+    except Exception:
+        logger.exception("Frame storage failed for %s", video_id)
+        return await _retry_or_fail(
+            record, claim_id, attempt, "Frame storage is currently unavailable.", stage="extraction"
+        )
+    if (stop := await _stopped(record, claim_id, monitor)) is not None:
+        return stop
 
     try:
-        sync(
-            video_repo.transition,
-            video_id,
-            JobState.ANALYZING,
-            expected=JobState.EXTRACTING,
-            claim_id=claim_id,
+        await video_repo.transition(
+            video_id, JobState.ANALYZING, expected=JobState.EXTRACTING, claim_id=claim_id,
             fields={
-                "frames_extracted": extraction.frames_stored,
-                "frames_truncated": extraction.truncated,
-                "duration_seconds": round(extraction.duration_seconds, 3),
-                "sample_fps": extraction.fps,
+                "frames_extracted": len(frames),
+                "frames_truncated": truncated,
+                "frames_audited": 0,
+                "frames_failed": 0,
+                "frames_reused": 0,
+                "sample_fps": config.load_frame_sample_fps(),
+                "stage_detail": "analyzing",
+                "provider": provider.name,
+                "model_id": provider.model_id,
             },
         )
     except ClaimLost:
-        # Reclaimed while we were extracting. A newer attempt owns this job;
-        # writing anything now would corrupt it.
-        logger.warning("Abandoning %s: the lease was taken over", video_id)
         return {"video_id": video_id, "skipped": True, "reason": "claim_lost"}
-    except Exception:
-        logger.exception("Could not record extraction result for %s", video_id)
-        _fail(sync, video_id, claim_id, "Analysis could not be started.", stage="extraction")
-        return failed
 
-    # --- stage 2: analysis ------------------------------------------------
-    from analyzer import FrameAuditError, check_pending_frames, model_id
+    # --- analyse ------------------------------------------------------------
+    import analysis_provider
+    import detections
+    import prompts
 
-    def on_frame_progress(audited: int, analysis_failed: int) -> None:
-        """Extend the lease and verify we still hold it.
+    semaphore = asyncio.Semaphore(config.load_analysis_frame_concurrency())
+    tally = {"audited": 0, "failed": 0, "reused": 0, "retryable_failures": 0,
+             "input_tokens": 0, "output_tokens": 0, "calls": 0, "calls_without_usage": 0,
+             "usage_reported": False, "detections": 0}
+    progress_lock = asyncio.Lock()
 
-        Raising from here aborts the analysis loop, which is exactly what a
-        fenced-off worker should do: stop before writing more frame results
-        that belong to a superseded attempt.
-        """
-        sync(video_repo.heartbeat, video_id, claim_id)
-        sync(
-            video_repo.record_progress,
-            video_id,
-            claim_id=claim_id,
-            frames_audited=audited,
-            frames_failed=analysis_failed,
-        )
+    async def analyse(row: dict) -> None:
+        async with semaphore:
+            if monitor.stop.is_set():
+                return
+            number = int(row["frame_number"])
+            reused = await frame_store.find_reusable(
+                video_id, row["fingerprint"], attempt,
+                after_attempt=int(record.get("published_attempt") or 0),
+            )
+            if reused is not None:
+                fields = {k: reused.get(k) for k in (
+                    "status", "detections", "scene_description", "recommendation",
+                    "discarded_entries", "stop_reason", "provider", "model_id",
+                    "prompt_version", "schema_version", "policy_version")}
+                fields.update(reused_from_attempt=int(reused["attempt"]), usage=None,
+                              provider_calls=0)
+                written = await frame_store.record_result(video_id, attempt, number, fields)
+                if written:
+                    async with progress_lock:
+                        tally["audited"] += 1
+                        tally["reused"] += 1
+                        tally["detections"] += len(fields.get("detections") or [])
+            else:
+                context = analysis_provider.FrameContext(
+                    video_id=video_id, attempt=attempt, frame_number=number,
+                    timestamp=float(row.get("timestamp") or 0),
+                    hint=str(record.get("original_filename") or ""),
+                )
+                data = frame_bytes.get(number)
+                if data is None:
+                    data = await asyncio.to_thread(_get_frame, row["s3_bucket"], row["s3_key"])
+                outcome = await asyncio.to_thread(provider.analyze, data, context)
+                analysis = outcome.analysis
+                fields = {
+                    "status": frame_store.STATUS_AUDITED if outcome.ok else frame_store.STATUS_FAILED,
+                    "detections": [_detection_doc(d) for d in analysis.detections] if outcome.ok else [],
+                    "scene_description": analysis.scene_description if outcome.ok else "",
+                    "recommendation": analysis.recommendation if outcome.ok else "",
+                    "discarded_entries": analysis.discarded_entries,
+                    "failure_code": None if outcome.ok else (outcome.failure_code or analysis.error),
+                    "stop_reason": outcome.stop_reason,
+                    "usage": outcome.usage(),
+                    "provider_calls": outcome.calls,
+                    "provider": outcome.provider,
+                    "model_id": outcome.model_id,
+                    "prompt_version": prompts.PROMPT_VERSION,
+                    "policy_version": prompts.POLICY_VERSION,
+                    "schema_version": detections.SCHEMA_VERSION,
+                    "reused_from_attempt": None,
+                }
+                written = await frame_store.record_result(video_id, attempt, number, fields)
+                async with progress_lock:
+                    tally["calls"] += outcome.calls
+                    tally["calls_without_usage"] += outcome.calls_without_usage
+                    if outcome.usage() is not None:
+                        tally["usage_reported"] = True
+                        tally["input_tokens"] += outcome.input_tokens or 0
+                        tally["output_tokens"] += outcome.output_tokens or 0
+                    if written:
+                        if outcome.ok:
+                            tally["audited"] += 1
+                            tally["detections"] += len(fields["detections"])
+                        else:
+                            tally["failed"] += 1
+                            if outcome.retryable:
+                                tally["retryable_failures"] += 1
+            async with progress_lock:
+                await video_repo.record_progress(
+                    video_id, claim_id=claim_id,
+                    frames_audited=tally["audited"], frames_failed=tally["failed"],
+                    frames_reused=tally["reused"],
+                )
 
+    pending = [r for r in await frame_store.attempt_frames(video_id, attempt)
+               if r.get("status") == frame_store.STATUS_PENDING]
     try:
-        summary = check_pending_frames(
-            video_id=video_id, on_progress=on_frame_progress, attempt=attempt
-        )
-    except ClaimLost:
-        logger.warning("Abandoning %s mid-analysis: the lease was taken over", video_id)
-        return {"video_id": video_id, "skipped": True, "reason": "claim_lost"}
-    except FrameAuditError:
-        # The frame table could not be read, so the batch is unknown rather
-        # than empty. That is a dependency failure, not a verdict on the
-        # video, so it backs off and retries instead of failing the job.
-        logger.exception("Frame enumeration failed for %s", video_id)
-        return _retry_or_fail(
-            sync, video_id, claim_id, attempt,
-            "The analysis store was unavailable.",
-            stage="analysis",
-        )
+        await asyncio.gather(*(analyse(row) for row in pending))
     except Exception:
-        logger.exception("Unexpected analysis failure for %s", video_id)
-        _fail(sync, video_id, claim_id, "Frame analysis failed.", stage="analysis")
-        return failed
+        logger.exception("Analysis stage failed for %s", video_id)
+        if monitor.stop.is_set():
+            return await _stopped(record, claim_id, monitor) or failed
+        return await _retry_or_fail(record, claim_id, attempt,
+                                    "The analysis store was unavailable.", stage="analysis")
 
-    audited = int(summary.get("audited") or 0)
-    analysis_failed = int(summary.get("failed") or 0)
-    detections = int(summary.get("detections") or 0)
-
-    result_fields = {
-        "frames_audited": audited,
-        "frames_failed": analysis_failed,
-        "detections_recorded": detections,
-        "model_id": model_id(),
+    usage_fields = {
+        "usage": {
+            "provider_calls": tally["calls"],
+            "calls_without_usage": tally["calls_without_usage"],
+            "input_tokens": tally["input_tokens"] if tally["usage_reported"] else None,
+            "output_tokens": tally["output_tokens"] if tally["usage_reported"] else None,
+            "reused_frames": tally["reused"],
+        },
+        "frames_audited": tally["audited"],
+        "frames_failed": tally["failed"],
+        "frames_reused": tally["reused"],
+        "detections_recorded": tally["detections"],
+        "prompt_version": prompts.PROMPT_VERSION,
+        "policy_version": prompts.POLICY_VERSION,
     }
+    if monitor.stop.is_set():
+        # Usage first (fenced, while the claim still holds): those calls were
+        # billed even though nothing from this attempt will be published.
+        await video_repo.record_progress(video_id, claim_id=claim_id, **usage_fields)
+        return await _stopped(record, claim_id, monitor)
 
-    # --- stage 3: terminal state -----------------------------------------
-    # COMPLETED requires that at least one frame was audited and that no frame
-    # failed. A partial audit is a failure: reporting it as complete would let
-    # the UI show "compliant" for footage that was only partly analysed.
-    if audited == 0:
-        _fail(
-            sync, video_id, claim_id,
-            "No frames could be analysed.",
-            stage="analysis", fields=result_fields,
-        )
-        return {**failed, **result_fields}
+    # --- decide -------------------------------------------------------------
+    counts = await frame_store.attempt_counts(video_id, attempt)
+    if counts["failed"]:
+        summary = (f"{counts['failed']} of {counts['total']} frames could not be analysed.")
+        if counts["failed"] == tally["retryable_failures"] and attempt < MAX_ATTEMPTS:
+            await video_repo.record_progress(video_id, claim_id=claim_id, **usage_fields)
+            return await _retry_or_fail(record, claim_id, attempt, summary, stage="analysis")
+        await _terminal(record, claim_id, JobState.FAILED, summary, stage="analysis",
+                        fields=usage_fields)
+        return {**failed, **usage_fields}
+    if counts["total"] != len(frames) or counts["pending"] or counts["audited"] != len(frames):
+        await _terminal(record, claim_id, JobState.FAILED,
+                        "Not every frame was analysed.", stage="analysis", fields=usage_fields)
+        return {**failed, **usage_fields}
 
-    if analysis_failed:
-        _fail(
-            sync, video_id, claim_id,
-            f"{analysis_failed} of {audited + analysis_failed} frames could not "
-            f"be analysed.",
-            stage="analysis", fields=result_fields,
-        )
-        return {**failed, **result_fields}
-
+    # --- publish (the ONLY write that changes what a client is shown) ---------
+    previous = record.get("published_attempt")
     try:
-        sync(
-            video_repo.transition,
-            video_id,
-            JobState.COMPLETED,
-            expected=JobState.ANALYZING,
-            claim_id=claim_id,
-            fields=result_fields,
+        await video_repo.transition(
+            video_id, JobState.COMPLETED, expected=JobState.ANALYZING, claim_id=claim_id,
+            fields={
+                **usage_fields, "published_attempt": attempt, "stage_detail": None,
+                "published_at": datetime.now(timezone.utc),
+                # Frozen provenance of the result being shown. A later attempt
+                # rewrites the job fields while it runs; this does not move
+                # until that attempt is itself published.
+                "published": {
+                    "attempt": attempt,
+                    "published_at": datetime.now(timezone.utc),
+                    "provider": provider.name,
+                    "model_id": provider.model_id,
+                    "prompt_version": prompts.PROMPT_VERSION,
+                    "policy_version": prompts.POLICY_VERSION,
+                    "schema_version": detections.SCHEMA_VERSION,
+                    "frames_analyzed": counts["audited"],
+                    "frames_reused": tally["reused"],
+                    "frames_truncated": truncated,
+                    "sample_fps": config.load_frame_sample_fps(),
+                    "duration_seconds": round(media.duration_seconds, 3),
+                    "detections": tally["detections"],
+                    "usage": usage_fields["usage"],
+                },
+            },
         )
     except ClaimLost:
-        logger.warning(
-            "Not recording completion for %s: the lease was taken over", video_id
-        )
         return {"video_id": video_id, "skipped": True, "reason": "claim_lost"}
     except Exception:
-        # The work succeeded but the completion could not be recorded. Do NOT
-        # report success: the stored state is what a client reads.
         logger.exception("Could not record completion for %s", video_id)
-        _fail(
-            sync, video_id, claim_id,
-            "Results could not be saved.",
-            stage="persistence", fields=result_fields,
-        )
-        return {**failed, **result_fields}
+        await _terminal(record, claim_id, JobState.FAILED, "Results could not be saved.",
+                        stage="persistence", fields=usage_fields)
+        return {**failed, **usage_fields}
 
-    logger.info(
-        "Pipeline complete for %s: %d frame(s) audited, %d detection(s)",
-        video_id, audited, detections,
+    await job_slots.release(owner, video_id)
+    try:
+        victims = await frame_store.delete_attempts_except(video_id, {attempt})
+        await asyncio.to_thread(_delete_frames, victims)
+    except Exception:
+        # Superseded rows are invisible (unpublished); cleanup can wait.
+        logger.warning("Could not clean superseded attempts of %s", video_id)
+    logger.info("Published attempt %d of %s (previous %s): %d frame(s), %d reused",
+                attempt, video_id, previous, len(frames), tally["reused"])
+    return {"video_id": video_id, "state": JobState.COMPLETED.value, **usage_fields}
+
+
+def _detection_doc(detection) -> dict:
+    doc = {
+        "category": detection.category,
+        "category_key": detection.category_key,
+        "description": detection.description,
+    }
+    if detection.risk_level is not None:
+        doc["risk_level"] = detection.risk_level
+    if detection.confidence is not None:
+        doc["confidence"] = float(detection.confidence)
+    if detection.bounding_box is not None:
+        doc["bounding_box"] = [float(v) for v in detection.bounding_box]
+    return doc
+
+
+def _put_frame(bucket: str, key: str, data: bytes) -> None:
+    import source_store
+
+    source_store.s3_client().put_object(
+        Bucket=bucket, Key=key, Body=data, ContentType="image/jpeg",
+        ServerSideEncryption="AES256",
     )
-    return {"video_id": video_id, "state": JobState.COMPLETED.value, **result_fields}
 
 
-def _legacy_upload_dir():
-    """The local upload directory, for records that predate S3 storage."""
-    from pathlib import Path
+def _get_frame(bucket: str, key: str) -> bytes:
+    import source_store
 
-    return Path("uploads").resolve()
+    return source_store.s3_client().get_object(Bucket=bucket, Key=key)["Body"].read()
 
 
-def _prune_stale_frames(video_id: str, keep_count: int) -> int:
-    """Delete frame rows at or beyond `keep_count` for this video.
+def _delete_frames(victims: list[dict]) -> None:
+    import source_store
 
-    A retry that extracts fewer frames than a previous attempt - a shorter
-    re-upload, or a lower sample rate - would otherwise leave the earlier
-    attempt's higher-numbered rows in place, and `/violations` would return
-    them as part of the current result. Frame rows are keyed
-    (video_id, frame_number), so the current attempt's rows are exactly
-    0..keep_count-1 and anything else is stale.
-    """
-    import analyzer
-
-    return analyzer.delete_frames_from(video_id, keep_count)
+    for victim in victims:
+        source_store.delete_key(victim.get("s3_bucket"), victim.get("s3_key"))
 
 
 def retry_delay_seconds(attempt: int) -> int:
-    """Backoff before a retried attempt may run, in seconds.
-
-    Exponential in the attempt number and capped. The point is not politeness
-    to the dependency - it is that without a delay the worker reclaims the job
-    on its next poll and spends the whole MAX_ATTEMPTS budget within seconds
-    of a dependency blip, turning a recoverable outage into a terminal
-    failure.
-    """
+    """Exponential backoff before a retried attempt may run, capped."""
     from config import get_settings
 
     settings = get_settings()
     base = settings.retry_backoff_seconds
     if base <= 0:
         return 0
-    delay = base * (2 ** max(0, attempt - 1))
-    return int(min(delay, settings.retry_backoff_cap_seconds))
+    return int(min(base * (2 ** max(0, attempt - 1)), settings.retry_backoff_cap_seconds))
 
 
-def _retry_or_fail(sync, video_id, claim_id, attempt, summary, *, stage):
-    """Requeue a job after a RETRYABLE failure, or fail it terminally.
-
-    Retryable means "the same input could succeed later": a throttle, a
-    timeout, a dependency briefly unreachable. Permanent failures do not come
-    here at all - they go straight to `_fail`, because retrying a missing
-    object or an unreadable video only delays the same answer three times over
-    while billing for it.
-
-    When the attempt budget is spent the job becomes FAILED with a summary
-    that says so, so an exhausted retry is never reported as anything other
-    than a failure.
-
-    Returns:
-        The result dict to return from the pipeline.
-    """
+async def _retry_or_fail(record, claim_id, attempt, summary, *, stage) -> dict:
+    """Requeue after a RETRYABLE failure (keeping the job slot), or fail."""
+    video_id = record["video_id"]
     if attempt >= MAX_ATTEMPTS:
-        _fail(
-            sync, video_id, claim_id,
-            f"{summary} No attempts remain.",
-            stage=stage,
-        )
+        await _terminal(record, claim_id, JobState.FAILED, f"{summary} No attempts remain.",
+                        stage=stage)
         return {"video_id": video_id, "state": JobState.FAILED.value}
-
     delay = retry_delay_seconds(attempt)
-    updated = sync(
-        video_repo.schedule_retry,
-        video_id,
-        claim_id=claim_id,
-        delay_seconds=delay,
-        summary=summary,
+    updated = await video_repo.schedule_retry(
+        video_id, claim_id=claim_id, delay_seconds=delay, summary=summary
     )
     if updated is None:
-        # Fenced: a newer attempt owns the job, so there is nothing to retry.
         return {"video_id": video_id, "skipped": True, "reason": "claim_lost"}
-
-    logger.warning(
-        "Job %s hit a retryable failure during %s; requeued for attempt %d "
-        "of %d in %ds", video_id, stage, attempt + 1, MAX_ATTEMPTS, delay,
-    )
-    return {
-        "video_id": video_id,
-        "state": JobState.QUEUED.value,
-        "retry_scheduled": True,
-        "retry_in_seconds": delay,
-    }
+    return {"video_id": video_id, "state": JobState.QUEUED.value,
+            "retry_scheduled": True, "retry_in_seconds": delay}
 
 
-def _fail(sync, video_id, claim_id, summary: str, *, stage: str, fields: dict | None = None):
-    """Persist a terminal FAILED state with a safe summary.
-
-    Fenced on the claim: a worker that has already been reclaimed must not
-    fail a job that a newer attempt is now running. Best effort otherwise - if
-    the write itself fails there is nothing further to try, and the job will
-    be picked up by the next recovery sweep once its lease lapses.
-    """
-    payload = {"error_summary": summary, "failed_stage": stage}
+async def _terminal(record, claim_id, target: JobState, summary: str, *, stage: str,
+                    fields: dict | None = None) -> None:
+    """Persist FAILED or CANCELLED (fenced) and free the job slot."""
+    video_id = record["video_id"]
+    payload = {"error_summary": summary, "failed_stage": stage, "stage_detail": None}
     if fields:
         payload.update(fields)
     try:
-        sync(
-            video_repo.transition,
-            video_id,
-            JobState.FAILED,
-            claim_id=claim_id,
-            fields=payload,
-        )
-        logger.warning("Job %s failed during %s: %s", video_id, stage, summary)
+        await video_repo.transition(video_id, target, claim_id=claim_id, fields=payload)
+        logger.warning("Job %s ended %s during %s: %s", video_id, target.value, stage, summary)
     except ClaimLost:
-        logger.warning(
-            "Not recording a failure for %s: the lease was taken over", video_id
-        )
+        logger.warning("Not recording %s for %s: the lease was taken over", target.value, video_id)
+        return
     except Exception:
-        logger.exception(
-            "Could not record the failure for %s; the recovery sweep will "
-            "pick it up", video_id
-        )
+        logger.exception("Could not record %s for %s; recovery will pick it up",
+                         target.value, video_id)
+        return
+    try:
+        await job_slots.release(record.get("owner"), video_id)
+    except Exception:
+        logger.warning("Could not release the job slot for %s; it will be reconciled", video_id)
 
 
 # ---------------------------------------------------------------------------
@@ -508,97 +756,62 @@ def _fail(sync, video_id, claim_id, summary: str, *, stage: str, fields: dict | 
 # ---------------------------------------------------------------------------
 
 async def recover_abandoned_jobs(dispatch=None, *, limit: int = MAX_RECOVERIES_PER_SWEEP) -> dict:
-    """Return abandoned jobs to the queue, and optionally re-dispatch them.
+    """Return lapsed-lease jobs to the queue (or fail them when out of attempts).
 
-    "Abandoned" means the lease lapsed - a live worker heartbeats, so a lapsed
-    lease means the process holding it is gone. Terminal jobs are never
-    touched, and a job with a live lease is never touched.
-
-    Idempotent. Running it twice in a row recovers nothing the second time,
-    because the first run moved each job to `queued` with no lease, and
-    `queued` is only treated as abandoned once it has sat untouched for a full
-    lease period.
-
-    Args:
-        dispatch: optional callable taking `video_id`, invoked for each job
-            returned to the queue. Omit it to requeue without running - which
-            is what the maintenance CLI does when a worker will pick the jobs
-            up, and what a test does when it only wants the state change.
-        limit: maximum jobs to touch in one sweep.
-
-    Returns:
-        Counts: {"scanned", "requeued", "failed", "skipped"}.
+    Never touches a terminal job or a live lease. Idempotent.
     """
     counts = {"scanned": 0, "requeued": 0, "failed": 0, "skipped": 0}
-
     try:
         abandoned = await video_repo.find_expired_leases()
     except Exception:
         logger.exception("Recovery sweep could not enumerate abandoned jobs")
         return counts
-
     counts["scanned"] = len(abandoned)
 
     for record in abandoned[:limit]:
         video_id = record.get("video_id")
+        if coerce(record.get("status")) is JobState.QUEUED:
+            # A queued job with no lease is simply waiting; the worker's poll
+            # claims it. There is nothing to reclaim.
+            counts["skipped"] += 1
+            continue
         try:
             updated = await video_repo.reclaim(record)
         except Exception:
-            # One bad record must not abort the sweep.
             logger.exception("Could not reclaim job %s", video_id)
             counts["skipped"] += 1
             continue
-
         if updated is None:
-            # Another sweep, or the worker itself, got there first.
             counts["skipped"] += 1
             continue
-
         if coerce(updated.get("status")) is JobState.FAILED:
             counts["failed"] += 1
+            await job_slots.release(updated.get("owner"), video_id)
             continue
-
         counts["requeued"] += 1
-
         if dispatch is not None:
             try:
                 dispatch(video_id)
             except Exception:
-                # The job is queued and durable; a dispatch failure only means
-                # it waits for the next sweep or an explicit retry.
                 logger.exception("Could not dispatch recovered job %s", video_id)
 
     if counts["scanned"]:
-        logger.info(
-            "Recovery sweep: %d abandoned, %d requeued, %d failed, %d skipped",
-            counts["scanned"], counts["requeued"], counts["failed"], counts["skipped"],
-        )
+        logger.info("Recovery sweep: %s", counts)
     return counts
 
 
 async def find_stuck_jobs(older_than: timedelta = STUCK_AFTER) -> list[dict]:
-    """Jobs left non-terminal with no recent update.
-
-    Retained from Phase 4 as an operator *reporting* helper, and deliberately
-    distinct from `find_expired_leases`: this one answers "what looks wrong?"
-    over a long horizon, including jobs whose lease is live but which have
-    made no progress for half an hour. Nothing is failed automatically.
-    """
+    """Operator report: non-terminal jobs with no update for `older_than`."""
     cutoff = datetime.now(timezone.utc) - older_than
     collection = await video_repo._collection()  # noqa: SLF001 - same package
-
     stuck = []
-    cursor = collection.find(
-        {"status": {"$in": [s.value for s in (
-            JobState.QUEUED, JobState.EXTRACTING, JobState.ANALYZING
-        )]}}
-    )
+    cursor = collection.find({"status": {"$in": [s.value for s in (
+        JobState.QUEUED, JobState.EXTRACTING, JobState.ANALYZING)]}})
     async for record in cursor:
         updated = record.get("updated_at")
         if updated is None:
             stuck.append(record)
             continue
-        # Stored values are timezone-aware UTC; tolerate a naive legacy value.
         if updated.tzinfo is None:
             updated = updated.replace(tzinfo=timezone.utc)
         if updated < cutoff:
@@ -610,10 +823,16 @@ __all__ = (
     "AlreadyRunning",
     "MAX_RECOVERIES_PER_SWEEP",
     "PipelineError",
+    "ProjectArchived",
+    "QuotaExceeded",
     "RetryLimitReached",
     "STUCK_AFTER",
+    "UploadNotComplete",
+    "cancel",
     "find_stuck_jobs",
+    "frame_fingerprint",
     "recover_abandoned_jobs",
     "run_job",
+    "run_job_async",
     "submit",
 )

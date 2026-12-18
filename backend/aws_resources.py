@@ -91,9 +91,17 @@ RAW_PREFIX = "raw"
 REMEDIATION_ASSET_PREFIX = "remediation-assets"
 REMEDIATED_PREFIX = "remediated"
 
+# Upgrade Phase 3. The ONLY prefix a browser may write to, through a presigned
+# POST policy pinned to one exact key. Objects here are untrusted staging
+# copies: finalization copies an accepted object into `sources/` (a prefix no
+# presigned policy ever names) and the staging copy is deleted. A lifecycle
+# rule expires anything left behind.
+INCOMING_PREFIX = "incoming"
+
 # Every prefix the application writes. infra/ and the IAM policy enumerate
 # these; a new one must be added here and there together.
 MANAGED_PREFIXES = (
+    INCOMING_PREFIX,
     SOURCE_PREFIX,
     FRAME_PREFIX,
     RAW_PREFIX,
@@ -132,9 +140,21 @@ def source_key(video_id: str, extension: str) -> str:
     return f"{SOURCE_PREFIX}/{video_id}/source.{extension}"
 
 
-def frame_key(video_id: str, frame_number: int) -> str:
-    """Object key for one extracted frame."""
-    return f"{FRAME_PREFIX}/{video_id}/frame_{frame_number:04d}.jpg"
+def frame_key(video_id: str, frame_number: int, attempt: int | None = None) -> str:
+    """Object key for one extracted frame.
+
+    Upgrade Phase 3 scopes frames by analysis attempt, so a re-run never
+    overwrites the images behind a result that is still published. `attempt`
+    None keeps the pre-Phase-3 layout for reading legacy rows.
+    """
+    if attempt is None:
+        return f"{FRAME_PREFIX}/{video_id}/frame_{frame_number:04d}.jpg"
+    return f"{FRAME_PREFIX}/{video_id}/a{int(attempt)}/frame_{frame_number:04d}.jpg"
+
+
+def incoming_key(video_id: str, upload_id: str) -> str:
+    """Staging key for one presigned upload. Both parts are server-minted."""
+    return f"{INCOMING_PREFIX}/{video_id}/{upload_id}"
 
 
 def remediation_asset_key(remediation_id: str, extension: str) -> str:
@@ -189,6 +209,8 @@ __all__ = (
     "DEFAULT_PROJECTS_TABLE",
     "DEFAULT_REGION",
     "FRAME_PREFIX",
+    "INCOMING_PREFIX",
+    "incoming_key",
     "MANAGED_PREFIXES",
     "RAW_PREFIX",
     "SOURCE_PREFIX",

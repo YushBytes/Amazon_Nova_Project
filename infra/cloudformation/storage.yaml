@@ -80,6 +80,28 @@ Parameters:
     Description: >-
       Projects and their submissions. Must match DYNAMODB_PROJECTS_TABLE.
 
+  UploadAllowedOrigins:
+    Type: CommaDelimitedList
+    Description: >-
+      Upgrade Phase 3. Exact browser origins allowed to POST a presigned
+      upload to this bucket (e.g. https://app.example.com). No default and no
+      wildcard: a wildcard would let any site use a leaked grant from a
+      victim's browser. Must match the frontend's NEXT_PUBLIC_UPLOAD_ORIGIN
+      CSP entry.
+    AllowedPattern: "^https?://[A-Za-z0-9.-]+(:[0-9]{1,5})?$"
+    ConstraintDescription: each entry must be an exact http(s) origin, no wildcard or path
+
+  IncomingRetentionDays:
+    Type: Number
+    Default: 1
+    MinValue: 1
+    MaxValue: 7
+    Description: >-
+      Upgrade Phase 3. Days before an unfinalized staging object under
+      incoming/ expires. A backstop only: finalization deletes the staging
+      copy, and the worker's upload sweep deletes abandoned ones once their
+      grant can no longer be used.
+
   Environment:
     Type: String
     Default: staging
@@ -208,9 +230,28 @@ Resources:
       VersioningConfiguration:
         Status: Enabled
 
+      # Upgrade Phase 3: the browser POSTs a presigned upload straight to S3.
+      # Only POST, only the configured origins, nothing readable cross-origin
+      # except what the POST response needs. Reads stay behind the API.
+      CorsConfiguration:
+        CorsRules:
+          - Id: PresignedUploadPost
+            AllowedMethods: [POST]
+            AllowedOrigins: !Ref UploadAllowedOrigins
+            AllowedHeaders: ["content-type"]
+            MaxAge: 600
+
       LifecycleConfiguration:
         Rules:
           # One rule per prefix in backend/aws_resources.MANAGED_PREFIXES.
+          # Upgrade Phase 3: untrusted staging copies of direct uploads.
+          - Id: ExpireIncomingUploads
+            Status: Enabled
+            Prefix: incoming/
+            ExpirationInDays: !Ref IncomingRetentionDays
+            AbortIncompleteMultipartUpload:
+              DaysAfterInitiation: 1
+
           - Id: ExpireSourceVideos
             Status: Enabled
             Prefix: sources/

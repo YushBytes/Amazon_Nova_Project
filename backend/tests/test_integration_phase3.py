@@ -1,0 +1,236 @@
+"""Upgrade Phase 3 against a REAL disposable MongoDB (and, where marked, the
+real FFmpeg and separate OS processes).
+
+    MONGODB_TEST_URL=mongodb://localhost:27017/novaflow_pytest pytest -m requires_mongodb
+
+Uses the same safety guard as test_integration_mongodb.py: the database name
+must contain "test" and the host must be local unless explicitly allowed.
+With NOVAFLOW_REQUIRE_INTEGRATION=1 (CI) an unset or unreachable database
+FAILS instead of skipping.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import os
+import subprocess
+import sys
+import textwrap
+from pathlib import Path
+
+import pytest
+
+from test_integration_mongodb import TEST_URL_VAR, _assert_safe_test_database, _parse_db_name
+
+pytestmark = pytest.mark.requires_mongodb
+
+REQUIRED = os.getenv("NOVAFLOW_REQUIRE_INTEGRATION") == "1"
+BACKEND = Path(__file__).resolve().parent.parent
+OWNED = ("videos", "projects", "analysis_frames", "job_slots", "worker_heartbeats",
+         "sessions", "users")
+
+
+@pytest.fixture(scope="module")
+def mongo_url() -> str:
+    url = os.getenv(TEST_URL_VAR)
+    if not url:
+        if REQUIRED:
+            pytest.fail(f"{TEST_URL_VAR} is required (NOVAFLOW_REQUIRE_INTEGRATION=1)")
+        pytest.skip(f"{TEST_URL_VAR} is not set")
+    _assert_safe_test_database(url)
+    return url
+
+
+@pytest.fixture
+async def real_db(mongo_url, monkeypatch):
+    """The application's get_database, pointed at the verified test database."""
+    import motor.motor_asyncio
+
+    import db as db_module
+
+    client = motor.motor_asyncio.AsyncIOMotorClient(mongo_url, serverSelectionTimeoutMS=3000)
+    try:
+        await client.admin.command("ping")
+    except Exception as exc:
+        client.close()
+        if REQUIRED:
+            pytest.fail(f"MongoDB at {TEST_URL_VAR} is unreachable: {type(exc).__name__}")
+        pytest.skip(f"MongoDB unreachable: {type(exc).__name__}")
+    database = client[_parse_db_name(mongo_url)]
+    for name in OWNED:
+        await database[name].drop()
+
+    async def _get_database():
+        return database
+
+    monkeypatch.setattr(db_module, "get_database", _get_database)
+    for module_name in ("auth", "video_repo", "db_init", "sessions", "project_repo",
+                        "frame_store", "job_slots"):
+        module = sys.modules.get(module_name) or __import__(module_name)
+        monkeypatch.setattr(module, "get_database", _get_database, raising=False)
+    try:
+        yield database
+    finally:
+        for name in OWNED:
+            await database[name].drop()
+        client.close()
+
+
+async def _video(owner="alice", vid="vid_0000aaaa", **extra):
+    import video_repo
+
+    return await video_repo.record_video(
+        video_id=vid, owner=owner, stored_filename=f"{vid}.mp4", original_filename="a.mp4",
+        extension="mp4", size_bytes=10, s3_bucket="test-bucket", s3_key=f"sources/{vid}/source.mp4",
+        extra={"upload": {"state": "complete"}, **extra},
+    )
+
+
+# ---------------------------------------------------------------------------
+# frame_store on the real driver
+# ---------------------------------------------------------------------------
+
+async def test_frame_rows_are_unique_per_attempt_and_written_once(real_db):
+    from pymongo.errors import DuplicateKeyError
+
+    import frame_store
+
+    await frame_store.ensure_indexes()
+    base = dict(video_id="vid_0000aaaa", owner="alice", frame_number=0, timestamp=0.0,
+                s3_bucket="b", s3_key="k", width=640, height=360, fingerprint="f")
+    await frame_store.register_frame(attempt=1, **base)
+    await frame_store.register_frame(attempt=1, **base)  # idempotent upsert
+    await frame_store.register_frame(attempt=2, **base)  # a separate attempt
+    assert await real_db["analysis_frames"].count_documents({}) == 2
+    with pytest.raises(DuplicateKeyError):
+        await real_db["analysis_frames"].insert_one({"video_id": "vid_0000aaaa", "attempt": 1, "frame_number": 0})
+
+    done = {"status": "audited", "detections": []}
+    assert await frame_store.record_result("vid_0000aaaa", 1, 0, done) is True
+    assert await frame_store.record_result("vid_0000aaaa", 1, 0, done) is False, "written twice"
+
+
+async def test_frame_pages_follow_to_the_end_in_order(real_db):
+    import frame_store
+
+    for n in range(9):
+        await frame_store.register_frame(video_id="v", owner="alice", attempt=1, frame_number=n,
+                                         timestamp=float(n), s3_bucket="b", s3_key=f"k{n}",
+                                         width=1, height=1, fingerprint=str(n))
+    seen, cursor = [], None
+    while True:
+        rows, cursor = await frame_store.list_frames("v", "alice", 1, after_frame=cursor, limit=4)
+        seen += [r["frame_number"] for r in rows]
+        if cursor is None:
+            break
+    assert seen == list(range(9))
+    assert (await frame_store.list_frames("v", "mallory", 1))[0] == [], "owner scoping"
+
+
+# ---------------------------------------------------------------------------
+# conditional writes on the real driver
+# ---------------------------------------------------------------------------
+
+async def test_dotted_conditional_upload_writes_are_exclusive(real_db):
+    import video_repo
+
+    await _video(upload={"state": "pending", "finalize_token": None})
+
+    async def claim(token):
+        return await video_repo.conditional_set(
+            "vid_0000aaaa", {"upload.state": "pending", "upload.finalize_token": None},
+            {"upload.state": "finalizing", "upload.finalize_token": token},
+        )
+
+    results = await asyncio.gather(*(claim(f"t{n}") for n in range(5)))
+    assert sum(r is not None for r in results) == 1
+
+
+async def test_publication_is_fenced_on_the_real_driver(real_db):
+    import video_repo
+    from job_state import JobState
+    from video_repo import ClaimLost
+
+    await _video()
+    await video_repo.transition("vid_0000aaaa", JobState.QUEUED)
+    _, claim = await video_repo.claim("vid_0000aaaa", JobState.EXTRACTING, expected=JobState.QUEUED)
+    await video_repo.transition("vid_0000aaaa", JobState.ANALYZING, claim_id=claim)
+    with pytest.raises(ClaimLost):
+        await video_repo.transition("vid_0000aaaa", JobState.COMPLETED, claim_id="stale",
+                                    fields={"published_attempt": 1})
+    assert (await video_repo.get_video("vid_0000aaaa"))["published_attempt"] is None
+
+
+# ---------------------------------------------------------------------------
+# the account cap across separate OS processes
+# ---------------------------------------------------------------------------
+
+_SLOT_RACER = textwrap.dedent('''
+    import asyncio, json, os, sys
+    sys.path.insert(0, os.environ["BACKEND"])
+    import job_slots
+    async def main():
+        won = []
+        for vid in json.loads(os.environ["VIDS"]):
+            try:
+                await job_slots.acquire("alice", vid, 3)
+                won.append(vid)
+            except job_slots.QuotaExceeded:
+                pass
+        print(json.dumps(won))
+    asyncio.run(main())
+''')
+
+
+def test_the_job_cap_holds_across_separate_api_processes(mongo_url, real_db):
+    """Four processes race to take slots for twelve distinct jobs. A count
+    followed by an insert would admit more than three; the unique index must
+    not."""
+    env = {**os.environ, "BACKEND": str(BACKEND), "MONGODB_URL": mongo_url,
+           "MONGODB_DB_NAME": _parse_db_name(mongo_url)}
+    processes = []
+    for p in range(4):
+        vids = [f"vid_{p:02d}{n:06d}" for n in range(3)]
+        processes.append(subprocess.Popen([sys.executable, "-c", _SLOT_RACER],
+                                          env={**env, "VIDS": json.dumps(vids)},
+                                          stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True))
+    winners = []
+    for process in processes:
+        out, err = process.communicate(timeout=60)
+        assert process.returncode == 0, err
+        winners += json.loads(out.strip().splitlines()[-1])
+    assert len(winners) == 3, winners
+
+
+async def test_the_slot_fence_holds_on_the_real_driver_past_the_grace(real_db, monkeypatch):
+    """Checkpoint B item 3 on real MongoDB: a submission stalled beyond
+    RECONCILE_GRACE loses its slot to a reconciler and is then refused."""
+    from datetime import datetime, timedelta, timezone
+
+    import job_slots
+    import pipeline
+
+    vids = [f"vid_{n:016x}" for n in range(4)]
+    for vid in vids:
+        await _video(vid=vid)
+    await pipeline.submit(vids[1])
+    await pipeline.submit(vids[2])
+    real = job_slots.acquire
+
+    async def stalling(owner, video_id, limit):
+        token = await real(owner, video_id, limit)
+        if video_id == vids[0]:
+            await real_db["job_slots"].update_many(
+                {"video_id": vids[0]},
+                {"$set": {"acquired_at": datetime.now(timezone.utc) - timedelta(minutes=5)}},
+            )
+            await pipeline.submit(vids[3])
+        return token
+
+    monkeypatch.setattr(job_slots, "acquire", stalling)
+    with pytest.raises(pipeline.QuotaExceeded):
+        await pipeline.submit(vids[0])
+    queued = await real_db["videos"].count_documents({"status": "queued"})
+    assert queued == 3
+    assert await real_db["job_slots"].count_documents({}) == 3

@@ -40,7 +40,24 @@
     "    rows left by a longer previous attempt, which would otherwise be",
     "    returned as part of the current result.",
     "",
-    "Remove this _README key before applying; it is documentation, not policy."
+    "Remove this _README key before applying; it is documentation, not policy.",
+    "",
+    "Upgrade Phase 3 changes, each tied to a specific call:",
+    "  * bedrock:InvokeModel is ALSO what authorizes bedrock-runtime Converse",
+    "    (AWS API reference for Converse), which analysis_provider.py now calls.",
+    "    If BEDROCK_MODEL_ID is an inference profile (us.amazon.nova-pro-v1:0)",
+    "    add its inference-profile ARN and every destination region's",
+    "    foundation-model ARN; this template grants only the in-region model.",
+    "  * incoming/* - the presigned POST is signed with THIS role's credentials,",
+    "    so the role needs s3:PutObject there for the browser's upload to be",
+    "    authorized; GetObject (HEAD + copy source) and DeleteObject to verify,",
+    "    copy and remove the untrusted staging copy.",
+    "  * frames/* gains DeleteObject: superseded attempts' frame images are",
+    "    removed once a newer attempt is published.",
+    "  * DynamoDB frame-table actions are no longer used by the application",
+    "    (frame results moved to MongoDB, ADR 0009). Only migrate_frames.py",
+    "    reads it (Scan, Select=COUNT); the statement is reduced to dynamodb:Scan",
+    "    and should be removed after the operator records the cutover."
   ],
   "Version": "2012-10-17",
   "Statement": [
@@ -62,16 +79,11 @@
     {
       "Sid": "BedrockInvokeNovaProOnly",
       "_comment": [
-        "backend/analyzer.py calls invoke_model with modelId",
-        "'amazon.nova-pro-v1:0'. The streaming variant is NOT used by any code",
-        "path; add bedrock:InvokeModelWithResponseStream only if that changes.",
-        "audit_manager.py was deleted in Phase 5 and no longer exists.",
-        "NOVA CANVAS IS STILL NOT GRANTED (see _NOT_GRANTED). Phase 8 added a",
-        "remediation proposal and review workflow that calls NO provider at",
-        "all: backend/image_provider.py ships only a provider that reports",
-        "itself unavailable, because the Canvas request schema could not be",
-        "verified from the pinned SDK. Granting Canvas now would widen this",
-        "policy for a capability no code path can use."
+        "analysis_provider.BedrockNovaProvider calls bedrock-runtime Converse",
+        "with modelId from BEDROCK_MODEL_ID (default amazon.nova-pro-v1:0).",
+        "Converse is authorized by bedrock:InvokeModel. The streaming variant",
+        "is NOT used; add bedrock:InvokeModelWithResponseStream only if that",
+        "changes. NOVA CANVAS IS STILL NOT GRANTED (see _NOT_GRANTED)."
       ],
       "Effect": "Allow",
       "Action": "bedrock:InvokeModel",
@@ -82,6 +94,7 @@
     {
       "Sid": "S3FrameAndReelObjects",
       "_comment": [
+        "incoming/*: PutObject authorizes the presigned browser POST; GetObject covers HEAD and the copy source (Phase 3).",
         "put_object  - extractor.py writes frames/{video_id}/frame_NNNN.jpg",
         "get_object  - analyzer.py reads those frames back",
         "download_file - video_stitcher.py (GetObject under the hood)",
@@ -107,6 +120,7 @@
         "s3:PutObject"
       ],
       "Resource": [
+        "arn:aws:s3:::${S3_BUCKET_NAME}/incoming/*",
         "arn:aws:s3:::${S3_BUCKET_NAME}/sources/*",
         "arn:aws:s3:::${S3_BUCKET_NAME}/frames/*",
         "arn:aws:s3:::${S3_BUCKET_NAME}/raw/*",
@@ -132,14 +146,20 @@
         "both run on a failure path.",
         "NOT granted for frames/ or raw/: no code path deletes either, and",
         "expiring them is a bucket lifecycle rule.",
-        "A RETAINED user output is never deleted by the application."
+        "A RETAINED user output is never deleted by the application.",
+        "Phase 3: incoming/* - finalization, cancellation and the upload sweep",
+        "remove untrusted staging copies; never a finalized source.",
+        "Phase 3: frames/* - images of SUPERSEDED attempts, after a newer",
+        "attempt is published. A published attempt's frames are never deleted."
       ],
       "Effect": "Allow",
       "Action": "s3:DeleteObject",
       "Resource": [
         "arn:aws:s3:::${S3_BUCKET_NAME}/sources/*",
         "arn:aws:s3:::${S3_BUCKET_NAME}/remediation-assets/*",
-        "arn:aws:s3:::${S3_BUCKET_NAME}/remediated/*"
+        "arn:aws:s3:::${S3_BUCKET_NAME}/remediated/*",
+        "arn:aws:s3:::${S3_BUCKET_NAME}/incoming/*",
+        "arn:aws:s3:::${S3_BUCKET_NAME}/frames/*"
       ]
     },
     {
@@ -164,24 +184,14 @@
     {
       "Sid": "DynamoDbFramesTable",
       "_comment": [
-        "put_item/update_item - extractor.py and analyzer.py",
-        "query               - app.py /violations and video_stitcher.py",
-        "scan                - analyzer.check_pending_frames (acknowledged as a",
-        "                      POC shortcut; remove this action once a GSI on",
-        "                      status replaces the scan).",
-        "delete_item         - analyzer.delete_frames_from (Phase 4.1), which",
-        "                      removes frame rows left by a longer previous",
-        "                      attempt so they are not reported as part of the",
-        "                      current result. Scoped to this table only."
+        "Phase 3: frame results live in MongoDB (ADR 0009). Only",
+        "migrate_frames.py reads this table (Scan with Select=COUNT) to",
+        "verify a cutover. Remove the statement once FRAME_STORE_CUTOVER is",
+        "recorded for the environment."
       ],
       "Effect": "Allow",
       "Action": [
-        "dynamodb:PutItem",
-        "dynamodb:GetItem",
-        "dynamodb:UpdateItem",
-        "dynamodb:Query",
-        "dynamodb:Scan",
-        "dynamodb:DeleteItem"
+        "dynamodb:Scan"
       ],
       "Resource": [
         "arn:aws:dynamodb:${AWS_REGION}:${AWS_ACCOUNT_ID}:table/${DYNAMODB_FRAMES_TABLE}"

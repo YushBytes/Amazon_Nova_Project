@@ -47,11 +47,10 @@ def alice(fake_db):
 
 
 def _upload(client, headers, filename="clip.mp4"):
-    return client.post(
-        "/upload-reel",
-        files={"file": (filename, b"fake-video-bytes", "video/mp4")},
-        headers=headers,
-    )
+    """A finalized upload (upgrade Phase 3 retired the one-request upload)."""
+    from conftest import SeededUpload, seed_finalized_video, username_for
+
+    return SeededUpload(seed_finalized_video(username_for(headers), filename, headers=headers))
 
 
 # ---------------------------------------------------------------------------
@@ -76,9 +75,9 @@ def test_media_token_grants_read_only(client, fake_db, upload_dir, alice):
 
     # Not accepted as a session credential anywhere.
     for method, path in [
-        ("post", f"/analyze/{body['video_id']}"),
-        ("get", f"/violations/{body['video_id']}"),
-        ("get", "/submissions"),
+        ("post", f"/videos/{body['video_id']}/analysis"),
+        ("get", f"/videos/{body['video_id']}/findings"),
+        ("get", f"/videos/{body['video_id']}"),
     ]:
         response = getattr(client, method)(
             path, headers={"Authorization": f"Bearer {media}"}
@@ -338,8 +337,9 @@ def test_submissions_mints_fresh_tokens_rather_than_reusing_stored_ones(
     """Each listing issues a new short-lived token, so none is stored."""
     _upload(client, alice).json()
 
-    first = client.get("/submissions", headers=alice).json()["submissions"][0]["url"]
-    second = client.get("/submissions", headers=alice).json()["submissions"][0]["url"]
+    vid = _upload(client, alice).json()["video_id"]
+    first = client.get(f"/videos/{vid}", headers=alice).json()["playback_url"]
+    second = client.get(f"/videos/{vid}", headers=alice).json()["playback_url"]
 
     assert "access_token=" in first and "access_token=" in second
     # Both are valid for the same video; the point is they come from

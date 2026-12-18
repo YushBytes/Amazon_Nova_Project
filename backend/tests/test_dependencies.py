@@ -133,7 +133,7 @@ def test_dependency_module_imports(module):
 @pytest.mark.parametrize(
     "module",
     [
-        "analyzer",
+        "analysis_provider",
         "app",
         "auth",
         "aws_resources",
@@ -141,7 +141,9 @@ def test_dependency_module_imports(module):
         "db",
         "detections",
         "extractor",
+        "frame_store",
         "image_provider",
+        "job_slots",
         "job_state",
         "ownership",
         "pipeline",
@@ -160,7 +162,9 @@ def test_dependency_module_imports(module):
         "source_store",
         "verification",
         "video_repo",
-        "video_stitcher",
+        "video_routes",
+        "video_uploads",
+        "worker",
     ],
 )
 def test_backend_module_imports(module):
@@ -280,6 +284,16 @@ REMOVED_MODULES = {
         "not exist - /execute returned 500 on every call. Phase 6 builds a real "
         "agent layer; see docs/architecture/decisions/0005"
     ),
+    # Upgrade Phase 3: frame results moved to MongoDB (ADR 0009).
+    "analyzer.py": (
+        "wrote frame results to DynamoDB keyed (video_id, frame_number), so a "
+        "re-run overwrote a published result; replaced by analysis_provider "
+        "(Bedrock Converse) and frame_store (attempt-scoped, MongoDB)"
+    ),
+    "video_stitcher.py": (
+        "legacy CLI that rebuilt a video from DynamoDB frame rows nothing "
+        "writes any more; reconstruction.py is the real correction path"
+    ),
 }
 
 
@@ -356,35 +370,46 @@ def test_no_module_hardcodes_a_mongo_connection_string():
 # Phase 9.1: the test harness must not reach real S3
 # ---------------------------------------------------------------------------
 
-def test_the_fake_s3_fixture_binds_every_module_scope_client(fake_s3):
+def test_the_fake_s3_fixture_covers_every_s3_client(fake_s3):
     """No test may hold a real boto3 S3 client while `fake_s3` is active.
 
-    `source_store` builds its client lazily, so patching that one module was
-    enough for every test that went through the upload path. But `analyzer`,
-    `extractor` and `video_stitcher` each bind a client at MODULE SCOPE, and
-    those were left pointing at a real boto3 client.
-
-    It stayed hidden because the only tests that reach `extractor`'s PutObject
-    are the real-FFmpeg extraction tests, and they skipped on every host
-    without FFmpeg. Phase 9.1 installed FFmpeg 9.0.1, they ran, and nine of
-    them attempted a real `PutObject` against AWS - failing on
-    InvalidAccessKeyId rather than being mocked. No charge was incurred and no
-    object was written, but the suite had left the machine.
-
-    This asserts the fixture's promise directly, so the next module-scope
-    client cannot quietly reintroduce it.
+    Phase 9.1 found the suite making real PutObject calls through clients that
+    `analyzer`, `extractor` and `video_stitcher` bound at module scope. Upgrade
+    Phase 3 removed those modules (and extraction no longer touches S3), so
+    every S3 call goes through `source_store.s3_client()`; the fixture also
+    routes `aws_clients.get_client("s3")` to the fake. Both are asserted.
     """
-    import importlib
+    import aws_clients
+    import source_store
 
-    # Imported here, not read out of sys.modules: skipping an absent module
-    # would make this assertion pass vacuously whenever the file is run on its
-    # own, which is exactly when a regression would slip through.
-    for module_name in ("analyzer", "extractor", "video_stitcher"):
-        module = importlib.import_module(module_name)
-        assert getattr(module, "s3_client", None) is fake_s3, (
-            f"{module_name}.s3_client is not the in-memory fake; a test "
-            f"using it would call real S3."
-        )
+    assert source_store.s3_client() is fake_s3
+    assert aws_clients.get_client("s3") is fake_s3
+
+
+def test_no_module_binds_a_module_scope_s3_client():
+    """A module-scope `s3_client = ...get_client("s3")` is how the Phase 9.1
+    leak happened; S3 is reached only through source_store's lazy client."""
+    offenders = [
+        path.name for path in BACKEND_DIR.glob("*.py")
+        if re.search(r'^s3_client\s*=', path.read_text(encoding="utf-8"), re.M)
+    ]
+    assert not offenders, offenders
+
+
+def test_nothing_reads_or_writes_dynamodb_frame_results():
+    """ADR 0009: frame_store (MongoDB) is the ONLY home of frame results.
+
+    The DynamoDB table definition stays in infra until an operator confirms a
+    cutover, and only the migration script may read it. A second reader or
+    writer would bring back the overwrite-on-retry defect D-2.
+    """
+    allowed = {"aws_resources.py", "aws_clients.py", "migrate_frames.py"}
+    offenders = [
+        path.name for path in BACKEND_DIR.glob("*.py")
+        if path.name not in allowed
+        and "frames_table_name" in path.read_text(encoding="utf-8")
+    ]
+    assert not offenders, offenders
 
 
 def test_python_jose_and_its_crypto_tree_are_gone():

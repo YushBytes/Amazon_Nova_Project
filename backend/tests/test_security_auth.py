@@ -403,9 +403,12 @@ def test_untrusted_origin_cannot_read_an_authenticated_response(client):
     assert "access-control-allow-origin" not in response.headers
 
 
-def test_delete_and_put_are_not_allowed_cross_origin(client):
+def test_put_is_not_allowed_cross_origin(client):
+    """PUT is used by no route. DELETE became allowed in upgrade Phase 3 for
+    cancelling a pending upload; it is still refused without a trusted Origin
+    and the session's CSRF token (test_video_uploads.py)."""
     response = client.options("/projects", headers={
-        "Origin": "http://localhost:3000", "Access-Control-Request-Method": "DELETE"})
+        "Origin": "http://localhost:3000", "Access-Control-Request-Method": "PUT"})
     assert response.status_code == 400
 
 

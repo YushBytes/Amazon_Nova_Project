@@ -6,12 +6,13 @@ MongoDB `videos`     video identity, owner, source-object reference, job
                      state, attempt count, worker claim and lease.
 MongoDB `users`      accounts and credentials (see auth.py).
 S3 `sources/`        the uploaded source video bytes.
-S3 `frames/`         extracted frame JPEGs.
-DynamoDB frames      per-frame metadata, audit status, and detections.
+S3 `frames/`         extracted frame JPEGs (per attempt since upgrade Phase 3).
+MongoDB `analysis_frames`  per-frame results, per attempt (`frame_store`,
+                     ADR 0009); DynamoDB frames is retired.
 
-There is exactly one writer for each of those. In particular **nothing writes
-a job-level status to DynamoDB**: the per-frame `status` attribute there is
-frame-scoped and is owned by the analyzer. See docs/PIPELINE_ARCHITECTURE.md
+There is exactly one writer for each of those. The per-frame `status` in
+`analysis_frames` is frame-scoped and owned by the pipeline via `frame_store`;
+the published result is chosen by `published_attempt` here. See docs/PIPELINE_ARCHITECTURE.md
 for why job state stayed here rather than moving to DynamoDB in Phase 4.1,
 and for the migration plan if that choice is revisited.
 
@@ -69,7 +70,7 @@ COLLECTION = "videos"
 # Bumped when the pipeline's stored shape or analysis contract changes, so a
 # result can be traced to the code that produced it. 4.1 adds the source
 # reference and lease fields.
-PIPELINE_VERSION = "4.1"
+PIPELINE_VERSION = "5.0"  # upgrade Phase 3: attempts, publication, uploads
 
 
 def _int_env(name: str, default: int, minimum: int) -> int:
@@ -133,6 +134,16 @@ async def ensure_indexes() -> None:
     # serves both, so neither degrades into a collection scan as the table
     # grows (Phase 6).
     await col.create_index([("status", 1), ("updated_at", 1)])
+    # Upgrade Phase 3: a project's video library, newest first, keyset-paged,
+    # always scoped to the owner.
+    await col.create_index(
+        [("owner", 1), ("project_id", 1), ("created_at", -1), ("video_id", -1)],
+        name="owner_project_created",
+    )
+    # The upload sweep: pending/finalizing uploads by deadline.
+    await col.create_index(
+        [("upload.state", 1), ("upload.expires_at", 1)], name="upload_state_expiry"
+    )
 
 
 def _now() -> datetime:
@@ -167,6 +178,8 @@ async def record_video(
     size_bytes: int,
     s3_bucket: str | None = None,
     s3_key: str | None = None,
+    project_id: str | None = None,
+    extra: dict | None = None,
 ) -> dict:
     """Persist the record for a freshly uploaded video.
 
@@ -190,6 +203,10 @@ async def record_video(
         # Durable source location (Phase 4.1).
         "s3_bucket": s3_bucket,
         "s3_key": s3_key,
+        # Upgrade Phase 3. None for legacy and unassigned videos.
+        "project_id": project_id,
+        "published_attempt": None,
+        "cancel_requested": False,
         # Job state. UPLOADED means stored but not submitted for analysis.
         "status": JobState.UPLOADED.value,
         "attempt": 0,
@@ -211,9 +228,50 @@ async def record_video(
         "started_at": None,
         "completed_at": None,
     }
+    if extra:
+        document.update(extra)
     col = await _collection()
     await col.insert_one(document)
     return document
+
+
+async def conditional_set(video_id: str, condition: dict, fields: dict) -> dict | None:
+    """Set `fields` only if the record still matches `condition`; else None.
+
+    The primitive behind every upload-state move (pending -> finalizing ->
+    complete, cancellation, expiry): each is one conditional write, so two
+    requests or a request and the sweep can never both act on one upload.
+    Job-state and lease fields are refused here exactly as in `set_fields`.
+    """
+    if {"status", "claim_id", "lease_expires_at", "attempt"}.intersection(fields):
+        raise ValueError("conditional_set must not write job-state fields")
+    col = await _collection()
+    result = await col.update_one(
+        {**condition, "video_id": video_id},
+        {"$set": {**fields, "updated_at": _now()}},
+    )
+    if getattr(result, "modified_count", 0) != 1:
+        return None
+    return await get_video(video_id)
+
+
+async def assign_project(video_id: str, owner: str, project_id: str) -> dict | None:
+    """Put an UNASSIGNED video of `owner` into a project. Atomic and one-shot:
+    the write matches only while `project_id` is still null, so a video can
+    never be moved between projects or claimed twice."""
+    return await conditional_set(
+        video_id, {"owner": owner, "project_id": None}, {"project_id": project_id}
+    )
+
+
+async def request_cancel(video_id: str, owner: str) -> dict | None:
+    """Flag a running job for cancellation; the worker acts on it at the next
+    stage or frame boundary. Returns None when the job is not running."""
+    return await conditional_set(
+        video_id,
+        {"owner": owner, "status": {"$in": [JobState.EXTRACTING.value, JobState.ANALYZING.value]}},
+        {"cancel_requested": True},
+    )
 
 
 async def set_fields(video_id: str, fields: dict) -> dict | None:
@@ -293,6 +351,59 @@ async def is_owner(video_id: str, username: str) -> bool:
     return record.get("owner") == username
 
 
+def _encode_cursor(record: dict) -> str:
+    import base64
+    import json
+
+    created = _aware(record.get("created_at"))
+    raw = json.dumps({"c": created.isoformat(), "v": record["video_id"]}).encode()
+    return base64.urlsafe_b64encode(raw).decode().rstrip("=")
+
+
+class InvalidCursor(ValueError):
+    pass
+
+
+def _decode_cursor(cursor: str) -> tuple[datetime, str]:
+    import base64
+    import json
+
+    if len(cursor) > 200:
+        raise InvalidCursor("cursor too long")
+    try:
+        payload = json.loads(base64.urlsafe_b64decode(cursor + "=" * (-len(cursor) % 4)))
+        return _aware(datetime.fromisoformat(payload["c"])), str(payload["v"])
+    except (ValueError, KeyError, TypeError):
+        raise InvalidCursor("cursor is not readable") from None
+
+
+async def list_page(
+    owner: str, *, project_id: str | None, limit: int, cursor: str | None
+) -> tuple[list[dict], str | None]:
+    """One newest-first page of an owner's videos in a project (or, with
+    project_id None, the owner's videos that belong to no project).
+
+    Keyset pagination on (created_at, video_id): stable under concurrent
+    inserts, and a page is fetched with limit+1 so "more exists" is exact.
+    The owner is in the query - a video is never listed to anyone else.
+    """
+    query: dict[str, Any] = {"owner": owner, "project_id": project_id}
+    if cursor:
+        created, vid = _decode_cursor(cursor)
+        query["$or"] = [
+            {"created_at": {"$lt": created}},
+            {"created_at": created, "video_id": {"$lt": vid}},
+        ]
+    col = await _collection()
+    rows = [
+        doc async for doc in
+        col.find(query).sort([("created_at", -1), ("video_id", -1)]).limit(limit + 1)
+    ]
+    more = len(rows) > limit
+    rows = rows[:limit]
+    return rows, (_encode_cursor(rows[-1]) if more and rows else None)
+
+
 async def list_videos_for_owner(username: str, limit: int = 100) -> list[dict]:
     """Return this user's videos, newest first. Never another user's."""
     col = await _collection()
@@ -311,8 +422,12 @@ async def transition(
     expected: JobState | None = None,
     claim_id: str | None = None,
     fields: dict[str, Any] | None = None,
+    extra_condition: dict[str, Any] | None = None,
 ) -> dict:
     """Move a job to `target`, validating the transition first.
+
+    `extra_condition` adds predicates to the same conditional write - the
+    job-slot fence uses it (`job_slots`).
 
     The update is conditional on the state we believe the record is in, so two
     workers cannot both advance the same job. When `expected` is omitted the
@@ -368,6 +483,7 @@ async def transition(
         # outcome so a stale error cannot be read as current. The lease is
         # released so the next worker can claim it.
         update["attempt"] = int(record.get("attempt") or 0) + 1
+        update["cancel_requested"] = False
         update["error_summary"] = None
         update["completed_at"] = None
         update["claim_id"] = None
@@ -378,8 +494,11 @@ async def transition(
         update["not_before"] = None
     if target is JobState.EXTRACTING:
         update["started_at"] = now
-    if target in (JobState.COMPLETED, JobState.FAILED):
+    if target.is_terminal:
         update["completed_at"] = now
+        # The job no longer uses its account slot: a slot left behind (a
+        # missed release) becomes revocable by reconciliation.
+        update["slot_token"] = None
         # Terminal states hold no lease: there is nothing left to fence, and
         # leaving one would make the job look claimed to an operator.
         update["claim_id"] = None
@@ -394,6 +513,8 @@ async def transition(
     }
     if claim_id is not None:
         condition["claim_id"] = claim_id
+    if extra_condition:
+        condition.update(extra_condition)
 
     result = await col.update_one(condition, {"$set": update})
     if getattr(result, "modified_count", 0) != 1:
@@ -718,6 +839,7 @@ async def reclaim(record: dict) -> dict | None:
             "completed_at": now,
             "claim_id": None,
             "lease_expires_at": None,
+            "slot_token": None,
             "error_summary": (
                 "Analysis was interrupted and has used all of its attempts."
             ),
@@ -728,6 +850,7 @@ async def reclaim(record: dict) -> dict | None:
         update = {
             "status": JobState.QUEUED.value,
             "updated_at": now,
+            "cancel_requested": False,
             "attempt": attempt + 1,
             "recovered_count": int(record.get("recovered_count") or 0) + 1,
             "claim_id": None,

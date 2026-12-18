@@ -348,99 +348,87 @@ def test_the_evidence_carries_no_storage_key_or_token():
 # reading the output's persisted results
 # ---------------------------------------------------------------------------
 
-def _dynamo_with(items, fail=None):
-    dynamo = MagicMock()
-    table = dynamo.Table.return_value
-    if fail is not None:
-        table.query.side_effect = fail
-    else:
-        table.query.return_value = {"Items": items}
-    return dynamo
+def _output_with_rows(fake_db, rows, *, owner="alice", published=1):
+    """An output video whose PUBLISHED attempt holds `rows` (frame_store)."""
+    import video_repo
+
+    anyio.run(lambda: video_repo.record_video(
+        video_id=OUTPUT_ID, owner=owner, stored_filename=f"{OUTPUT_ID}.mp4",
+        original_filename="out.mp4", extension="mp4", size_bytes=1,
+    ))
+    for doc in fake_db["videos"].docs:
+        if doc["video_id"] == OUTPUT_ID:
+            doc["published_attempt"] = published
+    for row in rows:
+        fake_db["analysis_frames"].insert_raw(
+            {"video_id": OUTPUT_ID, "owner": owner, "attempt": published, **row}
+        )
 
 
-def test_read_output_findings_reads_the_output_video_id():
-    """It must query the OUTPUT's frames, never the source's."""
-    dynamo = _dynamo_with([])
-    with patch("aws_clients.get_resource", return_value=dynamo):
-        read_output_findings(OUTPUT_ID)
+def test_read_output_findings_reads_only_the_output_videos_published_attempt(fake_db):
+    """The OUTPUT's published attempt - never the source, never another attempt."""
+    _output_with_rows(fake_db, [
+        {"frame_number": 0, "status": "audited", "timestamp": 0.0,
+         "detections": [{"category": "logo"}]},
+    ])
+    fake_db["analysis_frames"].insert_raw({
+        "video_id": OUTPUT_ID, "owner": "alice", "attempt": 2, "frame_number": 0,
+        "status": "audited", "detections": [{"category": "unpublished"}],
+    })
+    fake_db["analysis_frames"].insert_raw({
+        "video_id": VIDEO_ID, "owner": "alice", "attempt": 1, "frame_number": 0,
+        "status": "audited", "detections": [{"category": "source"}],
+    })
+    result = anyio.run(read_output_findings, OUTPUT_ID, "alice")
+    assert [d["category"] for d in result["detections"]] == ["logo"]
 
-    kwargs = dynamo.Table.return_value.query.call_args.kwargs
-    condition = kwargs["KeyConditionExpression"]
-    assert OUTPUT_ID in str(condition.get_expression()["values"])
 
-
-def test_read_output_findings_counts_audited_and_failed_frames():
-    items = [
-        {
-            "video_id": OUTPUT_ID,
-            "frame_number": Decimal(0),
-            "status": "audited",
-            "timestamp": Decimal("0"),
-            "detections": [],
-        },
-        {
-            "video_id": OUTPUT_ID,
-            "frame_number": Decimal(1),
-            "status": "audit_failed",
-            "timestamp": Decimal("1"),
-            "detections": [],
-        },
-    ]
-    with patch("aws_clients.get_resource", return_value=_dynamo_with(items)):
-        result = read_output_findings(OUTPUT_ID)
-
+def test_read_output_findings_counts_audited_and_failed_frames(fake_db):
+    _output_with_rows(fake_db, [
+        {"frame_number": 0, "status": "audited", "timestamp": 0.0, "detections": []},
+        {"frame_number": 1, "status": "audit_failed", "timestamp": 1.0, "detections": []},
+    ])
+    result = anyio.run(read_output_findings, OUTPUT_ID, "alice")
     assert result["frames_audited"] == 1
     assert result["frames_failed"] == 1
     assert result["frames_seen"] == 2
 
 
-def test_read_output_findings_keeps_an_absent_confidence_absent():
+def test_read_output_findings_keeps_an_absent_confidence_absent(fake_db):
     """A fabricated 0.0 would assert certainty the model never expressed."""
-    items = [
-        {
-            "video_id": OUTPUT_ID,
-            "frame_number": Decimal(3),
-            "status": "audited",
-            "timestamp": Decimal("3"),
-            "detections": [{"category": "logo"}],
-        }
-    ]
-    with patch("aws_clients.get_resource", return_value=_dynamo_with(items)):
-        result = read_output_findings(OUTPUT_ID)
-
+    _output_with_rows(fake_db, [
+        {"frame_number": 3, "status": "audited", "timestamp": 3.0,
+         "detections": [{"category": "logo"}]},
+    ])
+    result = anyio.run(read_output_findings, OUTPUT_ID, "alice")
     assert result["detections"][0]["confidence"] is None
 
 
-def test_read_output_findings_converts_decimals():
-    items = [
-        {
-            "video_id": OUTPUT_ID,
-            "frame_number": Decimal(3),
-            "status": "audited",
-            "timestamp": Decimal("3.5"),
-            "detections": [
-                {"category": "logo", "confidence": Decimal("0.91")}
-            ],
-        }
-    ]
-    with patch("aws_clients.get_resource", return_value=_dynamo_with(items)):
-        result = read_output_findings(OUTPUT_ID)
+def test_an_unpublished_output_is_not_evidence(fake_db):
+    """No published attempt means no frames: inconclusive, never clean."""
+    _output_with_rows(fake_db, [], published=None)
+    result = anyio.run(read_output_findings, OUTPUT_ID, "alice")
+    assert result["frames_seen"] == 0 and result["frames_audited"] == 0
 
-    detection = result["detections"][0]
-    assert detection["confidence"] == pytest.approx(0.91)
-    assert detection["timestamp"] == pytest.approx(3.5)
+
+def test_another_owner_reads_nothing(fake_db):
+    _output_with_rows(fake_db, [
+        {"frame_number": 0, "status": "audited", "timestamp": 0.0,
+         "detections": [{"category": "logo"}]},
+    ])
+    assert anyio.run(read_output_findings, OUTPUT_ID, "mallory")["frames_seen"] == 0
 
 
 def test_a_storage_failure_raises_rather_than_reporting_a_clean_video():
     """An outage must never read as evidence of compliance."""
-    from botocore.exceptions import ClientError
+    from unittest.mock import AsyncMock
 
-    failure = ClientError({"Error": {"Code": "Throttling"}}, "Query")
-    with patch(
-        "aws_clients.get_resource", return_value=_dynamo_with([], fail=failure)
-    ):
+    from pymongo.errors import ServerSelectionTimeoutError
+
+    with patch("frame_store.published_items",
+               AsyncMock(side_effect=ServerSelectionTimeoutError("down"))):
         with pytest.raises(verification.VerificationError):
-            read_output_findings(OUTPUT_ID)
+            anyio.run(read_output_findings, OUTPUT_ID, "alice")
 
 
 # ---------------------------------------------------------------------------
@@ -664,7 +652,7 @@ def test_the_original_videos_results_are_never_used_as_evidence(fake_db):
         await _seed_output_job(fake_db, status="completed")
         seen = {}
 
-        def fake_read(video_id):
+        async def fake_read(video_id, owner):
             seen["video_id"] = video_id
             return analysis(detections=[])
 

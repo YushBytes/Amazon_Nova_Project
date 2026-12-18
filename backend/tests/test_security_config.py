@@ -26,6 +26,7 @@ def _clean_settings(monkeypatch):
     must also declare its project-store cutover; the tests about OTHER settings
     declare the common case so that requirement does not mask what they test."""
     monkeypatch.setenv("PROJECT_STORE_CUTOVER", "none")
+    monkeypatch.setenv("FRAME_STORE_CUTOVER", "none")
     config.reset_settings_cache()
     yield
     config.reset_settings_cache()
@@ -498,14 +499,14 @@ def test_settings_exposes_the_configured_model(monkeypatch):
     assert config.Settings().bedrock_model_id == "us.amazon.nova-pro-v1:0"
 
 
-def test_the_analyzer_uses_the_configured_model(monkeypatch):
-    """The whole point: the analyzer must honour the configured value."""
-    import analyzer
+def test_the_analysis_provider_uses_the_configured_model(monkeypatch):
+    """The whole point: the Bedrock adapter must honour the configured value."""
+    import analysis_provider
 
     monkeypatch.setenv("BEDROCK_MODEL_ID", "us.amazon.nova-pro-v1:0")
     config.reset_settings_cache()
     try:
-        assert analyzer.model_id() == "us.amazon.nova-pro-v1:0"
+        assert analysis_provider.BedrockNovaProvider().model_id == "us.amazon.nova-pro-v1:0"
     finally:
         config.reset_settings_cache()
 
@@ -539,3 +540,78 @@ def test_production_requires_a_declared_project_store_cutover(monkeypatch):
 def test_development_defaults_to_no_legacy_project_store(monkeypatch):
     monkeypatch.delenv("PROJECT_STORE_CUTOVER")
     assert config.Settings().project_store_cutover == "none"
+
+
+# ---------------------------------------------------------------------------
+# Upgrade Phase 3: frame-store cutover, test-only adapters refused in production
+# ---------------------------------------------------------------------------
+
+def _production(monkeypatch):
+    monkeypatch.setenv("NOVAFLOW_ENV", "production")
+    monkeypatch.setenv("JWT_SECRET_KEY", SYNTHETIC_GOOD_KEY)
+    monkeypatch.setenv("S3_BUCKET_NAME", "novaflow-prod-media-example")
+
+
+def test_production_requires_a_declared_frame_store_cutover(monkeypatch):
+    _production(monkeypatch)
+    monkeypatch.delenv("FRAME_STORE_CUTOVER")
+    with pytest.raises(config.ConfigurationError, match="FRAME_STORE_CUTOVER"):
+        config.Settings()
+    monkeypatch.setenv("FRAME_STORE_CUTOVER", "later")
+    with pytest.raises(config.ConfigurationError):
+        config.Settings()
+    for value in ("none", "verified"):
+        monkeypatch.setenv("FRAME_STORE_CUTOVER", value)
+        assert config.Settings().frame_store_cutover == value
+
+
+def test_the_fixture_provider_is_refused_in_production(monkeypatch):
+    _production(monkeypatch)
+    monkeypatch.setenv("ANALYSIS_PROVIDER", "fixture")
+    with pytest.raises(config.ConfigurationError, match="not Amazon Nova"):
+        config.Settings()
+
+
+def test_the_fixture_provider_is_allowed_in_development(monkeypatch):
+    monkeypatch.setenv("ANALYSIS_PROVIDER", "fixture")
+    assert config.Settings().analysis_provider == "fixture"
+
+
+def test_an_unknown_analysis_provider_is_refused(monkeypatch):
+    monkeypatch.setenv("ANALYSIS_PROVIDER", "openai")
+    with pytest.raises(config.ConfigurationError):
+        config.Settings()
+
+
+def test_an_s3_endpoint_override_is_refused_in_production(monkeypatch):
+    _production(monkeypatch)
+    monkeypatch.setenv("S3_ENDPOINT_URL", "http://127.0.0.1:5000")
+    with pytest.raises(config.ConfigurationError, match="S3_ENDPOINT_URL"):
+        config.Settings()
+
+
+@pytest.mark.parametrize("value", ["ftp://x", "http://a b", "javascript:alert(1)"])
+def test_a_malformed_s3_endpoint_is_refused(monkeypatch, value):
+    monkeypatch.setenv("S3_ENDPOINT_URL", value)
+    with pytest.raises(config.ConfigurationError):
+        config.Settings()
+
+
+def test_prices_are_unknown_unless_an_operator_sets_them(monkeypatch):
+    settings = config.Settings()
+    assert settings.bedrock_price_input_per_1k is None
+    assert settings.bedrock_price_output_per_1k is None
+    monkeypatch.setenv("BEDROCK_PRICE_INPUT_PER_1K", "abc")
+    config.reset_settings_cache()
+    with pytest.raises(config.ConfigurationError):
+        config.Settings()
+
+
+def test_processing_bounds_are_clamped(monkeypatch):
+    monkeypatch.setenv("ANALYSIS_FRAME_CONCURRENCY", "64")
+    monkeypatch.setenv("BEDROCK_MAX_OUTPUT_TOKENS", "999999")
+    monkeypatch.setenv("UPLOAD_URL_TTL_SECONDS", "86400")
+    settings = config.Settings()
+    assert settings.analysis_frame_concurrency == 4
+    assert settings.bedrock_max_output_tokens == 5000
+    assert settings.upload_url_ttl_seconds == 3600

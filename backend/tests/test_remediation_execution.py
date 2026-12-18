@@ -44,6 +44,15 @@ from conftest import real_jpeg, real_png
 from remediation_state import RemediationState
 from conftest import media_token_for, session_headers
 
+
+def frames_with(item):
+    """Upgrade Phase 3: results come from `frame_store` (MongoDB), not a
+    DynamoDB get_item. Patch the ONE accessor remediation uses to read the
+    published attempt's frame, so each test still controls the stored row."""
+    from unittest.mock import AsyncMock, patch as _patch
+
+    return _patch("frame_store.published_item", AsyncMock(return_value=item))
+
 VIDEO_ID = "vid_abcd1234"
 SOURCE_KEY = f"sources/{VIDEO_ID}/source.mp4"
 SOURCE_BYTES = b"ORIGINAL-SOURCE-BYTES-DO-NOT-TOUCH" * 8
@@ -147,8 +156,7 @@ def seed(fake_db, fake_s3, owner="alice"):
 
 
 def propose(client, headers, item=None):
-    with patch(
-        "aws_clients.get_resource", return_value=dynamo_with(item or frame_row())
+    with frames_with(item or frame_row()
     ):
         return client.post(
             "/remediations",
@@ -162,8 +170,7 @@ def propose(client, headers, item=None):
 
 
 def approve(client, headers, rid, item=None):
-    with patch(
-        "aws_clients.get_resource", return_value=dynamo_with(item or frame_row())
+    with frames_with(item or frame_row()
     ):
         return client.post(
             f"/remediations/{rid}/approve", json={}, headers=headers
@@ -172,8 +179,7 @@ def approve(client, headers, rid, item=None):
 
 def attach_asset(client, headers, rid, data=PNG, name="logo.png", ctype="image/png",
                  item=None):
-    with patch(
-        "aws_clients.get_resource", return_value=dynamo_with(item or frame_row())
+    with frames_with(item or frame_row()
     ):
         return client.post(
             f"/remediations/{rid}/asset",
@@ -534,8 +540,7 @@ def test_execution_is_accepted_and_durably_recorded(
     """Acceptance is a database write made BEFORE the response."""
     rid = approved_with_asset(client, alice, fake_db, fake_s3)
 
-    with patch(
-        "aws_clients.get_resource", return_value=dynamo_with(frame_row())
+    with frames_with(frame_row()
     ), patch("remediation_routes._dispatch_execution", return_value="worker"):
         response = client.post(f"/remediations/{rid}/execute", headers=alice)
 
@@ -550,8 +555,7 @@ def test_a_repeated_execute_does_not_start_a_second_run(
 ):
     rid = approved_with_asset(client, alice, fake_db, fake_s3)
 
-    with patch(
-        "aws_clients.get_resource", return_value=dynamo_with(frame_row())
+    with frames_with(frame_row()
     ), patch(
         "remediation_routes._dispatch_execution", return_value="worker"
     ) as dispatch:
@@ -615,7 +619,7 @@ def test_a_stale_finding_prevents_execution(client, fake_db, fake_s3, alice):
     rid = approved_with_asset(client, alice, fake_db, fake_s3)
 
     changed = frame_row(detections=[detection(category="something_else")])
-    with patch("aws_clients.get_resource", return_value=dynamo_with(changed)):
+    with frames_with(changed):
         response = client.post(f"/remediations/{rid}/execute", headers=alice)
 
     assert response.status_code == 409
@@ -643,7 +647,7 @@ def test_attempts_are_bounded(client, fake_db, fake_s3, alice):
         )
     )
 
-    with patch("aws_clients.get_resource", return_value=dynamo_with(frame_row())):
+    with frames_with(frame_row()):
         response = client.post(f"/remediations/{rid}/execute", headers=alice)
     assert response.status_code == 409
     assert "maximum" in response.json()["detail"]
@@ -661,8 +665,7 @@ def run_execution(fake_db, fake_s3, rid, result=None, error=None, owner="alice")
             raise error
         return result
 
-    with patch(
-        "aws_clients.get_resource", return_value=dynamo_with(frame_row())
+    with frames_with(frame_row()
     ), patch("reconstruction.reconstruct", side_effect=fake_reconstruct), patch(
         "pipeline.submit", new=_fake_submit
     ):
@@ -841,8 +844,7 @@ def test_an_orphaned_output_is_cleaned_up_when_registration_fails(
     rid = approved_with_asset(client, alice, fake_db, fake_s3)
     request_execution(fake_db, rid)
 
-    with patch(
-        "aws_clients.get_resource", return_value=dynamo_with(frame_row())
+    with frames_with(frame_row()
     ), patch(
         "reconstruction.reconstruct", return_value=fake_result(tmp_path)
     ), patch.object(
@@ -867,7 +869,7 @@ def test_a_missing_source_fails_without_touching_anything(
     # The ownership record is gone, as if the video had been deleted.
     anyio.run(lambda: video_repo.delete_video(VIDEO_ID))
 
-    with patch("aws_clients.get_resource", return_value=dynamo_with(frame_row())):
+    with frames_with(frame_row()):
         record = anyio.run(lambda: remediation_executor.execute(rid, "alice"))
 
     assert record["state"] == RemediationState.FAILED.value
@@ -886,7 +888,7 @@ def test_execution_refuses_a_source_owned_by_someone_else(
         )
     )
 
-    with patch("aws_clients.get_resource", return_value=dynamo_with(frame_row())):
+    with frames_with(frame_row()):
         record = anyio.run(lambda: remediation_executor.execute(rid, "alice"))
 
     assert record["state"] == RemediationState.FAILED.value
@@ -1109,8 +1111,8 @@ def test_another_user_cannot_read_the_output_video_itself(
     record = run_execution(fake_db, fake_s3, rid, result=fake_result(tmp_path))
     output_id = record["output_video_id"]
 
-    assert client.get(f"/violations/{output_id}", headers=bob).status_code == 404
-    assert client.get(f"/jobs/{output_id}", headers=bob).status_code == 404
+    assert client.get(f"/videos/{output_id}", headers=bob).status_code == 404
+    assert client.get(f"/videos/{output_id}/findings", headers=bob).status_code == 404
 
     # And a media token minted for Alice cannot be replayed by Bob.
     token = media_token_for("alice", output_id)

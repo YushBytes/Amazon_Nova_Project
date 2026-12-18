@@ -172,7 +172,14 @@ async def patched_db(motor_db, monkeypatch):
         return motor_db
 
     monkeypatch.setattr(db_module, "get_database", _get_database)
-    for module_name in ("auth", "video_repo", "db_init", "sessions", "project_repo"):
+    # Upgrade Phase 3: frame_store and job_slots also read the database;
+    # imported (not only patched-if-present) so db_init's index steps reach
+    # the test database instead of the default URL.
+    import frame_store  # noqa: F401
+    import job_slots  # noqa: F401
+
+    for module_name in ("auth", "video_repo", "db_init", "sessions", "project_repo",
+                        "frame_store", "job_slots"):
         if module_name in sys.modules:
             monkeypatch.setattr(
                 sys.modules[module_name], "get_database", _get_database, raising=False
@@ -516,6 +523,9 @@ async def test_initialize_database_against_a_real_server(patched_db):
         "session_indexes": True,
         "project_indexes": True,
         "user_index": True,
+        "pipeline_indexes": True,
+        "frame_indexes": True,
+        "job_slot_indexes": True,
     }
 
     results = await db_init.initialize_database(strict=False)
@@ -820,15 +830,10 @@ def real_get_database(mongo_url, monkeypatch):
 
     monkeypatch.setattr(db_module, "MONGODB_URL", mongo_url)
     monkeypatch.setattr(db_module, "DATABASE_NAME", _parse_db_name(mongo_url))
-    saved = dict(vars(db_module.db))
-    db_module.db.client = None
-    db_module.db.db = None
-    db_module.db.loop = None
+    monkeypatch.setattr(db_module, "db", db_module.Database())
     yield db_module
-    if db_module.db.client is not None:
-        db_module.db.client.close()
-    vars(db_module.db).clear()
-    vars(db_module.db).update(saved)
+    for client in list(db_module.db._clients.values()):
+        client.close()
 
 
 def test_real_get_database_survives_separate_event_loops(real_get_database):
@@ -851,7 +856,10 @@ def test_worker_status_command_against_a_real_queue(real_get_database, capsys):
     """`python worker.py --status` crashed on its second query before the fix."""
     import worker
 
-    assert worker._print_status() == 0
+    import asyncio
+
+    # Upgrade Phase 3: the CLI runs inside one event loop (asyncio.run).
+    assert asyncio.run(worker._print_status()) == 0
 
     printed = capsys.readouterr().out
     assert "Job counts by state:" in printed
@@ -870,4 +878,4 @@ def test_the_worker_cli_releases_its_client_on_exit(real_get_database, monkeypat
 
     assert worker.main(["--status"]) == 0
     assert "Job counts by state:" in capsys.readouterr().out
-    assert real_get_database.db.client is None
+    assert real_get_database.db.open_count() == 0

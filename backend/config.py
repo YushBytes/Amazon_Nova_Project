@@ -913,6 +913,137 @@ def load_login_failures_per_account() -> str:
     )
 
 
+# ---------------------------------------------------------------------------
+# Upgrade Phase 3: uploads, processing limits, analysis provider
+# ---------------------------------------------------------------------------
+
+ANALYSIS_PROVIDERS = frozenset({"bedrock", "fixture"})
+
+
+def load_analysis_provider() -> str:
+    """Which inference adapter analyses frames.
+
+    'bedrock' (default) calls Amazon Nova through Bedrock Converse. 'fixture'
+    replays scripted, Nova-shaped responses through the real parser so the
+    pipeline can be exercised without AWS - its output is labelled
+    "Test provider - not Amazon Nova" everywhere it is shown, and it is
+    REFUSED in production so it can never stand in for real analysis.
+    """
+    raw = (os.getenv("ANALYSIS_PROVIDER") or "bedrock").strip().lower()
+    if raw not in ANALYSIS_PROVIDERS:
+        raise ConfigurationError("ANALYSIS_PROVIDER must be 'bedrock' or 'fixture'.")
+    if raw == "fixture" and is_production():
+        raise ConfigurationError(
+            "ANALYSIS_PROVIDER=fixture is refused in production: it produces "
+            "scripted test findings, not Amazon Nova analysis."
+        )
+    return raw
+
+
+def load_s3_endpoint_url() -> str | None:
+    """An S3-compatible endpoint override (Moto) for development and tests.
+
+    Refused in production: a production deployment talks to real S3 only.
+    """
+    raw = (os.getenv("S3_ENDPOINT_URL") or "").strip()
+    if not raw:
+        return None
+    if is_production():
+        raise ConfigurationError("S3_ENDPOINT_URL is refused in production.")
+    if not re.match(r"^https?://[A-Za-z0-9.\-]+(:\d{1,5})?/?$", raw):
+        raise ConfigurationError("S3_ENDPOINT_URL must be an http(s) origin.")
+    return raw.rstrip("/")
+
+
+def load_upload_url_ttl_seconds() -> int:
+    """Lifetime of a presigned upload policy. Short: it is a bearer grant."""
+    return min(_int_env("UPLOAD_URL_TTL_SECONDS", 900, minimum=60), 3600)
+
+
+def load_max_active_jobs_per_account() -> int:
+    """Queued or running analyses one account may hold at once (cost bound)."""
+    return min(_int_env("MAX_ACTIVE_JOBS_PER_ACCOUNT", 3, minimum=1), 50)
+
+
+def load_analysis_frame_concurrency() -> int:
+    """Frames analysed in parallel within one job. Bounded at 4."""
+    return min(_int_env("ANALYSIS_FRAME_CONCURRENCY", 2, minimum=1), 4)
+
+
+def load_frame_max_edge() -> int:
+    """Longest edge, in pixels, of a frame sent to the model.
+
+    Nova rescales images itself (about 896 px on the short side), so sending
+    4K frames only inflates payload size and image tokens. 1280 keeps small
+    text legible while bounding cost.
+    """
+    return min(_int_env("FRAME_MAX_EDGE", 1280, minimum=256), 4096)
+
+
+def load_max_video_dimension() -> int:
+    """Largest accepted source width or height (resource-exhaustion bound)."""
+    return min(_int_env("MAX_VIDEO_DIMENSION", 4096, minimum=64), 8192)
+
+
+def load_ffprobe_timeout_seconds() -> int:
+    return min(_int_env("FFPROBE_TIMEOUT_SECONDS", 30, minimum=2), 300)
+
+
+def load_bedrock_max_output_tokens() -> int:
+    """`maxTokens` per frame request. Nova's documented ceiling is 5,000."""
+    return min(_int_env("BEDROCK_MAX_OUTPUT_TOKENS", 1000, minimum=64), 5000)
+
+
+def _optional_price(name: str) -> float | None:
+    raw = (os.getenv(name) or "").strip()
+    if not raw:
+        return None
+    try:
+        value = float(raw)
+    except ValueError:
+        raise ConfigurationError(f"{name} must be a number (USD per 1,000 tokens).") from None
+    if not (0 <= value < 1):
+        raise ConfigurationError(f"{name} must be between 0 and 1 USD per 1,000 tokens.")
+    return value
+
+
+def load_bedrock_prices() -> tuple[float | None, float | None]:
+    """Operator-supplied USD prices per 1,000 input / output tokens.
+
+    Unset by default, which makes every cost display read "unknown". Nothing
+    in the code knows a price: AWS pricing changes and was not verified.
+    """
+    return (
+        _optional_price("BEDROCK_PRICE_INPUT_PER_1K"),
+        _optional_price("BEDROCK_PRICE_OUTPUT_PER_1K"),
+    )
+
+
+# Phase 3 moved frame results from DynamoDB to MongoDB (ADR 0009). Same rule as
+# projects: production must declare whether DynamoDB ever held frame results.
+FRAME_STORE_CUTOVER_VALUES = frozenset({"none", "verified"})
+
+
+def load_frame_store_cutover() -> str:
+    """'none': DynamoDB never held frame results in this environment.
+    'verified': `migrate_frames.py --verify` exited 0 here.
+
+    Required in production (fails closed); development defaults to 'none'.
+    """
+    raw = (os.getenv("FRAME_STORE_CUTOVER") or "").strip().lower()
+    if not raw:
+        if is_production():
+            raise ConfigurationError(
+                "FRAME_STORE_CUTOVER is required in production: 'none' if DynamoDB "
+                "never held frame results here, or 'verified' after "
+                "`python migrate_frames.py --verify` exits 0."
+            )
+        return "none"
+    if raw not in FRAME_STORE_CUTOVER_VALUES:
+        raise ConfigurationError("FRAME_STORE_CUTOVER must be 'none' or 'verified'.")
+    return raw
+
+
 # Phase 2 moved projects from DynamoDB to MongoDB. An environment that held
 # DynamoDB projects must not start serving from an empty MongoDB store, so a
 # production deployment has to declare which case it is.
@@ -1040,6 +1171,19 @@ class Settings:
         self.login_failures_per_account = load_login_failures_per_account()
         self.trusted_proxy_count = load_trusted_proxy_count()
         self.project_store_cutover = load_project_store_cutover()
+        self.frame_store_cutover = load_frame_store_cutover()
+        self.analysis_provider = load_analysis_provider()
+        self.s3_endpoint_url = load_s3_endpoint_url()
+        self.upload_url_ttl_seconds = load_upload_url_ttl_seconds()
+        self.max_active_jobs_per_account = load_max_active_jobs_per_account()
+        self.analysis_frame_concurrency = load_analysis_frame_concurrency()
+        self.frame_max_edge = load_frame_max_edge()
+        self.max_video_dimension = load_max_video_dimension()
+        self.ffprobe_timeout_seconds = load_ffprobe_timeout_seconds()
+        self.bedrock_max_output_tokens = load_bedrock_max_output_tokens()
+        self.bedrock_price_input_per_1k, self.bedrock_price_output_per_1k = (
+            load_bedrock_prices()
+        )
         # API docs expose the full route surface; keep them off in production
         # unless an operator explicitly opts in.
         self.expose_docs = not self.is_production or (

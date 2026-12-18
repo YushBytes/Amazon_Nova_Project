@@ -224,6 +224,166 @@ def _bucket_and_key(ref):
 
 
 # ---------------------------------------------------------------------------
+# Direct-to-S3 upload (upgrade Phase 3)
+# ---------------------------------------------------------------------------
+
+def content_type_for(extension: str) -> str:
+    return _content_type_for(extension)
+
+
+def presign_upload(*, key: str, content_type: str, max_bytes: int, ttl_seconds: int) -> dict:
+    """A presigned POST policy for exactly one staging key.
+
+    The signed policy pins the key, the content type and the size range, and
+    requires SSE-S3. AWS enforces those conditions; an S3 emulator may not
+    (Moto 5.2.7 enforces none of them - measured), which is why finalization
+    re-checks the object's size and the worker reads only the finalized copy.
+
+    Returns {"url", "fields"} for a multipart/form-data POST.
+
+    Raises:
+        SourceStoreError (retryable): the policy could not be signed.
+    """
+    bucket = aws_resources.media_bucket()
+    try:
+        post = s3_client().generate_presigned_post(
+            Bucket=bucket,
+            Key=key,
+            Fields={"Content-Type": content_type, "x-amz-server-side-encryption": "AES256"},
+            Conditions=[
+                {"Content-Type": content_type},
+                {"x-amz-server-side-encryption": "AES256"},
+                ["content-length-range", 1, int(max_bytes)],
+            ],
+            ExpiresIn=int(ttl_seconds),
+        )
+    except (BotoCoreError, ClientError) as exc:
+        logger.exception("Could not sign an upload policy")
+        raise SourceStoreError(
+            "Uploads are temporarily unavailable. Try again shortly.", retryable=True
+        ) from exc
+    return {"url": post["url"], "fields": dict(post["fields"])}
+
+
+def head(bucket: str, key: str) -> dict | None:
+    """Object metadata, or None when there is no object."""
+    try:
+        return s3_client().head_object(Bucket=bucket, Key=key)
+    except ClientError as exc:
+        code = (getattr(exc, "response", None) or {}).get("Error", {}).get("Code", "")
+        if code in _MISSING_CODES:
+            return None
+        logger.exception("Could not read upload metadata")
+        raise SourceStoreError(
+            "The upload could not be checked. Try again shortly.", retryable=True
+        ) from exc
+    except BotoCoreError as exc:
+        logger.exception("Transport failure reading upload metadata")
+        raise SourceStoreError(
+            "The upload could not be checked. Try again shortly.", retryable=True
+        ) from exc
+
+
+@dataclass(frozen=True)
+class FinalizedObject:
+    bucket: str
+    key: str
+    etag: str
+    version_id: str | None
+    size_bytes: int
+
+
+class UploadRejected(SourceStoreError):
+    """The staged object is not an acceptable upload. Permanent."""
+
+
+def finalize_copy(
+    *, bucket: str, staging_key: str, dest_key: str, etag: str, size_bytes: int,
+    content_type: str,
+) -> FinalizedObject:
+    """Copy a verified staging object to its server-only final key, and prove it.
+
+    `CopySourceIfMatch` asks S3 to copy only the exact object whose size was
+    checked; the destination is then read back and must report the same ETag
+    and size, because a provider that ignores the condition (Moto does -
+    measured) would otherwise let a replacement slip through. A mismatch
+    deletes the destination and is permanent.
+
+    The destination prefix (`sources/`) is never named by any upload policy,
+    so after this the accepted bytes cannot be replaced by replaying the
+    upload grant (on AWS, where the signed policy pins the key).
+    """
+    copied = None
+    try:
+        copied = s3_client().copy_object(
+            Bucket=bucket,
+            Key=dest_key,
+            CopySource={"Bucket": bucket, "Key": staging_key},
+            CopySourceIfMatch=etag,
+            # Write-once destination (AWS CopyObject conditional write: 412 if
+            # the key exists). A finalization retried after its copy landed
+            # finds an identical object, which the read-back below accepts.
+            IfNoneMatch="*",
+            MetadataDirective="REPLACE",
+            ContentType=content_type,
+            ServerSideEncryption="AES256",
+        )
+    except ClientError as exc:
+        code = (getattr(exc, "response", None) or {}).get("Error", {}).get("Code", "")
+        existing = head(bucket, dest_key) if code in ("PreconditionFailed", "412") else None
+        if (
+            existing is not None
+            and str(existing.get("ETag")) == str(etag)
+            and int(existing.get("ContentLength") or -1) == int(size_bytes)
+        ):
+            pass  # an earlier attempt's identical copy: idempotent
+        elif code in ("PreconditionFailed", "412") or code in _MISSING_CODES:
+            raise UploadRejected(
+                "The upload changed while it was being accepted. Upload it again."
+            ) from exc
+        else:
+            logger.exception("Could not finalize an upload")
+            raise SourceStoreError(
+                "The upload could not be finalized. Try again shortly.", retryable=True
+            ) from exc
+    except BotoCoreError as exc:
+        logger.exception("Transport failure finalizing an upload")
+        raise SourceStoreError(
+            "The upload could not be finalized. Try again shortly.", retryable=True
+        ) from exc
+
+    final = head(bucket, dest_key)
+    if (
+        final is None
+        or str(final.get("ETag")) != str(etag)
+        or int(final.get("ContentLength") or -1) != int(size_bytes)
+    ):
+        delete_key(bucket, dest_key)
+        raise UploadRejected(
+            "The upload changed while it was being accepted. Upload it again."
+        )
+    version_id = final.get("VersionId") or (copied or {}).get("VersionId")
+    if version_id in ("null", ""):
+        version_id = None
+    return FinalizedObject(
+        bucket=bucket, key=dest_key, etag=str(final["ETag"]),
+        version_id=version_id, size_bytes=int(size_bytes),
+    )
+
+
+def delete_key(bucket: str | None, key: str | None) -> bool:
+    """Best-effort delete. True when the request succeeded (or nothing to do)."""
+    if not bucket or not key:
+        return True
+    try:
+        s3_client().delete_object(Bucket=bucket, Key=key)
+        return True
+    except Exception:
+        logger.warning("Could not delete a stored object; lifecycle rules will expire it")
+        return False
+
+
+# ---------------------------------------------------------------------------
 # Locating a source
 # ---------------------------------------------------------------------------
 
@@ -355,7 +515,7 @@ def materialise(record: dict, upload_dir=None) -> Iterator[str]:
     destination = Path(temp_dir) / f"source{suffix}"
 
     try:
-        _download_to(bucket, key, destination, limit)
+        _download_to(bucket, key, destination, limit, identity_kwargs(record))
         yield str(destination)
     finally:
         # Removed on success and on failure. A later attempt downloads again
@@ -363,12 +523,50 @@ def materialise(record: dict, upload_dir=None) -> Iterator[str]:
         shutil.rmtree(temp_dir, ignore_errors=True)
 
 
-def _download_to(bucket: str, key: str, destination: Path, limit: int) -> None:
-    """Stream one object to disk, enforcing the size limit as it goes."""
+def identity_kwargs(record: dict) -> dict:
+    """GetObject arguments that pin the read to the FINALIZED object.
+
+    Upgrade Phase 3. A presigned upload policy stays usable until it expires,
+    so "whatever object currently sits at this key" is not trustworthy. The
+    record stores the ETag (and VersionId, on a versioned bucket) that
+    finalization verified; every read sends `IfMatch` (and `VersionId`), so a
+    replaced object is refused with PreconditionFailed instead of being
+    processed or played back under this video's identity. Pre-Phase-3 records
+    carry no ETag and are read as before.
+    """
+    pinned: dict = {}
+    if record.get("s3_etag"):
+        pinned["IfMatch"] = str(record["s3_etag"])
+    if record.get("s3_version_id"):
+        pinned["VersionId"] = str(record["s3_version_id"])
+    return pinned
+
+
+class SourceChanged(SourceMissing):
+    """The object at the key is not the one finalization accepted. Permanent."""
+
+
+def _download_to(
+    bucket: str, key: str, destination: Path, limit: int, pinned: dict | None = None
+) -> str:
+    """Stream one object to disk, enforcing the size limit as it goes.
+
+    Returns the SHA-256 of exactly the bytes written, which the pipeline
+    records as the processed source's identity.
+    """
+    import hashlib
+
+    digest = hashlib.sha256()
     try:
-        response = s3_client().get_object(Bucket=bucket, Key=key)
+        response = s3_client().get_object(Bucket=bucket, Key=key, **(pinned or {}))
     except ClientError as exc:
         code = (getattr(exc, "response", None) or {}).get("Error", {}).get("Code", "")
+        if code in ("PreconditionFailed", "412"):
+            logger.error("A source object no longer matches its finalized identity")
+            raise SourceChanged(
+                "The stored video no longer matches the accepted upload. "
+                "Please upload it again."
+            ) from exc
         if code in _MISSING_CODES:
             logger.error("Source object is missing for a requested video")
             raise SourceMissing(
@@ -407,6 +605,7 @@ def _download_to(bucket: str, key: str, destination: Path, limit: int) -> None:
                         "The stored video is larger than this service accepts."
                     )
                 handle.write(chunk)
+                digest.update(chunk)
     except SourceStoreError:
         raise
     except (BotoCoreError, ClientError, OSError) as exc:
@@ -424,6 +623,44 @@ def _download_to(bucket: str, key: str, destination: Path, limit: int) -> None:
         raise SourceMissing(
             "The uploaded video is empty. Please upload it again."
         )
+    expected = response.get("ContentLength")
+    if expected is not None and int(expected) != written:
+        # A short read is a transport failure, not a smaller video.
+        raise SourceStoreError(
+            "The video could not be retrieved for analysis.", retryable=True
+        )
+    return digest.hexdigest()
+
+
+@dataclass(frozen=True)
+class FetchedSource:
+    path: str
+    sha256: str
+
+
+def fetch_source(record: dict, directory) -> FetchedSource:
+    """Download a video's FINALIZED source into `directory` (caller cleans up).
+
+    Upgrade Phase 3 replacement for `materialise` on the worker path: the read
+    is pinned to the finalized identity and the SHA-256 of the processed bytes
+    is returned. There is no local-disk fallback here - a record without a
+    durable source cannot be processed.
+    """
+    if not has_durable_source(record):
+        raise SourceMissing(
+            "The uploaded video is no longer available. Please upload it again."
+        )
+    verify_key_belongs_to(record)
+    suffix = Path(str(record["s3_key"])).suffix or ".mp4"
+    destination = Path(directory) / f"source{suffix}"
+    digest = _download_to(
+        record["s3_bucket"],
+        record["s3_key"],
+        destination,
+        get_settings().max_upload_bytes,
+        identity_kwargs(record),
+    )
+    return FetchedSource(path=str(destination), sha256=digest)
 
 
 # ---------------------------------------------------------------------------
@@ -488,7 +725,7 @@ def open_stream(record: dict, range_header: str | None = None) -> PlaybackStream
     bucket = record["s3_bucket"]
     key = record["s3_key"]
 
-    kwargs = {"Bucket": bucket, "Key": key}
+    kwargs = {"Bucket": bucket, "Key": key, **identity_kwargs(record)}
     if range_header and _valid_range_header(range_header):
         kwargs["Range"] = range_header.strip()
 
@@ -496,7 +733,7 @@ def open_stream(record: dict, range_header: str | None = None) -> PlaybackStream
         response = s3_client().get_object(**kwargs)
     except ClientError as exc:
         code = (getattr(exc, "response", None) or {}).get("Error", {}).get("Code", "")
-        if code in _MISSING_CODES:
+        if code in _MISSING_CODES or code in ("PreconditionFailed", "412"):
             raise SourceMissing("Not found") from exc
         if code == "InvalidRange":
             # Re-fetch whole: a stale or malformed range must not fail playback.
@@ -550,6 +787,17 @@ def open_stream(record: dict, range_header: str | None = None) -> PlaybackStream
 
 
 __all__ = (
+    "FetchedSource",
+    "FinalizedObject",
+    "SourceChanged",
+    "UploadRejected",
+    "content_type_for",
+    "delete_key",
+    "fetch_source",
+    "finalize_copy",
+    "head",
+    "identity_kwargs",
+    "presign_upload",
     "PlaybackStream",
     "SourceMissing",
     "SourceRef",

@@ -86,10 +86,17 @@ def get_client(service: str):
     # Built outside the lock: client construction resolves credentials, which
     # can touch the filesystem or IMDS, and holding the lock through that would
     # serialise every first call in the process.
+    extra = {}
+    if service == "s3":
+        # Development/test only (Moto); config refuses it in production.
+        endpoint = config.load_s3_endpoint_url()
+        if endpoint:
+            extra["endpoint_url"] = endpoint
     built = boto3.client(
         service,
         region_name=aws_resources.aws_region(),
         config=client_config(),
+        **extra,
     )
 
     with _lock:

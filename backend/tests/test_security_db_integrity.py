@@ -158,6 +158,9 @@ async def test_initialize_database_on_a_clean_database(fake_db):
         "session_indexes": True,
         "project_indexes": True,
         "user_index": True,
+        "pipeline_indexes": True,
+        "frame_indexes": True,
+        "job_slot_indexes": True,
     }
 
 
@@ -245,10 +248,18 @@ def upload_dir(tmp_path, monkeypatch):
     return target.resolve()
 
 
-def _upload(client, headers, filename="clip.mp4"):
+def _project(owner: str) -> str:
+    import anyio
+    import project_repo
+
+    return anyio.run(project_repo.create, owner, "Spring launch", "")["project_id"]
+
+
+def _upload(client, headers, owner="alice"):
+    """Start a direct upload (upgrade Phase 3): POST /projects/{id}/videos."""
     return client.post(
-        "/upload-reel",
-        files={"file": (filename, b"fake-video-bytes", "video/mp4")},
+        f"/projects/{_project(owner)}/videos",
+        json={"filename": "clip.mp4", "size_bytes": 16},
         headers=headers,
     )
 
@@ -256,38 +267,36 @@ def _upload(client, headers, filename="clip.mp4"):
 def test_upload_persists_the_authenticated_owner(client, fake_db, upload_dir):
     import anyio
 
-    body = _upload(client, _alice()).json()
-    record = anyio.run(video_repo.get_video, body["video_id"])
-
+    response = _upload(client, _alice())
+    assert response.status_code == 201
+    vid = response.json()["video"]["video_id"]
+    record = anyio.run(video_repo.get_video, vid)
+    # The owner came from the session, so it cannot be influenced by the request.
     assert record["owner"] == "alice"
-    # The owner came from the token, so it cannot be influenced by the request.
-    assert record["video_id"] == body["video_id"]
+
+
+def test_an_owner_field_in_the_body_is_refused(client, fake_db, upload_dir):
+    """A client cannot name an owner: the request schema forbids extra fields."""
+    response = client.post(
+        f"/projects/{_project('alice')}/videos",
+        json={"filename": "clip.mp4", "size_bytes": 16, "owner": "mallory"},
+        headers=_alice(),
+    )
+    assert response.status_code == 422
 
 
 def test_ownership_cannot_be_claimed_by_supplying_an_id(client, fake_db, upload_dir):
-    """A second user must not be able to register themselves as the owner.
-
-    There is no route that writes an ownership record for an arbitrary id, and
-    uploading always mints a fresh server-generated id. This asserts both: the
-    returned id differs, and the original record is untouched.
-    """
+    """Uploading always mints a fresh server-generated id; there is no route
+    that writes an ownership record for an id the client chooses."""
     import anyio
 
-    victim = _upload(client, _alice()).json()
+    victim = _upload(client, _alice()).json()["video"]["video_id"]
+    mallory = session_headers(None, "mallory", "client")
+    attacker = _upload(client, mallory, owner="mallory").json()["video"]["video_id"]
 
-    mallory = session_headers(None, 'mallory', 'client')
-    attacker = _upload(client, mallory).json()
-
-    assert attacker["video_id"] != victim["video_id"]
-
-    original = anyio.run(video_repo.get_video, victim["video_id"])
-    assert original["owner"] == "alice", "ownership was reassigned"
-
-    # And Mallory still cannot read it.
-    assert (
-        client.get(f"/violations/{victim['video_id']}", headers=mallory).status_code
-        == 404
-    )
+    assert attacker != victim
+    assert anyio.run(video_repo.get_video, victim)["owner"] == "alice"
+    assert client.get(f"/videos/{victim}", headers=mallory).status_code == 404
 
 
 def test_duplicate_video_id_cannot_create_a_second_owner(fake_db):
@@ -297,71 +306,63 @@ def test_duplicate_video_id_cannot_create_a_second_owner(fake_db):
     async def scenario():
         await video_repo.ensure_indexes()
         await video_repo.record_video(
-            video_id="vid_abcd1234",
-            owner="alice",
-            stored_filename="vid_abcd1234.mp4",
-            original_filename="a.mp4",
-            extension="mp4",
-            size_bytes=10,
+            video_id="vid_abcd1234", owner="alice", stored_filename="vid_abcd1234.mp4",
+            original_filename="a.mp4", extension="mp4", size_bytes=10,
         )
         with pytest.raises(DuplicateKeyError):
             await video_repo.record_video(
-                video_id="vid_abcd1234",
-                owner="mallory",
-                stored_filename="vid_abcd1234.mp4",
-                original_filename="b.mp4",
-                extension="mp4",
-                size_bytes=10,
+                video_id="vid_abcd1234", owner="mallory", stored_filename="vid_abcd1234.mp4",
+                original_filename="b.mp4", extension="mp4", size_bytes=10,
             )
-        record = await video_repo.get_video("vid_abcd1234")
-        return record["owner"]
+        return (await video_repo.get_video("vid_abcd1234"))["owner"]
 
     assert anyio.run(scenario) == "alice"
 
 
-def test_failed_ownership_write_leaves_no_accessible_upload(
-    client, fake_db, upload_dir, monkeypatch
-):
-    """An orphaned file would be unattributable and must not survive."""
+def test_a_failed_record_write_starts_no_upload(client, fake_db, upload_dir, monkeypatch, fake_s3):
+    """If the record cannot be written no grant is issued, so nothing can be
+    uploaded that no record would ever name."""
 
     async def boom(**_kwargs):
-        raise RuntimeError("mongo unavailable")
+        from pymongo.errors import ServerSelectionTimeoutError
 
-    monkeypatch.setattr(app_module.video_repo, "record_video", boom)
+        raise ServerSelectionTimeoutError("mongo unavailable")
 
+    monkeypatch.setattr(video_repo, "record_video", boom)
     response = _upload(client, _alice())
-    assert response.status_code == 500
-    assert not list(upload_dir.iterdir()), "an orphaned upload was left on disk"
+    assert response.status_code == 503
+    assert not getattr(fake_s3, "presigned", [])
+    assert "mongo" not in response.text
 
 
 def test_missing_ownership_metadata_denies_access(client, fake_db, upload_dir):
-    """A pre-Phase-3 style video with no record must be denied, not allowed."""
-    # A file exists on disk but no ownership record was ever written.
+    """A video with no record must be denied, not allowed."""
     (upload_dir / "vid_99999999.mp4").write_bytes(b"orphan")
-
-    for path in ("/violations/vid_99999999", "/analyze/vid_99999999"):
-        method = client.get if path.startswith("/violations") else client.post
-        assert method(path, headers=_alice()).status_code == 404
-
+    assert client.get("/videos/vid_99999999", headers=_alice()).status_code == 404
+    assert client.post("/videos/vid_99999999/analysis", headers=_alice()).status_code == 404
     token = media_token_for("alice", "vid_99999999")
-    assert (
-        client.get(f"/uploads/vid_99999999.mp4?access_token={token}").status_code
-        == 404
-    )
+    assert client.get(f"/uploads/vid_99999999.mp4?access_token={token}").status_code == 404
 
 
 def test_ownership_is_enforced_on_every_video_route(client, fake_db, upload_dir):
-    body = _upload(client, _alice()).json()
-    mallory = session_headers(None, 'mallory', 'client')
+    from conftest import seed_finalized_video
 
-    assert client.get(f"/violations/{body['video_id']}", headers=mallory).status_code == 404
-    assert client.post(f"/analyze/{body['video_id']}", headers=mallory).status_code == 404
+    body = seed_finalized_video("alice")
+    vid = body["video_id"]
+    mallory = session_headers(None, "mallory", "client")
+    for method, path in [
+        ("get", f"/videos/{vid}"), ("get", f"/videos/{vid}/findings"),
+        ("post", f"/videos/{vid}/analysis"), ("post", f"/videos/{vid}/analysis/retry"),
+        ("post", f"/videos/{vid}/analysis/cancel"), ("delete", f"/videos/{vid}/upload"),
+        ("post", f"/videos/{vid}/upload/complete"),
+    ]:
+        kwargs = {"json": {}} if path.endswith("complete") else {}
+        response = getattr(client, method)(path, headers=mallory, **kwargs)
+        assert response.status_code == 404, (method, path, response.status_code)
 
-    mallory_media = media_token_for("mallory", body["video_id"])
-    assert (
-        client.get(f"/uploads/{body['filename']}?access_token={mallory_media}").status_code
-        == 404
-    )
+    mallory_media = media_token_for("mallory", vid)
+    assert client.get(f"/uploads/{body['filename']}?access_token={mallory_media}").status_code == 404
+
 
 
 def test_video_indexes_are_created_repeatably(fake_db):
@@ -375,3 +376,26 @@ def test_video_indexes_are_created_repeatably(fake_db):
     indexes = anyio.run(scenario)
     assert indexes.count(("video_id", True)) == 1
     assert ("owner", False) in indexes
+
+
+
+def test_an_unreachable_database_skips_initialization_quickly(fake_db):
+    """Upgrade Phase 3 regression: with MongoDB down, startup paid the
+    server-selection timeout once per index step (~40s with eight steps),
+    outlasting readiness probes. One failed ping now skips them all."""
+    import anyio
+
+    import db_init
+
+    fake_db.fail_command = RuntimeError("unreachable")
+    created = []
+    original = fake_db["videos"].create_index
+
+    async def spy(*args, **kwargs):
+        created.append(args)
+        return await original(*args, **kwargs)
+
+    fake_db["videos"].create_index = spy
+    results = anyio.run(db_init.initialize_database)
+    assert results and not any(results.values())
+    assert created == [], "an index step ran against an unreachable database"

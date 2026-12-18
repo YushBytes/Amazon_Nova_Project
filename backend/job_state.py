@@ -30,6 +30,9 @@ STATE MACHINE
   COMPLETED   every extracted frame reached a terminal per-frame state AND
               the job summary was persisted
   FAILED      a stage failed; `error_summary` says which, in safe terms
+  CANCELLED   the owner cancelled, or the project was archived (upgrade
+              Phase 3). Nothing from the cancelled attempt is published; a
+              model call already in flight still completes and is billed.
 
 Deliberate properties:
 
@@ -62,6 +65,7 @@ class JobState(str, Enum):
     ANALYZING = "analyzing"
     COMPLETED = "completed"
     FAILED = "failed"
+    CANCELLED = "cancelled"
 
     @property
     def is_terminal(self) -> bool:
@@ -73,7 +77,9 @@ class JobState(str, Enum):
         return self in _ACTIVE
 
 
-_TERMINAL: frozenset[JobState] = frozenset({JobState.COMPLETED, JobState.FAILED})
+_TERMINAL: frozenset[JobState] = frozenset(
+    {JobState.COMPLETED, JobState.FAILED, JobState.CANCELLED}
+)
 
 # States that mean work is in flight. Used to refuse a duplicate run and to
 # tell the frontend whether to keep polling.
@@ -86,7 +92,7 @@ _ACTIVE: frozenset[JobState] = frozenset(
 _ALLOWED: dict[JobState, frozenset[JobState]] = {
     JobState.UPLOADED: frozenset({JobState.QUEUED, JobState.FAILED}),
     JobState.QUEUED: frozenset(
-        {JobState.EXTRACTING, JobState.FAILED}
+        {JobState.EXTRACTING, JobState.FAILED, JobState.CANCELLED}
     ),
     # EXTRACTING/ANALYZING -> QUEUED exists for crash recovery only (Phase
     # 4.1). A worker that dies leaves its job in one of these states, and the
@@ -96,14 +102,15 @@ _ALLOWED: dict[JobState, frozenset[JobState]] = {
     # the dead worker's claim id, so a live worker's job cannot be requeued
     # out from under it.
     JobState.EXTRACTING: frozenset(
-        {JobState.ANALYZING, JobState.FAILED, JobState.QUEUED}
+        {JobState.ANALYZING, JobState.FAILED, JobState.QUEUED, JobState.CANCELLED}
     ),
     JobState.ANALYZING: frozenset(
-        {JobState.COMPLETED, JobState.FAILED, JobState.QUEUED}
+        {JobState.COMPLETED, JobState.FAILED, JobState.QUEUED, JobState.CANCELLED}
     ),
     # Terminal states re-enter the pipeline only through an explicit retry.
     JobState.COMPLETED: frozenset({JobState.QUEUED}),
     JobState.FAILED: frozenset({JobState.QUEUED}),
+    JobState.CANCELLED: frozenset({JobState.QUEUED}),
 }
 
 
@@ -162,6 +169,7 @@ STAGE_LABELS: dict[JobState, str] = {
     JobState.ANALYZING: "Analyzing frames",
     JobState.COMPLETED: "Analysis complete",
     JobState.FAILED: "Analysis failed",
+    JobState.CANCELLED: "Analysis cancelled",
 }
 
 

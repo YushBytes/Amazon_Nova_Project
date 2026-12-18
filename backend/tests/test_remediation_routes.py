@@ -36,6 +36,15 @@ from remediation_state import RemediationState, UNREACHABLE_IN_THIS_BUILD
 from conftest import real_png
 from conftest import media_token_for, session_headers
 
+
+def frames_with(item):
+    """Upgrade Phase 3: results come from `frame_store` (MongoDB), not a
+    DynamoDB get_item. Patch the ONE accessor remediation uses to read the
+    published attempt's frame, so each test still controls the stored row."""
+    from unittest.mock import AsyncMock, patch as _patch
+
+    return _patch("frame_store.published_item", AsyncMock(return_value=item))
+
 VIDEO_ID = "vid_abcd1234"
 OTHER_VIDEO_ID = "vid_ffff0000"
 
@@ -140,7 +149,7 @@ def create_proposal(client, headers, item=None, body=None):
         "frame_number": 3,
         "detection_index": 0,
     }
-    with patch("aws_clients.get_resource", return_value=dynamo_with(item or frame_row())):
+    with frames_with(item or frame_row()):
         return client.post("/remediations", json=payload, headers=headers)
 
 
@@ -292,7 +301,7 @@ def test_a_proposal_for_a_nonexistent_finding_is_404(client, fake_db, alice):
 
 def test_a_proposal_for_a_nonexistent_frame_is_404(client, fake_db, alice):
     seed_video(fake_db)
-    with patch("aws_clients.get_resource", return_value=dynamo_with(None)):
+    with frames_with(None):
         response = client.post(
             "/remediations",
             json={"video_id": VIDEO_ID, "frame_number": 99, "detection_index": 0},
@@ -338,23 +347,24 @@ def test_a_proposal_is_refused_for_a_never_analysed_video(client, fake_db, alice
 
 def test_a_storage_failure_is_502_not_a_missing_finding(client, fake_db, alice):
     """An outage must never be reported as "no such finding"."""
-    from botocore.exceptions import ClientError
+    from unittest.mock import AsyncMock
+
+    from pymongo.errors import ServerSelectionTimeoutError
 
     seed_video(fake_db)
-    dynamo = MagicMock()
-    dynamo.Table.return_value.get_item.side_effect = ClientError(
-        {"Error": {"Code": "ProvisionedThroughputExceededException"}}, "GetItem"
-    )
-    with patch("aws_clients.get_resource", return_value=dynamo):
+    with patch(
+        "frame_store.published_item",
+        AsyncMock(side_effect=ServerSelectionTimeoutError("analysis-cluster-7 unreachable")),
+    ):
         response = client.post(
             "/remediations",
             json={"video_id": VIDEO_ID, "frame_number": 3, "detection_index": 0},
             headers=alice,
         )
     assert response.status_code == 502
-    # No botocore detail, table name or ARN.
-    assert "ProvisionedThroughput" not in response.text
-    assert "Table" not in response.text
+    # No driver detail or host name reaches the client.
+    assert "analysis-cluster" not in response.text
+    assert "ServerSelection" not in response.text
 
 
 def test_duplicate_proposal_requests_return_the_same_record(
@@ -511,8 +521,7 @@ def test_listing_requires_the_video_id(client, fake_db, alice):
 # ---------------------------------------------------------------------------
 
 def _approve(client, headers, remediation_id, item=None):
-    with patch(
-        "aws_clients.get_resource", return_value=dynamo_with(item or frame_row())
+    with frames_with(item or frame_row()
     ):
         return client.post(
             f"/remediations/{remediation_id}/approve", json={}, headers=headers
@@ -541,7 +550,7 @@ def test_an_approval_identity_in_the_body_is_ignored(client, fake_db, alice):
     seed_video(fake_db)
     created = create_proposal(client, alice).json()
 
-    with patch("aws_clients.get_resource", return_value=dynamo_with(frame_row())):
+    with frames_with(frame_row()):
         response = client.post(
             f"/remediations/{created['remediation_id']}/approve",
             json={"note": "ok", "approved_by": "bob", "owner": "bob", "state": "verified"},
@@ -557,7 +566,7 @@ def test_a_decision_note_is_recorded(client, fake_db, alice):
     seed_video(fake_db)
     created = create_proposal(client, alice).json()
 
-    with patch("aws_clients.get_resource", return_value=dynamo_with(frame_row())):
+    with frames_with(frame_row()):
         response = client.post(
             f"/remediations/{created['remediation_id']}/approve",
             json={"note": "Checked against the brief."},
@@ -665,7 +674,7 @@ def test_approval_is_refused_when_the_finding_vanished(client, fake_db, alice):
     seed_video(fake_db)
     created = create_proposal(client, alice).json()
 
-    with patch("aws_clients.get_resource", return_value=dynamo_with(None)):
+    with frames_with(None):
         response = client.post(
             f"/remediations/{created['remediation_id']}/approve",
             json={},
@@ -693,7 +702,7 @@ def test_a_superseded_proposal_cannot_have_an_asset_attached(
     _approve(client, alice, created["remediation_id"])
 
     changed = frame_row(detections=[detection(category="something_else")])
-    with patch("aws_clients.get_resource", return_value=dynamo_with(changed)):
+    with frames_with(changed):
         response = client.post(
             f"/remediations/{created['remediation_id']}/asset",
             files={"file": ("logo.png", PNG_BYTES, "image/png")},
@@ -747,7 +756,7 @@ def test_execution_reports_the_provider_as_unavailable(client, fake_db, alice):
     created = create_proposal(client, alice).json()
     _approve(client, alice, created["remediation_id"])
 
-    with patch("aws_clients.get_resource", return_value=dynamo_with(frame_row())):
+    with frames_with(frame_row()):
         response = client.post(
             f"/remediations/{created['remediation_id']}/execute", headers=alice
         )
@@ -769,7 +778,7 @@ def test_a_refused_execution_leaves_the_record_approved(client, fake_db, alice):
     created = create_proposal(client, alice).json()
     _approve(client, alice, created["remediation_id"])
 
-    with patch("aws_clients.get_resource", return_value=dynamo_with(frame_row())):
+    with frames_with(frame_row()):
         client.post(
             f"/remediations/{created['remediation_id']}/execute", headers=alice
         )
@@ -796,7 +805,7 @@ def test_execution_is_refused_below_the_confidence_threshold(
     assert created["proposal"]["confidence_gate"] == "below_threshold"
 
     _approve(client, alice, created["remediation_id"], item=low)
-    with patch("aws_clients.get_resource", return_value=dynamo_with(low)):
+    with frames_with(low):
         response = client.post(
             f"/remediations/{created['remediation_id']}/execute", headers=alice
         )
@@ -823,7 +832,7 @@ def test_execution_is_refused_when_no_confidence_was_reported(
     assert created["proposal"]["confidence_gate"] == "not_reported"
 
     _approve(client, alice, created["remediation_id"], item=row)
-    with patch("aws_clients.get_resource", return_value=dynamo_with(row)):
+    with frames_with(row):
         response = client.post(
             f"/remediations/{created['remediation_id']}/execute", headers=alice
         )
@@ -866,8 +875,7 @@ def test_no_sequence_of_requests_reaches_an_unreachable_state(
 
     observed = {created["state"]}
     for action in ("execute", "approve", "execute", "cancel", "approve", "reject"):
-        with patch(
-            "aws_clients.get_resource", return_value=dynamo_with(frame_row())
+        with frames_with(frame_row()
         ):
             client.post(f"/remediations/{rid}/{action}", json={}, headers=alice)
         observed.add(
@@ -883,8 +891,7 @@ def test_no_record_ever_reports_a_compliance_claim(client, fake_db, alice):
     rid = created["remediation_id"]
 
     for action in ("approve", "execute"):
-        with patch(
-            "aws_clients.get_resource", return_value=dynamo_with(frame_row())
+        with frames_with(frame_row()
         ):
             client.post(f"/remediations/{rid}/{action}", json={}, headers=alice)
         body = client.get(f"/remediations/{rid}", headers=alice).json()
@@ -995,7 +1002,7 @@ def test_listing_returns_only_this_videos_records(client, fake_db, alice):
 
     create_proposal(client, alice)
     other_row = dict(frame_row(), video_id=OTHER_VIDEO_ID)
-    with patch("aws_clients.get_resource", return_value=dynamo_with(other_row)):
+    with frames_with(other_row):
         client.post(
             "/remediations",
             json={
@@ -1018,125 +1025,60 @@ def test_listing_an_empty_video_is_an_empty_list(client, fake_db, alice):
 
 
 # ---------------------------------------------------------------------------
-# the /violations contract extension
+# findings address a remediation (upgrade Phase 3: /videos/{id}/findings)
 # ---------------------------------------------------------------------------
+#
+# Phase 8 added `detection_index` to /violations so a client could address a
+# finding. /violations was retired in upgrade Phase 3; the findings route
+# carries the same address, and these tests run over the REAL frame store
+# (MongoDB fake) instead of a mocked DynamoDB read.
 
-def test_violations_now_carries_the_detection_index(client, fake_db, alice):
-    """Phase 8 added `detection_index` so a client can address a finding.
+def test_findings_carry_the_address_a_proposal_needs(client, fake_db, alice):
+    from conftest import seed_published_frame
 
-    Without it the flattened detections cannot be mapped back to the
-    (video_id, frame_number, detection_index) address the remediation API
-    uses, and the browser would have to derive the index from list position by
-    undocumented convention.
-    """
     seed_video(fake_db)
-    dynamo = MagicMock()
-    dynamo.Table.return_value.query.return_value = {
-        "Items": [
-            {
-                "video_id": VIDEO_ID,
-                "frame_number": Decimal(3),
-                "status": "audited",
-                "timestamp": Decimal("3"),
-                "detections": [detection(), detection(category="second")],
-            }
-        ]
-    }
-    with patch("aws_clients.get_resource", return_value=dynamo):
-        response = client.get(f"/violations/{VIDEO_ID}", headers=alice)
-
-    assert response.status_code == 200
-    found = response.json()["detections"]
-    assert [d["detection_index"] for d in found] == [0, 1]
-    assert [d["frame_number"] for d in found] == [3, 3]
+    seed_published_frame(VIDEO_ID, "alice", frame_number=3,
+                         detections=[detection(category="first"), detection(category="second")])
+    body = client.get(f"/videos/{VIDEO_ID}/findings", headers=alice).json()
+    found = [(f["frame_number"], f["detection_index"], f["category"]) for f in body["items"]]
+    assert found == [(3, 0, "first"), (3, 1, "second")]
 
 
-def test_the_violations_response_shape_is_otherwise_unchanged(
-    client, fake_db, alice
-):
-    """Backward compatibility: the Phase 7 client reads these keys.
+def test_an_addressable_finding_round_trips_into_a_proposal(client, fake_db, alice):
+    """The journey the UI performs: read a finding's address from the
+    findings route and propose a remediation for exactly that finding."""
+    from conftest import seed_published_frame
 
-    Adding a field is safe; removing or renaming one is not, so the existing
-    contract is asserted explicitly alongside the addition.
-    """
     seed_video(fake_db)
-    dynamo = MagicMock()
-    dynamo.Table.return_value.query.return_value = {
-        "Items": [
-            {
-                "video_id": VIDEO_ID,
-                "frame_number": Decimal(3),
-                "status": "audited",
-                "timestamp": Decimal("3"),
-                "detections": [detection()],
-            }
-        ]
-    }
-    with patch("aws_clients.get_resource", return_value=dynamo):
-        body = client.get(f"/violations/{VIDEO_ID}", headers=alice).json()
-
-    assert {
-        "video_id",
-        "detections",
-        "frame_count",
-        "audited_frames",
-        "failed_frames",
-        "next_cursor",
-        "has_more",
-        "job",
-    } <= set(body)
-
-    found = body["detections"][0]
-    for key in (
-        "category",
-        "description",
-        "timestamp",
-        "frame_number",
-        "risk_level",
-        "confidence",
-        "bounding_box",
-    ):
-        assert key in found, key
-
-
-def test_an_addressable_finding_round_trips_into_a_proposal(
-    client, fake_db, alice
-):
-    """End to end over the real contract, with storage mocked.
-
-    Read the findings from /violations, take one finding's address straight
-    from the response, and propose a remediation for it. This is the journey
-    the UI performs, and it is what the added field exists for.
-    """
-    seed_video(fake_db)
-    row = {
-        "video_id": VIDEO_ID,
-        "frame_number": Decimal(3),
-        "status": "audited",
-        "timestamp": Decimal("3"),
-        "detections": [detection(category="first"), detection(category="second")],
-    }
-
-    dynamo = MagicMock()
-    dynamo.Table.return_value.query.return_value = {"Items": [row]}
-    dynamo.Table.return_value.get_item.return_value = {"Item": row}
-
-    with patch("aws_clients.get_resource", return_value=dynamo):
-        findings = client.get(f"/violations/{VIDEO_ID}", headers=alice).json()[
-            "detections"
-        ]
-        target = findings[1]
-        created = client.post(
-            "/remediations",
-            json={
-                "video_id": VIDEO_ID,
-                "frame_number": target["frame_number"],
-                "detection_index": target["detection_index"],
-            },
-            headers=alice,
-        )
-
+    seed_published_frame(VIDEO_ID, "alice", frame_number=3,
+                         detections=[detection(category="first"), detection(category="second")])
+    target = client.get(f"/videos/{VIDEO_ID}/findings", headers=alice).json()["items"][1]
+    created = client.post(
+        "/remediations",
+        json={"video_id": VIDEO_ID, "frame_number": target["frame_number"],
+              "detection_index": target["detection_index"]},
+        headers=alice,
+    )
     assert created.status_code == 201
-    body = created.json()
-    assert body["finding"]["category"] == "second"
-    assert body["detection_index"] == 1
+    assert created.json()["finding"]["category"] == "second"
+    assert created.json()["detection_index"] == 1
+
+
+def test_a_proposal_reads_only_the_published_attempt(client, fake_db, alice):
+    """An unpublished (running or failed) attempt's rows are never a finding."""
+    from conftest import seed_published_frame
+
+    seed_video(fake_db)
+    seed_published_frame(VIDEO_ID, "alice", frame_number=3, detections=[detection(category="published")])
+    # A later attempt wrote a different finding but was never published.
+    fake_db["analysis_frames"].insert_raw({
+        "video_id": VIDEO_ID, "owner": "alice", "attempt": 2, "frame_number": 3,
+        "status": "audited", "timestamp": 3.0, "detections": [detection(category="unpublished")],
+    })
+    created = client.post(
+        "/remediations",
+        json={"video_id": VIDEO_ID, "frame_number": 3, "detection_index": 0},
+        headers=alice,
+    )
+    assert created.status_code == 201
+    assert created.json()["finding"]["category"] == "published"

@@ -172,6 +172,20 @@ async def initialize_database(*, strict: bool = False) -> dict[str, bool]:
 
     results: dict[str, bool] = {}
 
+    # One reachability check first. Every step below waits out the driver's
+    # server-selection timeout on its own, so with MongoDB down a startup
+    # paid that timeout once PER STEP (8 steps since upgrade Phase 3, ~40s),
+    # which outlasted readiness probes. Unreachable -> skip them all at once;
+    # the next start (or db_init run) creates the indexes.
+    try:
+        await database.command("ping")
+    except Exception:
+        logger.warning("MongoDB is unreachable; database initialization skipped")
+        return {step: False for step in (
+            "video_indexes", "remediation_indexes", "session_indexes", "project_indexes",
+            "pipeline_indexes", "frame_indexes", "job_slot_indexes", "user_index",
+        )}
+
     try:
         results["video_indexes"] = True
         await ensure_video_indexes(database)
@@ -190,6 +204,18 @@ async def initialize_database(*, strict: bool = False) -> dict[str, bool]:
         try:
             results[step] = True
             await __import__(module_name).ensure_indexes(database)
+        except Exception:
+            results[step] = False
+            logger.warning("Could not create %s", step.replace("_", " "), exc_info=False)
+
+    # Upgrade Phase 3: the job queue's compound indexes, frame results and the
+    # per-account job slots. Each module declares its own indexes.
+    for step, module_name in (("pipeline_indexes", "video_repo"),
+                              ("frame_indexes", "frame_store"),
+                              ("job_slot_indexes", "job_slots")):
+        try:
+            results[step] = True
+            await __import__(module_name).ensure_indexes()
         except Exception:
             results[step] = False
             logger.warning("Could not create %s", step.replace("_", " "), exc_info=False)

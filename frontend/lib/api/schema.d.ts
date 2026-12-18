@@ -21,11 +21,11 @@ export interface AccountResponse {
   created_at: string | null;
 }
 
-export interface Body_upload_asset_remediations__remediation_id__asset_post {
-  file: Blob;
+export interface AssignProject {
+  project_id: string;
 }
 
-export interface Body_upload_reel_upload_reel_post {
+export interface Body_upload_asset_remediations__remediation_id__asset_post {
   file: Blob;
 }
 
@@ -48,17 +48,80 @@ export interface CapabilityResponse {
   verification_policy?: string | null;
 }
 
+export interface CostView {
+  basis: "operator_prices" | "unknown";
+  estimated_usd?: number | null;
+}
+
 export interface DecisionRequest {
   note?: string | null;
+}
+
+export interface FindingPage {
+  video_id: string;
+  published: boolean;
+  attempt?: number | null;
+  provider?: string | null;
+  is_test_provider?: boolean;
+  items: Array<FindingView>;
+  next_cursor?: number | null;
+  frames_in_page?: number;
+}
+
+export interface FindingView {
+  finding_id: string;
+  frame_number: number;
+  detection_index: number;
+  timestamp: number;
+  category: string;
+  category_key: string;
+  description: string;
+  severity?: "high" | "medium" | "low" | null;
+  model_confidence?: number | null;
+  bounding_box?: Array<number> | null;
+  frame_width?: number | null;
+  frame_height?: number | null;
+  frame_url?: string | null;
 }
 
 export interface HTTPValidationError {
   detail?: Array<ValidationError>;
 }
 
+export interface JobView {
+  state: "uploaded" | "queued" | "extracting" | "analyzing" | "completed" | "failed" | "cancelled";
+  stage: string;
+  is_terminal: boolean;
+  is_active: boolean;
+  attempt: number;
+  max_attempts: number;
+  recovered_count: number;
+  frames_extracted?: number | null;
+  frames_audited?: number | null;
+  frames_failed?: number | null;
+  frames_reused?: number | null;
+  frames_truncated?: boolean | null;
+  error_summary?: string | null;
+  failed_stage?: string | null;
+  cancel_requested?: boolean;
+  started_at?: string | null;
+  completed_at?: string | null;
+  retry_available: boolean;
+}
+
 export interface LoginRequest {
   login: string;
   password: string;
+}
+
+export interface MediaView {
+  duration_seconds: number;
+  width: number;
+  height: number;
+  frame_rate?: number | null;
+  codec?: string | null;
+  rotation?: number;
+  has_audio?: boolean;
 }
 
 export interface PasswordChange {
@@ -111,6 +174,22 @@ export interface ProposalCreate {
   detection_index: number;
 }
 
+export interface ResultView {
+  attempt: number;
+  published_at?: string | null;
+  provider: string;
+  is_test_provider: boolean;
+  model_id?: string | null;
+  prompt_version?: string | null;
+  policy_version?: string | null;
+  frames_analyzed: number;
+  frames_reused: number;
+  frames_truncated: boolean;
+  sample_fps?: number | null;
+  detections: number;
+  usage?: UsageView | null;
+}
+
 export interface RevisionBody {
   revision: number;
 }
@@ -127,10 +206,74 @@ export interface SignupRequest {
   display_name: string;
 }
 
+export interface UploadComplete {
+  start_analysis?: boolean;
+}
+
+export interface UploadCompleted {
+  video: VideoView;
+  analysis_started: boolean;
+  analysis_error?: string | null;
+  analysis_error_code?: string | null;
+}
+
+export interface UploadGrant {
+  url: string;
+  fields: Record<string, string>;
+  expires_at: string;
+  max_bytes: number;
+}
+
+export interface UploadStart {
+  filename: string;
+  size_bytes: number;
+}
+
+export interface UploadStarted {
+  video: VideoView;
+  upload: UploadGrant;
+}
+
+export interface UploadView {
+  state: "pending" | "finalizing" | "complete" | "cancelled" | "expired" | "failed";
+  expires_at?: string | null;
+  reason?: string | null;
+}
+
+export interface UsageView {
+  provider_calls: number;
+  calls_without_usage: number;
+  input_tokens?: number | null;
+  output_tokens?: number | null;
+  reused_frames: number;
+  cost: CostView;
+}
+
 export interface ValidationError {
   loc: Array<string | number>;
   msg: string;
   type: string;
   input?: unknown;
   ctx?: Record<string, unknown>;
+}
+
+export interface VideoPage {
+  items: Array<VideoView>;
+  next_cursor?: string | null;
+}
+
+export interface VideoView {
+  video_id: string;
+  project_id?: string | null;
+  original_filename?: string | null;
+  content_type?: string | null;
+  size_bytes?: number | null;
+  created_at: string;
+  updated_at: string;
+  upload: UploadView;
+  media?: MediaView | null;
+  job: JobView;
+  result?: ResultView | null;
+  playback_url?: string | null;
+  thumbnail_url?: string | null;
 }

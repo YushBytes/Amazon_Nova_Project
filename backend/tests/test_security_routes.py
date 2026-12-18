@@ -31,10 +31,18 @@ PROJECT_ID = "11111111-2222-3333-4444-555555555555"
 # public and are asserted separately.
 PROTECTED_ROUTES = [
     ("post", "/execute", {"goal": "do a thing"}),
-    ("post", "/upload-reel", None),
-    ("post", "/analyze/vid_abcd1234", None),
-    ("get", "/violations/vid_abcd1234", None),
-    ("get", "/submissions", None),
+    # Upgrade Phase 3 video routes.
+    ("get", f"/projects/{PROJECT_ID}/videos", None),
+    ("post", f"/projects/{PROJECT_ID}/videos", {"filename": "a.mp4", "size_bytes": 10}),
+    ("get", "/videos/unassigned", None),
+    ("get", "/videos/vid_abcd1234", None),
+    ("post", "/videos/vid_abcd1234/upload/complete", {}),
+    ("delete", "/videos/vid_abcd1234/upload", None),
+    ("post", "/videos/vid_abcd1234/project", {"project_id": PROJECT_ID}),
+    ("post", "/videos/vid_abcd1234/analysis", None),
+    ("post", "/videos/vid_abcd1234/analysis/retry", None),
+    ("post", "/videos/vid_abcd1234/analysis/cancel", None),
+    ("get", "/videos/vid_abcd1234/findings", None),
     ("get", "/auth/me", None),
     ("patch", "/auth/me", {"display_name": "x"}),
     ("get", "/auth/session", None),
@@ -73,10 +81,6 @@ def _call(client, method, path, body=None, headers=None):
     kwargs = {"headers": headers} if headers else {}
     if body is not None:
         kwargs["json"] = body
-    if method == "post" and path == "/upload-reel":
-        # Needs a multipart body to get past request parsing.
-        kwargs.pop("json", None)
-        kwargs["files"] = {"file": ("clip.mp4", b"data", "video/mp4")}
     return getattr(client, method)(path, **kwargs)
 
 
@@ -156,88 +160,65 @@ async def _own_video(fake_db, owner: str, video_id: str = "vid_abcd1234") -> str
     return video_id
 
 
-def test_owner_can_read_their_own_violations(client, fake_db, alice_client):
+def test_owner_can_read_their_own_findings(client, fake_db, alice_client):
     import anyio
 
+    from conftest import seed_published_frame
+
     anyio.run(_own_video, fake_db, "alice")
-
-    dynamo = MagicMock()
-    dynamo.Table.return_value.query.return_value = {"Items": []}
-    with patch("aws_clients.get_resource", return_value=dynamo):
-        response = client.get("/violations/vid_abcd1234", headers=alice_client)
-
+    seed_published_frame("vid_abcd1234", "alice", detections=[{"category": "logo"}])
+    response = client.get("/videos/vid_abcd1234/findings", headers=alice_client)
     assert response.status_code == 200
     assert response.json()["video_id"] == "vid_abcd1234"
+    assert [f["category"] for f in response.json()["items"]] == ["logo"]
 
 
-def test_another_user_cannot_read_violations(client, fake_db, bob_client):
+def test_another_user_cannot_read_findings(client, fake_db, bob_client):
     """Bob must not read Alice's audit results by supplying her video id."""
     import anyio
 
+    from conftest import seed_published_frame
+
     anyio.run(_own_video, fake_db, "alice")
-
-    dynamo = MagicMock()
-    dynamo.Table.return_value.query.return_value = {
-        "Items": [{"detections": [{"category": "logo"}], "timestamp": "1"}]
-    }
-    with patch("aws_clients.get_resource", return_value=dynamo):
-        response = client.get("/violations/vid_abcd1234", headers=bob_client)
-
-    assert response.status_code == 404
-    # The analysis store must not even be consulted for a denied request.
-    assert "logo" not in response.text
+    seed_published_frame("vid_abcd1234", "alice", detections=[{"category": "logo"}])
+    for path in ("/videos/vid_abcd1234/findings", "/videos/vid_abcd1234"):
+        response = client.get(path, headers=bob_client)
+        assert response.status_code == 404
+        assert "logo" not in response.text
 
 
-def test_another_user_cannot_start_analysis(client, fake_db, bob_client):
-    """Starting analysis spends Bedrock budget; it must be owner-only."""
+def test_another_user_cannot_start_retry_or_cancel_analysis(client, fake_db, bob_client):
+    """Analysis spends model budget; every action on it is owner-only."""
     import anyio
 
     anyio.run(_own_video, fake_db, "alice")
-
-    response = client.post("/analyze/vid_abcd1234", headers=bob_client)
-    assert response.status_code == 404
+    for action in ("analysis", "analysis/retry", "analysis/cancel"):
+        response = client.post(f"/videos/vid_abcd1234/{action}", headers=bob_client)
+        assert response.status_code == 404, action
 
 
 def test_video_with_no_ownership_record_is_denied(client, fake_db, alice_client):
     """A pre-existing upload with no owner record must not be accessible."""
-    response = client.get("/violations/vid_99999999", headers=alice_client)
-    assert response.status_code == 404
+    assert client.get("/videos/vid_99999999", headers=alice_client).status_code == 404
 
 
 def test_malformed_video_id_is_rejected(client, fake_db, alice_client):
-    for bad in ["../etc/passwd", "vid_XXXX", "vid_1", "' OR 1=1", "vid_abcd1234x"]:
-        response = client.get(f"/violations/{bad}", headers=alice_client)
+    for bad in ["vid_XXXX", "vid_1", "' OR 1=1", "vid_abcd1234x"]:
+        response = client.get(f"/videos/{bad}", headers=alice_client)
         assert response.status_code in (400, 404), f"{bad} -> {response.status_code}"
 
 
-def test_submissions_only_lists_the_callers_own_videos(
-    client, fake_db, alice_client, bob_client
-):
-    import anyio
-
-    anyio.run(_own_video, fake_db, "alice", "vid_aaaa1111")
-    anyio.run(_own_video, fake_db, "bob", "vid_bbbb2222")
-
-    alice_view = client.get("/submissions", headers=alice_client).json()["submissions"]
-    bob_view = client.get("/submissions", headers=bob_client).json()["submissions"]
-
-    assert [s["id"] for s in alice_view] == ["vid_aaaa1111"]
-    assert [s["id"] for s in bob_view] == ["vid_bbbb2222"]
-
-
-def test_submissions_no_longer_fabricates_status(client, fake_db, alice_client):
-    """Status must come from the ownership record, not hash(video_id)."""
-    import anyio
-
-    from job_state import JobState
-
-    anyio.run(_own_video, fake_db, "alice", "vid_aaaa1111")
-    body = client.get("/submissions", headers=alice_client).json()["submissions"][0]
-
-    # Phase 4 replaced the free-text status with the validated job state.
-    assert body["status"] == JobState.UPLOADED.value
-    assert "agent" not in body, "the fabricated agent field should be gone"
-    assert body["created_at"] is not None
+@pytest.mark.parametrize("method,path", [
+    ("post", "/upload-reel"), ("get", "/submissions"),
+    ("post", "/analyze/vid_abcd1234"), ("post", "/analyze/vid_abcd1234/retry"),
+    ("get", "/jobs/vid_abcd1234"), ("get", "/violations/vid_abcd1234"),
+])
+def test_retired_video_routes_answer_410(client, method, path):
+    """Upgrade Phase 3: the old one-request upload and id-only routes are
+    gone; they fail loudly with a stable code instead of 404 or a redirect."""
+    response = getattr(client, method)(path)
+    assert response.status_code == 410
+    assert response.json()["code"] == "endpoint_retired"
 
 
 # ---------------------------------------------------------------------------

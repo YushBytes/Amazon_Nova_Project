@@ -138,7 +138,9 @@ def new_output_video_id() -> str:
     playback route, the ownership check and the analysis pipeline all accept
     it with no special case.
     """
-    return f"vid_{uuid.uuid4().hex[:8]}"
+    import ownership
+
+    return ownership.new_video_id()
 
 
 # ---------------------------------------------------------------------------
@@ -168,15 +170,13 @@ async def _assert_finding_unchanged(record: dict, owner: str) -> dict:
     frame_number = int(record["frame_number"])
     detection_index = int(record["detection_index"])
 
-    def _read():
-        table = aws_clients.dynamodb_table(aws_resources.frames_table_name())
-        return table.get_item(
-            Key={"video_id": video_id, "frame_number": frame_number}
-        ).get("Item")
+    from pymongo.errors import PyMongoError
+
+    import frame_store
 
     try:
-        item = await run_in_threadpool(_read)
-    except (BotoCoreError, ClientError) as exc:
+        item = await frame_store.published_item(video_id, owner, frame_number)
+    except PyMongoError as exc:
         # A storage outage is NOT a changed finding. Retryable, and the record
         # stays where it is.
         raise ExecutionError(
@@ -458,6 +458,9 @@ async def _run_claimed(record: dict, owner: str, claim_id: str, attempt: int) ->
             size_bytes=result.size_bytes,
             s3_bucket=bucket,
             s3_key=uploaded_key,
+            # Upgrade Phase 3: the output lives in its source's project.
+            project_id=video.get("project_id"),
+            extra={"content_type": "video/mp4"},
         )
     except Exception:
         # Compensating cleanup: an object with no record is unattributable and
@@ -577,6 +580,12 @@ async def submit_for_verification(remediation_id: str, owner: str) -> dict:
 
     try:
         await pipeline.submit(str(output_video_id), allow_retry=False)
+    except (pipeline.QuotaExceeded, pipeline.ProjectArchived):
+        # Not a failure of the correction: the owner's active-analysis cap is
+        # full, or the project is archived. The record stays APPLIED and the
+        # worker's `resume_applied` sweep submits it again later.
+        logger.info("Verification of %s deferred: analysis not admitted yet", output_video_id)
+        return record
     except pipeline.AlreadyRunning:
         # The output's analysis is already queued or running - exactly what we
         # want. Fall through and record VERIFYING.

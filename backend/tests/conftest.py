@@ -164,16 +164,24 @@ class FakeS3:
         self._maybe_fail(self.fail_put, "PutObject")
         data = Body.read() if hasattr(Body, "read") else (Body or b"")
         self.objects[(Bucket, Key)] = bytes(data)
+        self._bump_version(Bucket, Key)
         self.puts.append({"Bucket": Bucket, "Key": Key, **kwargs})
         return {"ETag": '"fake"'}
 
     def get_object(self, Bucket, Key, Range=None, **kwargs):
         self._maybe_fail(self.fail_get, "GetObject")
-        self.gets.append({"Bucket": Bucket, "Key": Key, "Range": Range})
+        self.gets.append({"Bucket": Bucket, "Key": Key, "Range": Range, **kwargs})
         if (Bucket, Key) not in self.objects:
             raise _client_error("NoSuchKey", "GetObject")
+        if kwargs.get("IfMatch") is not None and kwargs["IfMatch"] != self.etag(Bucket, Key):
+            raise _client_error("PreconditionFailed", "GetObject")
 
         data = self.objects[(Bucket, Key)]
+        if kwargs.get("VersionId") is not None:
+            snapshot = getattr(self, "_history", {}).get((Bucket, Key, kwargs["VersionId"]))
+            if snapshot is None:
+                raise _client_error("NoSuchVersion", "GetObject")
+            data = snapshot
         total = len(data)
         result = {}
 
@@ -196,6 +204,82 @@ class FakeS3:
         self.deletes.append({"Bucket": Bucket, "Key": Key})
         self.objects.pop((Bucket, Key), None)
         return {}
+
+    # -- upgrade Phase 3: direct uploads and finalized identities ------------
+    #
+    # ETags are the MD5 of the content, quoted, which is what S3 returns for a
+    # single-part object under SSE-S3. Every write also records a version id,
+    # as a versioned bucket would. `ignore_conditions = True` makes copy
+    # ignore CopySourceIfMatch, reproducing the measured Moto behaviour, so a
+    # test can prove the API's own read-back check catches a replacement.
+
+    ignore_conditions = False
+    fail_head = None
+    fail_copy = None
+
+    def etag(self, bucket, key):
+        import hashlib
+
+        return '"%s"' % hashlib.md5(self.objects[(bucket, key)]).hexdigest()
+
+    def head_object(self, Bucket, Key, **kwargs):
+        self._maybe_fail(self.fail_head, "HeadObject")
+        if (Bucket, Key) not in self.objects:
+            raise _client_error("404", "HeadObject")
+        return {
+            "ETag": self.etag(Bucket, Key),
+            "ContentLength": len(self.objects[(Bucket, Key)]),
+            "VersionId": self._versions.get((Bucket, Key)) if hasattr(self, "_versions") else None,
+        }
+
+    def _bump_version(self, bucket, key):
+        if not hasattr(self, "_versions"):
+            self._versions = {}
+        self._version_counter = getattr(self, "_version_counter", 0) + 1
+        self._versions[(bucket, key)] = f"v{self._version_counter}"
+        if not hasattr(self, "_history"):
+            self._history = {}
+        self._history[(bucket, key, self._versions[(bucket, key)])] = self.objects[(bucket, key)]
+
+    def copy_object(self, Bucket, Key, CopySource, CopySourceIfMatch=None, **kwargs):
+        self._maybe_fail(self.fail_copy, "CopyObject")
+        source = (CopySource["Bucket"], CopySource["Key"])
+        if source not in self.objects:
+            raise _client_error("NoSuchKey", "CopyObject")
+        if (
+            CopySourceIfMatch is not None
+            and not self.ignore_conditions
+            and self.etag(*source) != CopySourceIfMatch
+        ):
+            raise _client_error("PreconditionFailed", "CopyObject")
+        if (
+            kwargs.get("IfNoneMatch") == "*"
+            and not self.ignore_conditions
+            and (Bucket, Key) in self.objects
+        ):
+            raise _client_error("PreconditionFailed", "CopyObject")
+        self.objects[(Bucket, Key)] = self.objects[source]
+        self._bump_version(Bucket, Key)
+        self.copies = getattr(self, "copies", []) + [{"from": source, "to": (Bucket, Key)}]
+        return {"CopyObjectResult": {"ETag": self.etag(Bucket, Key)},
+                "VersionId": self._versions[(Bucket, Key)]}
+
+    def generate_presigned_post(self, Bucket, Key, Fields=None, Conditions=None, ExpiresIn=3600):
+        self.presigned = getattr(self, "presigned", []) + [
+            {"Bucket": Bucket, "Key": Key, "Fields": Fields, "Conditions": Conditions,
+             "ExpiresIn": ExpiresIn}
+        ]
+        return {
+            "url": f"https://{Bucket}.s3.test.invalid/",
+            "fields": {**(Fields or {}), "key": Key, "policy": "test-policy",
+                       "x-amz-signature": "test-signature"},
+        }
+
+    def browser_post(self, presigned, data):
+        """What a browser POST to a presigned policy does to this fake."""
+        bucket = presigned["url"].split("//", 1)[1].split(".", 1)[0]
+        self.objects[(bucket, presigned["fields"]["key"])] = bytes(data)
+        self._bump_version(bucket, presigned["fields"]["key"])
 
 
 @pytest.fixture(autouse=True)
@@ -231,227 +315,23 @@ def fake_s3(monkeypatch):
     store = FakeS3()
     monkeypatch.setattr(source_store, "_client", store)
 
-    # `source_store` lazily builds its client, but `analyzer`, `extractor` and
-    # `video_stitcher` each bind one at MODULE SCOPE (see the note in
-    # CLAUDE.md §8 about boto3 clients built at import time). Patching only
-    # `source_store` left those three pointing at a real boto3 client, so the
-    # safety property claimed above did not actually hold for them.
-    #
-    # It went unnoticed because the only tests that reach `extractor`'s S3 put
-    # are the real-FFmpeg extraction tests, which skipped on every host that
-    # had no FFmpeg. Phase 9.1 installed FFmpeg, they ran, and they attempted
-    # a real `PutObject` against AWS - failing on InvalidAccessKeyId rather
-    # than being mocked. Binding the fake here is what makes the fixture's
-    # promise true.
-    # Imported rather than only patched-if-already-present: whether these
-    # modules happen to be in sys.modules depends on which test files were
-    # selected, and a safety property that holds only for a full-suite run is
-    # not a safety property. Importing them performs no I/O - the boto3 client
-    # is constructed, not connected.
-    for module_name in ("analyzer", "extractor", "video_stitcher"):
-        module = importlib.import_module(module_name)
-        monkeypatch.setattr(module, "s3_client", store, raising=False)
+    # Upgrade Phase 3: every S3 call in the application goes through
+    # `source_store.s3_client()` (the pipeline, finalization, frames and
+    # playback). The module-scope clients that `analyzer`, `extractor` and
+    # `video_stitcher` used to bind - and that once let the suite reach real
+    # AWS (Phase 9.1) - no longer exist. `aws_clients.get_client` is also
+    # pointed at the fake, so any future direct use stays in memory.
+    import aws_clients
+
+    real_get_client = aws_clients.get_client
+
+    def _get_client(service):
+        return store if service == "s3" else real_get_client(service)
+
+    monkeypatch.setattr(aws_clients, "get_client", _get_client)
 
     yield store
     monkeypatch.setattr(source_store, "_client", None, raising=False)
-
-
-# ---------------------------------------------------------------------------
-# In-memory DynamoDB frames table (Phase 4.1)
-# ---------------------------------------------------------------------------
-
-class FakeFramesTable:
-    """In-memory stand-in for the DynamoDB frames table.
-
-    Items are keyed (video_id, frame_number), which is the real table's key
-    schema, so the idempotency property the pipeline relies on - re-running a
-    frame overwrites rather than appends - holds here too.
-
-    Only the operations the backend performs are implemented: put_item,
-    update_item (SET expressions), query on the key condition, scan with a
-    filter, and delete_item. Key conditions and filters are evaluated by
-    inspecting the boto3 condition objects, so a query that works against the
-    real table works here.
-
-    Autouse via `fake_frames_table`, so no test can reach real DynamoDB.
-    Tests that want to observe SDK calls still patch `analyzer.table`
-    themselves, and their patch wins inside its context.
-    """
-
-    def __init__(self):
-        self.items = {}
-        self.deleted = []
-        self.fail_query = None
-        self.fail_delete = None
-        # Items read per Query page. None means "everything in one page".
-        # Set it to force the multi-page path a real table takes at 1 MB.
-        self.page_size = None
-        # Call records, so a test can assert HOW the table was read - which is
-        # the point of the Phase 6 scan-to-query change, not just the result.
-        self.query_calls = []
-        self.scan_calls = []
-
-    # -- helpers for tests --------------------------------------------------
-
-    def seed(self, item):
-        self.items[(item["video_id"], int(item["frame_number"]))] = dict(item)
-
-    def frame_numbers(self, video_id):
-        return sorted(n for v, n in self.items if v == video_id)
-
-    # -- condition evaluation ----------------------------------------------
-
-    @staticmethod
-    def _flatten(condition):
-        """Expand a boto3 condition tree into (name, operator, values) triples."""
-        from boto3.dynamodb.conditions import And, ConditionBase
-
-        if isinstance(condition, And):
-            out = []
-            for part in condition.get_expression()["values"]:
-                out.extend(FakeFramesTable._flatten(part))
-            return out
-        if isinstance(condition, ConditionBase):
-            expression = condition.get_expression()
-            values = list(expression["values"])
-            name = getattr(values[0], "name", None)
-            return [(name, expression["operator"], values[1:])]
-        return []
-
-    @classmethod
-    def _satisfies(cls, item, condition):
-        if condition is None:
-            return True
-        for name, operator, operands in cls._flatten(condition):
-            actual = item.get(name)
-            if operator == "=":
-                if str(actual) != str(operands[0]):
-                    return False
-            elif operator in (">=", "gte"):
-                if actual is None or int(actual) < int(operands[0]):
-                    return False
-            elif operator in ("<=", "lte"):
-                if actual is None or int(actual) > int(operands[0]):
-                    return False
-            else:
-                raise NotImplementedError(
-                    f"FakeFramesTable does not implement the {operator!r} "
-                    f"condition; add it here rather than changing the query "
-                    f"under test"
-                )
-        return True
-
-    # -- the boto3 resource surface ----------------------------------------
-
-    def put_item(self, Item=None, **kwargs):
-        item = dict(Item or {})
-        self.items[(item["video_id"], int(item["frame_number"]))] = item
-        return {}
-
-    def get_item(self, Key=None, **kwargs):
-        """Read one frame row by its full key.
-
-        Phase 8: the remediation routes address a single finding by
-        (video_id, frame_number), so a point read is the correct and cheapest
-        call. Mirrors the real service in the way that matters - a miss
-        returns a response with NO "Item" key rather than raising.
-        """
-        key = (Key["video_id"], int(Key["frame_number"]))
-        item = self.items.get(key)
-        return {"Item": dict(item)} if item is not None else {}
-
-    def update_item(self, Key=None, UpdateExpression="", ExpressionAttributeNames=None,
-                    ExpressionAttributeValues=None, **kwargs):
-        key = (Key["video_id"], int(Key["frame_number"]))
-        item = self.items.setdefault(key, dict(Key))
-        names = ExpressionAttributeNames or {}
-        values = ExpressionAttributeValues or {}
-
-        body = UpdateExpression.strip()
-        if body.upper().startswith("SET "):
-            body = body[4:]
-        for assignment in body.split(","):
-            if "=" not in assignment:
-                continue
-            target, placeholder = assignment.split("=", 1)
-            target = names.get(target.strip(), target.strip())
-            item[target] = values[placeholder.strip()]
-        return {}
-
-    def query(self, KeyConditionExpression=None, FilterExpression=None, **kwargs):
-        """Query, with the paging semantics the real service has.
-
-        Phase 6 moved `check_pending_frames` from Scan to Query, so this has
-        to model the parts of Query that change the caller's correctness:
-
-        * `FilterExpression` is applied AFTER the key condition, exactly as
-          DynamoDB does - which is why a filtered page can come back empty and
-          still carry a `LastEvaluatedKey`. A fake that ignored the filter
-          would make the new query look correct whatever it asked for.
-        * `Limit` bounds items READ, before filtering, and a truncated read
-          returns `LastEvaluatedKey`. Code that stops at the first empty page
-          silently loses frames; `page_size` below lets a test force that.
-        * `ExclusiveStartKey` resumes after a given key.
-        """
-        if self.fail_query is not None:
-            raise self.fail_query
-
-        ordered = sorted(self.items.values(), key=lambda i: int(i["frame_number"]))
-        ordered = [i for i in ordered if self._satisfies(i, KeyConditionExpression)]
-
-        start = kwargs.get("ExclusiveStartKey")
-        if start:
-            after = int(start["frame_number"])
-            ordered = [i for i in ordered if int(i["frame_number"]) > after]
-
-        # Items read, which is what Limit and page_size bound.
-        budget = kwargs.get("Limit") or self.page_size
-        truncated = False
-        if budget and len(ordered) > int(budget):
-            ordered = ordered[: int(budget)]
-            truncated = True
-
-        self.query_calls.append(dict(kwargs, KeyConditionExpression=KeyConditionExpression))
-
-        page = [dict(i) for i in ordered if self._satisfies(i, FilterExpression)]
-        response = {"Items": page}
-        if truncated and ordered:
-            last = ordered[-1]
-            response["LastEvaluatedKey"] = {
-                "video_id": last["video_id"],
-                "frame_number": last["frame_number"],
-            }
-        return response
-
-    def scan(self, FilterExpression=None, **kwargs):
-        self.scan_calls.append(dict(kwargs, FilterExpression=FilterExpression))
-        matched = [
-            dict(item)
-            for item in self.items.values()
-            if self._satisfies(item, FilterExpression)
-        ]
-        matched.sort(key=lambda i: int(i["frame_number"]))
-        return {"Items": matched}
-
-    def delete_item(self, Key=None, **kwargs):
-        if self.fail_delete is not None:
-            raise self.fail_delete
-        key = (Key["video_id"], int(Key["frame_number"]))
-        self.items.pop(key, None)
-        self.deleted.append(key)
-        return {}
-
-
-@pytest.fixture(autouse=True)
-def fake_frames_table(monkeypatch):
-    """Replace the DynamoDB frames table everywhere it is bound."""
-    table = FakeFramesTable()
-    for module_name in ("analyzer", "extractor", "video_stitcher"):
-        if module_name in sys.modules:
-            monkeypatch.setattr(
-                sys.modules[module_name], "table", table, raising=False
-            )
-    return table
 
 
 # ---------------------------------------------------------------------------
@@ -560,11 +440,23 @@ def _has_path(doc, key):
     return True
 
 
+def _set_path(doc, key, value):
+    """Dotted-path assignment ("upload.state"), creating parents, like MongoDB."""
+    parts = key.split(".")
+    for part in parts[:-1]:
+        child = doc.get(part)
+        if not isinstance(child, dict):
+            child = {}
+            doc[part] = child
+        doc = child
+    doc[parts[-1]] = value
+
+
 def _apply_update(doc, update):
     for key, value in update.get("$set", {}).items():
-        doc[key] = value
+        _set_path(doc, key, value)
     for key, value in update.get("$inc", {}).items():
-        doc[key] = doc.get(key, 0) + value
+        _set_path(doc, key, (_get_path(doc, key) or 0) + value)
 
 
 class FakeCursor:
@@ -693,6 +585,11 @@ class FakeCollection:
         for field, unique in self.indexes:
             if not unique:
                 continue
+            if isinstance(field, tuple):
+                key = tuple(_get_path(stored, f) for f in field)
+                if any(tuple(_get_path(d, f) for f in field) == key for d in self.docs):
+                    raise DuplicateKeyError(f"E11000 duplicate key error: {field}")
+                continue
             value = stored.get(field)
             if field in self.partial and not isinstance(value, str):
                 continue  # partial index: only string values are indexed
@@ -763,6 +660,19 @@ class FakeCollection:
 
         return Empty()
 
+    async def delete_many(self, query):
+        before = len(self.docs)
+        self.docs = [d for d in self.docs if not self._matches(d, query)]
+
+        class Result:
+            deleted_count = before - len(self.docs)
+
+        return Result()
+
+    async def insert_many(self, documents):
+        for document in documents:
+            await self.insert_one(document)
+
     async def count_documents(self, query=None):
         query = query or {}
         return sum(1 for doc in self.docs if self._matches(doc, query))
@@ -782,15 +692,18 @@ class FakeCollection:
         from pymongo.errors import DuplicateKeyError
 
         if isinstance(field, list):
-            # Compound index: only its existence matters to the fake.
+            # Compound index. Uniqueness is honoured (upgrade Phase 3: the
+            # per-account job slots depend on a compound unique index).
             field = tuple(name for name, _ in field)
-            unique = False
         if partialFilterExpression is not None:
             self.partial.add(field)
         if unique:
             seen = set()
             for doc in self.docs:
-                value = doc.get(field)
+                value = (
+                    tuple(_get_path(doc, f) for f in field)
+                    if isinstance(field, tuple) else doc.get(field)
+                )
                 if partialFilterExpression is not None and not isinstance(value, str):
                     continue
                 if value in seen:
@@ -865,7 +778,7 @@ def fake_db(monkeypatch):
     # this list silently reaches the real MongoDB and the test fails with a
     # connection timeout rather than an assertion.
     for module_name in ("auth", "video_repo", "db_init", "remediation_repo",
-                        "sessions", "project_repo"):
+                        "sessions", "project_repo", "frame_store", "job_slots"):
         if module_name in sys.modules:
             monkeypatch.setattr(
                 sys.modules[module_name], "get_database", _get_database, raising=False
@@ -959,3 +872,123 @@ def media_token_for(username, video_id, role="client"):
     session_headers(database, username, role)
     session_id = str(database["sessions"].docs[-1]["_id"])
     return auth.create_media_token(username, video_id, session_id)
+
+
+def seed_published_frame(video_id, owner, *, frame_number=3, detections=None,
+                         status="audited", timestamp=3.0, attempt=1,
+                         width=640, height=360, provider="bedrock"):
+    """Write one frame row of `attempt` and mark that attempt published.
+
+    The upgrade Phase 3 replacement for mocking a DynamoDB get_item: results
+    live in `frame_store` (MongoDB), and only the published attempt is read
+    by findings, remediation and verification. Needs the fake_db fixture and
+    an existing video record.
+    """
+    from datetime import datetime, timezone
+
+    database = _CURRENT_FAKE_DB[0]
+    assert database is not None, "seed_published_frame needs the fake_db fixture"
+    now = datetime.now(timezone.utc)
+    database["analysis_frames"].insert_raw({
+        "video_id": video_id, "owner": owner, "attempt": attempt,
+        "frame_number": frame_number, "timestamp": timestamp,
+        "s3_bucket": "test-bucket",
+        "s3_key": f"frames/{video_id}/a{attempt}/frame_{frame_number:04d}.jpg",
+        "width": width, "height": height, "status": status,
+        "detections": list(detections or []) if status == "audited" else [],
+        "provider": provider, "created_at": now, "updated_at": now,
+    })
+    for doc in database["videos"].docs:
+        if doc.get("video_id") == video_id:
+            doc["published_attempt"] = attempt
+            doc.setdefault("published", {"attempt": attempt, "provider": provider,
+                                         "frames_analyzed": 1, "detections": 0})
+
+
+def username_for(headers):
+    """The account behind a session_headers() dict (reads the fake session)."""
+    import sessions
+    from config import get_settings
+
+    database = _CURRENT_FAKE_DB[0]
+    name = get_settings().session_cookie_name
+    token = headers["Cookie"].split(f"{name}=", 1)[1].split(";", 1)[0]
+    digest = sessions.token_digest(token)
+    for doc in database[sessions.COLLECTION].docs:
+        if doc.get("token_hash") == digest:
+            return doc["username"]
+    raise AssertionError("no session for these headers")
+
+
+def seed_finalized_video(owner, filename="clip.mp4", data=b"fake-video-bytes",
+                         project_id=None, video_id=None, headers=None):
+    """A video whose direct upload has been FINALIZED (upgrade Phase 3).
+
+    Stores the bytes in the fake S3 under the server key and records the
+    finalized identity (ETag + VersionId) exactly as `video_uploads.finalize`
+    does. Returns the shape the retired /upload-reel returned, plus a
+    playback URL whose media token is bound to a fresh session of `owner`.
+    """
+    import hashlib
+    import secrets
+    from datetime import datetime, timezone
+
+    import aws_resources
+    import source_store
+
+    database = _CURRENT_FAKE_DB[0]
+    assert database is not None, "seed_finalized_video needs the fake_db fixture"
+    extension = filename.rsplit(".", 1)[-1].lower()
+    video_id = video_id or f"vid_{secrets.token_hex(4)}"
+    key = aws_resources.source_key(video_id, extension)
+    bucket = aws_resources.media_bucket()
+    store = source_store._client
+    store.objects[(bucket, key)] = bytes(data)
+    store._bump_version(bucket, key)
+    now = datetime.now(timezone.utc)
+    database["videos"].insert_raw({
+        "video_id": video_id, "owner": owner, "project_id": project_id,
+        "stored_filename": f"{video_id}.{extension}", "original_filename": filename,
+        "extension": extension, "content_type": source_store.content_type_for(extension),
+        "size_bytes": len(data), "s3_bucket": bucket, "s3_key": key,
+        "s3_etag": '"%s"' % hashlib.md5(bytes(data)).hexdigest(),
+        "s3_version_id": store._versions[(bucket, key)],
+        "upload": {"state": "complete", "staging_purged": True},
+        "status": "uploaded", "attempt": 0, "recovered_count": 0,
+        "claim_id": None, "lease_expires_at": None, "not_before": None,
+        "published_attempt": None, "cancel_requested": False,
+        "created_at": now, "updated_at": now,
+    })
+    if headers is not None:
+        # Bound to the CALLER'S session, as the upload response's link was, so
+        # signing that session out ends this playback grant.
+        import auth
+        import sessions
+        from config import get_settings
+
+        name = get_settings().session_cookie_name
+        raw = headers["Cookie"].split(f"{name}=", 1)[1].split(";", 1)[0]
+        digest = sessions.token_digest(raw)
+        sid = next(str(d["_id"]) for d in database[sessions.COLLECTION].docs
+                   if d.get("token_hash") == digest)
+        token = auth.create_media_token(owner, video_id, sid)
+    else:
+        token = media_token_for(owner, video_id)
+    return {
+        "video_id": video_id,
+        "stored_filename": f"{video_id}.{extension}",
+        "filename": f"{video_id}.{extension}",
+        "video_url": f"http://localhost:8000/uploads/{video_id}.{extension}?access_token={token}",
+    }
+
+
+class SeededUpload:
+    """Stands in for the retired /upload-reel response in older tests."""
+
+    status_code = 200
+
+    def __init__(self, payload):
+        self._payload = payload
+
+    def json(self):
+        return self._payload

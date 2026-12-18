@@ -147,44 +147,36 @@ def _require_enabled() -> None:
         raise HTTPException(status_code=404, detail="Not found")
 
 
-def _frames_table():
-    """The shared, timed DynamoDB table handle.
+async def _read_frame(video_id: str, frame_number: int, owner: str) -> dict | None:
+    """One frame of the video's PUBLISHED attempt, or None (upgrade Phase 3).
 
-    Resolved per request through `aws_clients` (Phase 6) rather than bound at
-    module scope, which is what `app.get_violations` does - so the finite
-    timeouts and the bounded retry budget apply, and tests patch one place.
-    """
-    return aws_clients.dynamodb_table(aws_resources.frames_table_name())
-
-
-def _read_frame(video_id: str, frame_number: int) -> dict | None:
-    """Load one frame row, or None.
+    Results moved from DynamoDB to `frame_store` (ADR 0009). A proposal
+    addresses a finding on the published attempt, so a newly published
+    attempt makes an old proposal stale and the staleness check supersedes it.
 
     Raises:
-        HTTPException: 502 when the analysis store cannot be read. Deliberately
-            distinct from "no such frame": a storage outage must never be
-            reported as a missing finding, or a proposal would be refused for
-            the wrong reason.
+        HTTPException: 502 when the analysis store cannot be read - a storage
+            outage must never read as a missing finding.
     """
+    from pymongo.errors import PyMongoError
+
+    import frame_store
+
     try:
-        response = _frames_table().get_item(
-            Key={"video_id": video_id, "frame_number": frame_number}
-        )
-    except (BotoCoreError, ClientError):
-        # No botocore detail to the client: it names tables and ARNs.
-        logger.exception("DynamoDB read failed for a frame of video %s", video_id)
+        return await frame_store.published_item(video_id, owner, frame_number)
+    except PyMongoError:
+        logger.exception("Frame read failed for a finding of video %s", video_id)
         raise HTTPException(status_code=502, detail="Analysis store unavailable")
-    return response.get("Item")
 
 
-def _load_finding(video_id: str, frame_number: int, detection_index: int):
+async def _load_finding(video_id: str, frame_number: int, detection_index: int, owner: str):
     """Load and validate the addressed finding, mapping failures to HTTP.
 
     404 for "no such finding" and 422 for "exists but is not remediable" are
     different answers on purpose: the first means the address is wrong, the
     second means the stored data cannot support a review.
     """
-    item = _read_frame(video_id, frame_number)
+    item = await _read_frame(video_id, frame_number, owner)
     if item is None:
         raise HTTPException(status_code=404, detail="Finding not found")
     try:
@@ -245,7 +237,7 @@ async def _supersede_if_finding_changed(record: dict, owner: str) -> dict:
     frame_number = int(record["frame_number"])
     detection_index = int(record["detection_index"])
 
-    item = _read_frame(video_id, frame_number)
+    item = await _read_frame(video_id, frame_number, owner)
     current_fingerprint = None
     if item is not None:
         try:
@@ -363,8 +355,8 @@ async def create_proposal(
             "remediation."
         )
 
-    finding = _load_finding(
-        body.video_id, body.frame_number, body.detection_index
+    finding = await _load_finding(
+        body.video_id, body.frame_number, body.detection_index, owner
     )
 
     existing = await remediation_repo.find_open_for_finding(

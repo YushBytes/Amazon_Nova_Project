@@ -33,8 +33,21 @@ from video_repo import OwnershipUnknown
 
 logger = logging.getLogger(__name__)
 
-# A stored video id is always server-generated: "vid_" + 8 lowercase hex.
-VIDEO_ID_RE = re.compile(r"^vid_[0-9a-f]{8}$")
+# A stored video id is always server-generated: "vid_" + 16 lowercase hex
+# (64 random bits, upgrade Phase 3). Ids minted before Phase 3 have 8 hex and
+# stay valid, so no legacy record or playback link becomes unreachable.
+VIDEO_ID_RE = re.compile(r"^vid_(?:[0-9a-f]{8}|[0-9a-f]{16})$")
+
+
+def new_video_id() -> str:
+    """A fresh, collision-resistant video id (64 bits from the OS CSPRNG).
+
+    A collision is still caught by the unique index on `videos.video_id`
+    and the caller draws again; 32-bit ids made that a practical concern.
+    """
+    import secrets
+
+    return f"vid_{secrets.token_hex(8)}"
 
 
 def validate_video_id(video_id: str) -> str:
@@ -73,4 +86,4 @@ async def require_video_owner(video_id: str, user: dict) -> dict:
     return record
 
 
-__all__ = ("VIDEO_ID_RE", "require_video_owner", "validate_video_id")
+__all__ = ("VIDEO_ID_RE", "new_video_id", "require_video_owner", "validate_video_id")

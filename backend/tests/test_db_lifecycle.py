@@ -51,14 +51,8 @@ def fake_client(monkeypatch):
     """Use the fake client class, and leave the module's cache as found."""
     _FakeMotorClient.instances = []
     monkeypatch.setattr(db_module, "AsyncIOMotorClient", _FakeMotorClient)
-    saved = dict(vars(db_module.db))
-    db_module.db.client = None
-    db_module.db.db = None
-    if hasattr(db_module.db, "loop"):
-        db_module.db.loop = None
+    monkeypatch.setattr(db_module, "db", db_module.Database())
     yield _FakeMotorClient
-    vars(db_module.db).clear()
-    vars(db_module.db).update(saved)
 
 
 def test_a_new_event_loop_gets_a_new_client(fake_client):
@@ -73,14 +67,45 @@ def test_a_new_event_loop_gets_a_new_client(fake_client):
     assert first != second
 
 
-def test_the_previous_loops_client_is_closed_when_replaced(fake_client):
-    """Replacing a client must release it, not leak its connection pool."""
+def test_a_closed_loops_client_is_released_on_the_next_request(fake_client):
+    """A client whose loop has closed must be released, not leak its pool."""
     anyio.run(db_module.get_database)
     anyio.run(db_module.get_database)
 
     old, new = fake_client.instances
     assert old.closed is True
     assert new.closed is False
+
+
+def test_a_live_loops_client_is_never_closed_by_another_loop(fake_client):
+    """Upgrade Phase 3 regression.
+
+    The Phase 0 fix closed the cached client whenever a DIFFERENT loop asked
+    for one. With two live loops - the API's, and an inline job thread's
+    short-lived one - that closed the API's client mid-request. A live loop's
+    client must survive another loop building its own.
+    """
+    import threading
+
+    async def outer():
+        mine = await db_module.get_database()
+        done = threading.Event()
+
+        def other_loop():
+            anyio.run(db_module.get_database)
+            done.set()
+
+        thread = threading.Thread(target=other_loop)
+        thread.start()
+        thread.join(10)
+        assert done.is_set()
+        # Ask again on this (still live) loop: same client, not closed.
+        return mine, await db_module.get_database()
+
+    first, again = anyio.run(outer)
+    assert first == again
+    api_client = fake_client.instances[0]
+    assert api_client.closed is False
 
 
 def test_one_event_loop_reuses_one_client(fake_client):
