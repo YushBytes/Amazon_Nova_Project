@@ -14,6 +14,7 @@ import type { Finding, ResultPolicy, Video } from "@/lib/api/videos";
 import { KIND_LABELS, STATUS_LABELS } from "@/features/policies/labels";
 import { CitationQuote } from "@/features/knowledge/knowledge";
 import { ReviewWorkflow } from "@/features/workflows/review-workflow";
+import { EvidenceTimeline, coverageSummary } from "./timeline";
 import { cn } from "@/lib/utils/cn";
 import { formatDateTime } from "@/features/projects/format";
 import { useProject } from "@/features/projects/queries";
@@ -284,32 +285,18 @@ function Viewer({
           />
         ) : null}
       </div>
-      {duration && findings.length ? (
-        <div className="bg-viewer-raised flex flex-col gap-1 px-3 py-2">
-          <p className="type-caption text-viewer-muted">Findings on the timeline</p>
-          <div className="relative h-6" role="group" aria-label="Jump to a finding">
-            <div aria-hidden="true" className="bg-viewer-rule absolute top-1/2 h-px w-full" />
-            {findings.map((finding) => (
-              <button
-                key={finding.finding_id}
-                type="button"
-                onClick={() => onSelect(finding)}
-                aria-label={`${categoryLabel(finding.category_key)} at ${formatTimecode(finding.timestamp)}`}
-                className={cn(
-                  "absolute top-0 h-6 w-2 -translate-x-1/2",
-                  selected?.finding_id === finding.finding_id
-                    ? "bg-viewer-text"
-                    : "bg-viewer-finding",
-                )}
-                style={{ left: `${Math.min(100, (finding.timestamp / duration) * 100)}%` }}
-              />
-            ))}
-          </div>
-          <p className="type-data text-viewer-dim flex justify-between">
-            <span>0:00</span>
-            <span>{formatTimecode(duration)}</span>
-          </p>
-        </div>
+      {duration && video.result ? (
+        <EvidenceTimeline
+          duration={duration}
+          findings={findings}
+          selected={selected}
+          onSelect={onSelect}
+          sampling={video.result.sampling}
+          audio={video.result.audio}
+          hasAudio={video.media?.has_audio}
+          time={time}
+          label={(f) => findingTitle(f, video.result?.policy ?? null)}
+        />
       ) : null}
     </div>
   );
@@ -631,7 +618,16 @@ function Metadata({ video }: { video: Video }) {
     ["Dimensions", media ? `${media.width} × ${media.height}` : "Not known until probed"],
     ["Frame rate", media?.frame_rate ? `${media.frame_rate.toFixed(2)} fps` : "Not reported"],
     ["Codec", media?.codec ?? "Not reported"],
-    ["Audio", media ? (media.has_audio ? "Present (not analysed)" : "None") : "Not known"],
+    [
+      "Audio",
+      media
+        ? media.has_audio
+          ? video.result?.audio
+            ? "Present (sound and silence measured; speech not transcribed)"
+            : "Present (not analysed)"
+          : "None"
+        : "Not known",
+    ],
     ["File size", formatBytes(video.size_bytes)],
     ["Uploaded", formatDateTime(video.created_at)],
   ];
@@ -667,7 +663,9 @@ function Metadata({ video }: { video: Video }) {
       ["Prompt", result.prompt_version ?? "Not reported"],
       [
         "Sampling",
-        `${result.sample_fps ?? 1} frame per second${result.frames_truncated ? " (capped)" : ""}`,
+        `${result.sample_fps ?? 1} frame per second${
+          result.sampling?.profile === "adaptive" ? " plus scene changes" : ""
+        }${result.frames_truncated ? " (capped)" : ""}`,
       ],
       [
         "Model calls",
@@ -825,6 +823,22 @@ export function VideoWorkspace({ projectId, videoId }: { projectId: string; vide
           />
           {isWorking(video) ? <ProcessingPanel video={video} /> : null}
           <OutcomeNotice video={video} readOnly={readOnly} />
+          {video.result ? (
+            <section aria-labelledby="coverage-heading" className="flex flex-col gap-2">
+              <h2 id="coverage-heading" className="type-caption text-muted">
+                Coverage
+              </h2>
+              <ul className="type-small text-ink-2 flex list-disc flex-col gap-1 pl-5">
+                {coverageSummary(
+                  video.result.sampling,
+                  video.result.audio,
+                  video.media?.has_audio,
+                ).map((line) => (
+                  <li key={line}>{line}</li>
+                ))}
+              </ul>
+            </section>
+          ) : null}
         </div>
         <div className="flex min-w-0 flex-col gap-8 lg:col-start-2 lg:row-span-2 lg:row-start-1">
           {video.result?.policy ? (
@@ -860,11 +874,6 @@ export function VideoWorkspace({ projectId, videoId }: { projectId: string; vide
               title="Corrections"
               phase="Phase 8"
               description="Proposing and approving a correction for a finding."
-            />
-            <UnavailableState
-              title="Detailed timeline, text and audio"
-              phase="Phase 7"
-              description="Adaptive sampling, on-screen text recognition and audio analysis."
             />
           </div>
         </div>

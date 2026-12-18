@@ -137,6 +137,25 @@ export const resultViewSchema = z.object({
   detections: count,
   usage: opt(usageViewSchema),
   policy: opt(resultPolicySchema),
+  sampling: opt(
+    z.object({
+      profile: z.enum(["fixed", "adaptive"]),
+      fixed: count,
+      scene: count,
+      max_gap_seconds: z.number(),
+      samples: z.optional(
+        z.array(z.object({ timestamp: z.number(), reason: z.enum(["fixed", "scene"]) })),
+      ),
+    }),
+  ),
+  audio: opt(
+    z.object({
+      silent_segments: z.array(z.array(z.number())),
+      silent_seconds: z.number(),
+      audible_seconds: z.number(),
+      method: z.string(),
+    }),
+  ),
 });
 
 export const videoSchema = z.object({

@@ -468,7 +468,9 @@ describe("analysis workspace", () => {
     expect(screen.getByRole("img", { name: "Analysed frame at 0:01" })).toBeInTheDocument();
     // Timeline markers follow the same findings.
     expect(
-      screen.getByRole("group", { name: "Jump to a finding" }).querySelectorAll("button"),
+      screen
+        .getByRole("group", { name: /^Findings: use the arrow keys/ })
+        .querySelectorAll("button"),
     ).toHaveLength(2);
   });
 
