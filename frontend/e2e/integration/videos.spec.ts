@@ -2,7 +2,15 @@ import { expect, test, type Page } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 import type { ChildProcess } from "node:child_process";
 import { apiFromPage, createProject, signOut, signUp, uniqueEmail, uniqueName } from "./helpers";
-import { killWorker, makeClip, makeFakeVideo, makeFile, snap, startWorker } from "./pipeline";
+import {
+  killWorker,
+  makeClip,
+  makeFakeVideo,
+  makeFile,
+  makeFlashClip,
+  snap,
+  startWorker,
+} from "./pipeline";
 
 // UPGRADE PHASE 3 - real pipeline journeys.
 //
@@ -450,6 +458,36 @@ test("upgrade Phase 6: a bounded review workflow with human approvals and real t
   await snap(page, "p6-02-completed");
   const axe = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag22aa"]).analyze();
   expect(axe.violations).toEqual([]);
+});
+
+test("upgrade Phase 7: adaptive sampling catches a brief event and coverage is stated", async ({
+  page,
+}) => {
+  // A worker with the adaptive profile, for this journey only.
+  await killWorker(worker);
+  worker = startWorker({ env: { FRAME_SAMPLING_PROFILE: "adaptive" } });
+  try {
+    await signUp(page, uniqueEmail("p7-adaptive"));
+    await createProject(page, uniqueName("Adaptive"));
+    await uploadVia(page, makeFlashClip("flash-cut [clean].mp4"), "Upload and analyze");
+    await waitForStatus(page, "Analysed");
+    const coverage = page.getByRole("region", { name: "Coverage" });
+    await expect(
+      coverage.getByText(/6 frames analysed: 4 on the regular grid, 2 at detected scene changes/),
+    ).toBeVisible();
+    await expect(coverage.getByText(/Sound for 2\.\d s, silence for 2\.\d s/)).toBeVisible();
+    await expect(coverage.getByText(/no dedicated OCR/)).toBeVisible();
+    await expect(page.getByText("Evidence timeline")).toBeVisible();
+    await expect(page.getByText(/1 frame per second plus scene changes/)).toBeVisible();
+    await snap(page, "p7-01-coverage");
+    const axe = await new AxeBuilder({ page })
+      .withTags(["wcag2a", "wcag2aa", "wcag22aa"])
+      .analyze();
+    expect(axe.violations).toEqual([]);
+  } finally {
+    await killWorker(worker);
+    worker = startWorker();
+  }
 });
 
 test.describe("mobile", () => {

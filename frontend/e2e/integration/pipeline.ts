@@ -21,7 +21,10 @@ const PYTHON =
   process.env.E2E_PYTHON ??
   (process.platform === "win32" ? path.resolve(BACKEND, "../.venv/Scripts/python.exe") : "python");
 
-export function startWorker({ delayMs = 300 }: { delayMs?: number } = {}): ChildProcess {
+export function startWorker({
+  delayMs = 300,
+  env = {},
+}: { delayMs?: number; env?: Record<string, string> } = {}): ChildProcess {
   const child = spawn(
     PYTHON,
     [path.join(BACKEND, "worker.py"), "--poll-seconds", "1", "--recovery-seconds", "2"],
@@ -35,6 +38,7 @@ export function startWorker({ delayMs = 300 }: { delayMs?: number } = {}): Child
         JOB_EXECUTION_MODE: "worker",
         JOB_LEASE_SECONDS: "30",
         PYTHONUNBUFFERED: "1",
+        ...env,
       },
       stdio: ["ignore", "pipe", "pipe"],
     },
@@ -105,4 +109,35 @@ export async function snap(page: Page, name: string) {
   if (!dir) return;
   mkdirSync(dir, { recursive: true });
   await page.screenshot({ path: path.join(dir, `${name}.png`), fullPage: true });
+}
+
+/** Upgrade Phase 7 ground truth: grey video with ONE red event at 1.3-1.7 s
+ * (missed by a 1 fps grid) and a tone for the first 2 s only. */
+export function makeFlashClip(name: string): string {
+  const dir = mkdtempSync(path.join(tmpdir(), "novaflow-e2e-"));
+  const file = path.join(dir, name);
+  execFileSync(FFMPEG, [
+    "-v",
+    "error",
+    "-y",
+    "-f",
+    "lavfi",
+    "-i",
+    "color=c=gray:size=640x360:rate=25:duration=4",
+    "-f",
+    "lavfi",
+    "-i",
+    "aevalsrc='if(lt(t,2),0.5*sin(440*2*PI*t),0)':d=4",
+    "-vf",
+    "drawbox=x=0:y=0:w=iw:h=ih:color=red@1:t=fill:enable='between(t,1.3,1.7)'",
+    "-c:v",
+    "libx264",
+    "-pix_fmt",
+    "yuv420p",
+    "-c:a",
+    "aac",
+    "-shortest",
+    file,
+  ]);
+  return file;
 }
