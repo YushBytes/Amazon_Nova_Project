@@ -261,7 +261,15 @@ test("a storage connection failure during upload is reported, never faked", asyn
   await createProject(page, uniqueName("Network"));
   // Fault injection on the STORAGE leg only: the browser's POST to the bucket
   // is dropped. Authentication, the API and the database stay real.
-  await page.route(/127\.0\.0\.1:5055|amazonaws\.com/, (route) => route.abort("connectionfailed"));
+  // The storage origin is whatever this run uploads to (CI and local Moto use
+  // different ports), so it is read from the same settings the app uses.
+  const storage = new URL(
+    process.env.E2E_UPLOAD_ORIGIN || process.env.S3_ENDPOINT_URL || "https://s3.amazonaws.com",
+  ).origin;
+  await page.route(
+    (url) => url.origin === storage || url.hostname.endsWith("amazonaws.com"),
+    (route) => route.abort("connectionfailed"),
+  );
   await page.getByRole("button", { name: "Upload video" }).click();
   await page.locator('input[type="file"]').setInputFiles(makeClip("drop.mp4", 1));
   await page.getByRole("button", { name: "Upload and analyze" }).click();
