@@ -18,3 +18,9 @@ httpx==0.28.1
 # Reports only - no threshold is enforced, so this never fails a run on its
 # own. Not required to execute the suite.
 pytest-cov==7.0.0
+# Isolated S3 stand-in for local development, the real-backend browser suite
+# and CI (upgrade Phase 3, decision M3). Run as `moto_server`; never imported by
+# application code, and S3_ENDPOINT_URL is refused in production. Moto does
+# NOT prove AWS behaviour: presigned-POST policy enforcement and conditional
+# writes are re-checked by the API itself (docs/architecture/VIDEO_UPLOADS.md).
+moto[server]==5.2.7
