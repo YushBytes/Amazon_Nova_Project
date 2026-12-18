@@ -122,6 +122,35 @@ class UsageView(BaseModel):
     cost: CostView
 
 
+class PolicyRuleView(BaseModel):
+    rule_id: str
+    kind: Literal["prohibited_visual", "required_visual", "media", "audio_content"]
+    title: str
+    category: str
+    severity: Literal["high", "medium", "low"]
+    check: str | None = None
+    value: float | str | None = None
+
+
+class RuleCheckView(BaseModel):
+    rule_id: str
+    kind: Literal["prohibited_visual", "required_visual", "media", "audio_content"]
+    # Never "compliant": see brand_policy.evaluate for what each one claims.
+    status: Literal["findings", "no_findings", "observed", "not_observed",
+                    "passed", "failed", "not_checked"]
+    detail: str
+
+
+class ResultPolicyView(BaseModel):
+    """The exact published policy version this result was checked against."""
+    policy_id: str
+    version: int
+    name: str
+    content_sha256: str
+    rules: list[PolicyRuleView]
+    rule_checks: list[RuleCheckView]
+
+
 class ResultView(BaseModel):
     attempt: int
     published_at: datetime | None = None
@@ -136,6 +165,8 @@ class ResultView(BaseModel):
     sample_fps: int | None = None
     detections: int
     usage: UsageView | None = None
+    # None: the fixed baseline policy (policy_version says which).
+    policy: ResultPolicyView | None = None
 
 
 class VideoView(BaseModel):
@@ -206,6 +237,9 @@ class FindingView(BaseModel):
     severity: Literal["high", "medium", "low"] | None = None
     model_confidence: float | None = None
     bounding_box: list[float] | None = None
+    # The policy rule this finding cites (custom policies only); None for a
+    # baseline finding or one the model did not attribute to a known rule.
+    rule_id: str | None = None
     frame_width: int | None = None
     frame_height: int | None = None
     frame_url: str | None = None
@@ -338,6 +372,7 @@ def _result_view(record: dict) -> ResultView | None:
         sample_fps=published.get("sample_fps"),
         detections=int(published.get("detections") or 0),
         usage=_usage_view(published.get("usage")),
+        policy=ResultPolicyView(**published["policy"]) if published.get("policy") else None,
     )
 
 
@@ -712,6 +747,7 @@ async def list_findings(
                 severity=level if level in ("high", "medium", "low") else None,
                 model_confidence=det.get("confidence"),
                 bounding_box=det.get("bounding_box"),
+                rule_id=det.get("rule_id"),
                 frame_width=row.get("width"),
                 frame_height=row.get("height"),
                 frame_url=_frame_url(video_id, number, token),

@@ -97,6 +97,8 @@ class FrameContext:
     # The video's display name. Read ONLY by the fixture's `by_filename`
     # scenario; never sent to Bedrock.
     hint: str = ""
+    # The pinned brand policy (Phase 4), or None for the baseline policy.
+    policy: object | None = None
 
 
 @dataclass
@@ -170,17 +172,26 @@ def reset_client() -> None:
         _client = None
 
 
-def build_converse_request(image_bytes: bytes, *, model_id: str, max_tokens: int) -> dict:
-    """The exact Converse arguments for one frame. Testable without a call."""
+def build_converse_request(image_bytes: bytes, *, model_id: str, max_tokens: int,
+                           policy=None) -> dict:
+    """The exact Converse arguments for one frame. Testable without a call.
+
+    `policy` (a `brand_policy.CompiledPolicy`) replaces the baseline
+    instructions with the compiled, bounded policy instructions.
+    """
+    import brand_policy
+
+    system = policy.system_prompt if policy is not None else SYSTEM_PROMPT
+    instruction = brand_policy.USER_INSTRUCTION if policy is not None else USER_INSTRUCTION
     return {
         "modelId": model_id,
-        "system": [{"text": SYSTEM_PROMPT}],
+        "system": [{"text": system}],
         "messages": [
             {
                 "role": "user",
                 "content": [
                     {"image": {"format": "jpeg", "source": {"bytes": image_bytes}}},
-                    {"text": USER_INSTRUCTION},
+                    {"text": instruction},
                 ],
             }
         ],
@@ -217,6 +228,7 @@ class BedrockNovaProvider:
             image_bytes,
             model_id=self.model_id,
             max_tokens=config.load_bedrock_max_output_tokens(),
+            policy=context.policy,
         )
         outcome = Outcome(analysis=failed_analysis("NOT_ATTEMPTED"),
                           provider=self.name, model_id=self.model_id)
@@ -269,7 +281,8 @@ class BedrockNovaProvider:
                 return outcome
 
             try:
-                outcome.analysis = parse_frame_analysis(_response_text(response))
+                outcome.analysis = parse_frame_analysis(_response_text(response),
+                                                        policy=context.policy)
             except AnalysisParseError as exc:
                 logger.warning("Unusable model response: %s", exc)
                 outcome.analysis = failed_analysis("MALFORMED_RESPONSE")
@@ -321,6 +334,9 @@ class FixtureProvider:
 
     def _payload(self, context: FrameContext) -> str:
         n = context.frame_number
+        policy = context.policy
+        if policy is not None:
+            return self._policy_payload(n, policy)
         violations = []
         if n % 3 == 1:
             violations.append({
@@ -339,6 +355,29 @@ class FixtureProvider:
         return json.dumps({
             "scene_description": "Scripted test-provider output for a synthetic frame.",
             "violations": violations,
+            "recommendation": "",
+        })
+
+    @staticmethod
+    def _policy_payload(n: int, policy) -> str:
+        """Scripted output for a custom policy: frames 1, 4, 7, ... violate the
+        first prohibited rule (sorted by id, so the choice is stable); every
+        required rule is observed on frame 1 only."""
+        violations = []
+        if n % 3 == 1 and policy.prohibited:
+            rid = sorted(policy.prohibited)[0]
+            violations.append({
+                "rule_id": rid,
+                "category": policy.prohibited[rid],
+                "description": "Scripted test finding for a policy rule.",
+                "risk_level": "high",
+                "confidence": 0.9,
+                "bounding_box": FIXTURE_BOX,
+            })
+        return json.dumps({
+            "scene_description": "Scripted test-provider output for a synthetic frame.",
+            "violations": violations,
+            "required_observed": sorted(policy.required) if n == 1 else [],
             "recommendation": "",
         })
 
@@ -374,7 +413,7 @@ class FixtureProvider:
             text = self._payload(context)
         outcome.stop_reason = "end_turn"
         try:
-            outcome.analysis = parse_frame_analysis(text)
+            outcome.analysis = parse_frame_analysis(text, policy=context.policy)
         except AnalysisParseError:
             outcome.analysis = failed_analysis("MALFORMED_RESPONSE")
             outcome.failure_code = "MALFORMED_RESPONSE"

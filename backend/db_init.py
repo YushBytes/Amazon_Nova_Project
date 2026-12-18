@@ -200,7 +200,8 @@ async def initialize_database(*, strict: bool = False) -> dict[str, bool]:
         results["remediation_indexes"] = False
         logger.warning("Could not create remediation indexes", exc_info=False)
 
-    for step, module_name in (("session_indexes", "sessions"), ("project_indexes", "project_repo")):
+    for step, module_name in (("session_indexes", "sessions"), ("project_indexes", "project_repo"),
+                              ("policy_indexes", "policy_repo")):
         try:
             results[step] = True
             await __import__(module_name).ensure_indexes(database)

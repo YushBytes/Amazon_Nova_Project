@@ -131,6 +131,25 @@ async def project_is_active(project_id: str | None, owner: str) -> bool:
     return doc is not None and doc.get("lifecycle") == project_repo.ACTIVE
 
 
+async def project_policy_pin(project_id: str | None, owner: str | None) -> dict | None:
+    """The policy version the project pins, captured when analysis is queued.
+
+    Publishing a newer version or changing the assignment later never alters
+    a job already queued: the worker reads this pin, and published versions
+    are immutable.
+    """
+    if not project_id:
+        return None
+    from db import get_database
+
+    database = await get_database()
+    project = await database["projects"].find_one({"project_id": project_id, "owner": owner})
+    pin = (project or {}).get("policy")
+    if not pin:
+        return None
+    return {"policy_id": pin["policy_id"], "version": int(pin["version"])}
+
+
 async def submit(video_id: str, *, allow_retry: bool = True, enforce_quota: bool = True) -> dict:
     """Move a job to QUEUED so a worker may pick it up.
 
@@ -168,6 +187,7 @@ async def submit(video_id: str, *, allow_retry: bool = True, enforce_quota: bool
             )
     if not await project_is_active(record.get("project_id"), owner):
         raise ProjectArchived("This project is archived. Restore it to analyse its videos.")
+    pin = await project_policy_pin(record.get("project_id"), owner)
 
     token = None
     if enforce_quota:
@@ -181,7 +201,7 @@ async def submit(video_id: str, *, allow_retry: bool = True, enforce_quota: bool
         # while we were getting here (job_slots module docstring).
         return await video_repo.transition(
             video_id, JobState.QUEUED, expected=state,
-            fields={"slot_token": token} if token else None,
+            fields={"policy_pin": pin, **({"slot_token": token} if token else {})},
             extra_condition={"slot_revoked": {"$ne": token}} if token else None,
         )
     except InvalidTransition as exc:
@@ -226,7 +246,9 @@ async def cancel(video_id: str, owner: str) -> dict:
 # ---------------------------------------------------------------------------
 
 def frame_fingerprint(*, record: dict, source_sha256: str, frame_sha256: str,
-                      frame_number: int, timestamp: float, provider) -> str:
+                      frame_number: int, timestamp: float, provider,
+                      prompt_version: str | None = None,
+                      policy_version: str | None = None) -> str:
     """The complete input identity of one frame's analysis.
 
     Two results are interchangeable only if every material input matches:
@@ -254,8 +276,8 @@ def frame_fingerprint(*, record: dict, source_sha256: str, frame_sha256: str,
         "extractor": EXTRACTOR_VERSION,
         "provider": provider.name,
         "model_id": provider.model_id,
-        "prompt_version": prompts.PROMPT_VERSION,
-        "policy_version": prompts.POLICY_VERSION,
+        "prompt_version": prompt_version or prompts.PROMPT_VERSION,
+        "policy_version": policy_version or prompts.POLICY_VERSION,
         "max_tokens": config.load_bedrock_max_output_tokens(),
         "temperature": 0.0,
         "schema_version": detections.SCHEMA_VERSION,
@@ -395,6 +417,25 @@ async def _run_claimed(record, claim_id, monitor, provider, work_dir: Path) -> d
     if (stop := await _stopped(record, claim_id, monitor)) is not None:
         return stop
 
+    # --- the pinned brand policy (immutable; Phase 4) ---------------------
+    import brand_policy
+    import prompts
+
+    policy = None
+    pin = record.get("policy_pin")
+    if pin:
+        import policy_repo
+
+        version_doc = await policy_repo.get_version(pin["policy_id"], int(pin["version"]), owner)
+        if version_doc is None:
+            await _terminal(record, claim_id, JobState.FAILED,
+                            "The brand policy version this analysis was started with "
+                            "could not be loaded.", stage="policy")
+            return failed
+        policy = brand_policy.compile_version(version_doc)
+    prompt_version = brand_policy.TEMPLATE_VERSION if policy else prompts.PROMPT_VERSION
+    policy_version = policy.ref if policy else prompts.POLICY_VERSION
+
     # --- fetch the finalized source -------------------------------------
     try:
         fetched = await asyncio.to_thread(source_store.fetch_source, record, work_dir)
@@ -454,7 +495,8 @@ async def _run_claimed(record, claim_id, monitor, provider, work_dir: Path) -> d
                     record=record, source_sha256=fetched.sha256,
                     frame_sha256=hashlib.sha256(data).hexdigest(),
                     frame_number=frame.frame_number, timestamp=frame.timestamp,
-                    provider=provider,
+                    provider=provider, prompt_version=prompt_version,
+                    policy_version=policy_version,
                 ),
             )
     except Exception:
@@ -486,7 +528,6 @@ async def _run_claimed(record, claim_id, monitor, provider, work_dir: Path) -> d
     # --- analyse ------------------------------------------------------------
     import analysis_provider
     import detections
-    import prompts
 
     semaphore = asyncio.Semaphore(config.load_analysis_frame_concurrency())
     tally = {"audited": 0, "failed": 0, "reused": 0, "retryable_failures": 0,
@@ -507,7 +548,8 @@ async def _run_claimed(record, claim_id, monitor, provider, work_dir: Path) -> d
                 fields = {k: reused.get(k) for k in (
                     "status", "detections", "scene_description", "recommendation",
                     "discarded_entries", "stop_reason", "provider", "model_id",
-                    "prompt_version", "schema_version", "policy_version")}
+                    "prompt_version", "schema_version", "policy_version",
+                    "required_observed")}
                 fields.update(reused_from_attempt=int(reused["attempt"]), usage=None,
                               provider_calls=0)
                 written = await frame_store.record_result(video_id, attempt, number, fields)
@@ -521,6 +563,7 @@ async def _run_claimed(record, claim_id, monitor, provider, work_dir: Path) -> d
                     video_id=video_id, attempt=attempt, frame_number=number,
                     timestamp=float(row.get("timestamp") or 0),
                     hint=str(record.get("original_filename") or ""),
+                    policy=policy,
                 )
                 data = frame_bytes.get(number)
                 if data is None:
@@ -532,6 +575,7 @@ async def _run_claimed(record, claim_id, monitor, provider, work_dir: Path) -> d
                     "detections": [_detection_doc(d) for d in analysis.detections] if outcome.ok else [],
                     "scene_description": analysis.scene_description if outcome.ok else "",
                     "recommendation": analysis.recommendation if outcome.ok else "",
+                    "required_observed": analysis.required_observed if outcome.ok else [],
                     "discarded_entries": analysis.discarded_entries,
                     "failure_code": None if outcome.ok else (outcome.failure_code or analysis.error),
                     "stop_reason": outcome.stop_reason,
@@ -539,8 +583,8 @@ async def _run_claimed(record, claim_id, monitor, provider, work_dir: Path) -> d
                     "provider_calls": outcome.calls,
                     "provider": outcome.provider,
                     "model_id": outcome.model_id,
-                    "prompt_version": prompts.PROMPT_VERSION,
-                    "policy_version": prompts.POLICY_VERSION,
+                    "prompt_version": prompt_version,
+                    "policy_version": policy_version,
                     "schema_version": detections.SCHEMA_VERSION,
                     "reused_from_attempt": None,
                 }
@@ -590,8 +634,8 @@ async def _run_claimed(record, claim_id, monitor, provider, work_dir: Path) -> d
         "frames_failed": tally["failed"],
         "frames_reused": tally["reused"],
         "detections_recorded": tally["detections"],
-        "prompt_version": prompts.PROMPT_VERSION,
-        "policy_version": prompts.POLICY_VERSION,
+        "prompt_version": prompt_version,
+        "policy_version": policy_version,
     }
     if monitor.stop.is_set():
         # Usage first (fenced, while the claim still holds): those calls were
@@ -614,6 +658,19 @@ async def _run_claimed(record, claim_id, monitor, provider, work_dir: Path) -> d
                         "Not every frame was analysed.", stage="analysis", fields=usage_fields)
         return {**failed, **usage_fields}
 
+    # --- per-rule outcomes of the pinned policy ---------------------------
+    policy_summary = None
+    if policy is not None:
+        rows = await frame_store.attempt_frames(video_id, attempt)
+        policy_summary = {
+            "policy_id": policy.policy_id, "version": policy.version, "name": policy.name,
+            "content_sha256": policy.content_sha256,
+            "rules": [{k: r.get(k) for k in ("rule_id", "kind", "title", "category",
+                                            "severity", "check", "value")}
+                      for r in version_doc["rules"]],
+            "rule_checks": brand_policy.evaluate(version_doc["rules"], media.as_fields(), rows),
+        }
+
     # --- publish (the ONLY write that changes what a client is shown) ---------
     previous = record.get("published_attempt")
     try:
@@ -630,8 +687,8 @@ async def _run_claimed(record, claim_id, monitor, provider, work_dir: Path) -> d
                     "published_at": datetime.now(timezone.utc),
                     "provider": provider.name,
                     "model_id": provider.model_id,
-                    "prompt_version": prompts.PROMPT_VERSION,
-                    "policy_version": prompts.POLICY_VERSION,
+                    "prompt_version": prompt_version,
+                    "policy_version": policy_version,
                     "schema_version": detections.SCHEMA_VERSION,
                     "frames_analyzed": counts["audited"],
                     "frames_reused": tally["reused"],
@@ -640,6 +697,7 @@ async def _run_claimed(record, claim_id, monitor, provider, work_dir: Path) -> d
                     "duration_seconds": round(media.duration_seconds, 3),
                     "detections": tally["detections"],
                     "usage": usage_fields["usage"],
+                    "policy": policy_summary,
                 },
             },
         )
@@ -675,6 +733,8 @@ def _detection_doc(detection) -> dict:
         doc["confidence"] = float(detection.confidence)
     if detection.bounding_box is not None:
         doc["bounding_box"] = [float(v) for v in detection.bounding_box]
+    if detection.rule_id is not None:
+        doc["rule_id"] = detection.rule_id
     return doc
 
 

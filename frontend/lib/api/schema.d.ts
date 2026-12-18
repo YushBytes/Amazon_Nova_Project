@@ -21,6 +21,12 @@ export interface AccountResponse {
   created_at: string | null;
 }
 
+export interface AssignPolicy {
+  revision: number;
+  policy_id?: string | null;
+  version?: number | null;
+}
+
 export interface AssignProject {
   project_id: string;
 }
@@ -79,6 +85,7 @@ export interface FindingView {
   severity?: "high" | "medium" | "low" | null;
   model_confidence?: number | null;
   bounding_box?: Array<number> | null;
+  rule_id?: string | null;
   frame_width?: number | null;
   frame_height?: number | null;
   frame_url?: string | null;
@@ -86,6 +93,12 @@ export interface FindingView {
 
 export interface HTTPValidationError {
   detail?: Array<ValidationError>;
+}
+
+export interface IssueView {
+  rule_index?: number | null;
+  field?: string | null;
+  message: string;
 }
 
 export interface JobView {
@@ -129,6 +142,68 @@ export interface PasswordChange {
   new_password: string;
 }
 
+export interface PolicyCreate {
+  name: string;
+  description?: string;
+}
+
+export interface PolicyList {
+  items: Array<PolicySummaryView>;
+}
+
+export interface PolicyRuleView {
+  rule_id: string;
+  kind: "prohibited_visual" | "required_visual" | "media" | "audio_content";
+  title: string;
+  category: string;
+  severity: "high" | "medium" | "low";
+  check?: string | null;
+  value?: number | string | null;
+}
+
+export interface PolicySummaryView {
+  policy_id: string;
+  name: string;
+  description: string;
+  lifecycle: "active" | "archived";
+  latest_version: number;
+  rule_count: number;
+  updated_at: string;
+}
+
+export interface PolicyUpdate {
+  revision: number;
+  name?: string | null;
+  description?: string | null;
+  rules?: Array<Record<string, unknown>> | null;
+}
+
+export interface PolicyView {
+  policy_id: string;
+  name: string;
+  description: string;
+  lifecycle: "active" | "archived";
+  revision: number;
+  latest_version: number;
+  draft_rules: Array<RuleView>;
+  draft_counts: RuleCounts;
+  unpublished_changes: boolean;
+  versions: Array<VersionSummary>;
+  projects_using: number;
+  created_at: string;
+  updated_at: string;
+  archived_at?: string | null;
+}
+
+export interface PreviewView {
+  valid: boolean;
+  issues: Array<IssueView>;
+  counts: RuleCounts;
+  compiled_chars: number;
+  max_compiled_chars: number;
+  max_rules: number;
+}
+
 export interface ProfileUpdate {
   display_name: string;
 }
@@ -143,6 +218,12 @@ export interface ProjectPage {
   next_cursor: string | null;
 }
 
+export interface ProjectPolicy {
+  policy_id: string;
+  version: number;
+  name: string;
+}
+
 export interface ProjectResponse {
   project_id: string;
   name: string;
@@ -154,6 +235,7 @@ export interface ProjectResponse {
   revision: number;
   access: "owner" | "assigned";
   migrated: boolean;
+  policy?: ProjectPolicy | null;
 }
 
 export interface ProjectSummary {
@@ -174,6 +256,15 @@ export interface ProposalCreate {
   detection_index: number;
 }
 
+export interface ResultPolicyView {
+  policy_id: string;
+  version: number;
+  name: string;
+  content_sha256: string;
+  rules: Array<PolicyRuleView>;
+  rule_checks: Array<RuleCheckView>;
+}
+
 export interface ResultView {
   attempt: number;
   published_at?: string | null;
@@ -188,10 +279,39 @@ export interface ResultView {
   sample_fps?: number | null;
   detections: number;
   usage?: UsageView | null;
+  policy?: ResultPolicyView | null;
 }
 
 export interface RevisionBody {
   revision: number;
+}
+
+export interface RuleCheckView {
+  rule_id: string;
+  kind: "prohibited_visual" | "required_visual" | "media" | "audio_content";
+  status: "findings" | "no_findings" | "observed" | "not_observed" | "passed" | "failed" | "not_checked";
+  detail: string;
+}
+
+export interface RuleCounts {
+  model_judged: number;
+  deterministic: number;
+  not_checked: number;
+}
+
+export interface RuleView {
+  rule_id: string;
+  kind: "prohibited_visual" | "required_visual" | "media" | "audio_content";
+  title: string;
+  description: string;
+  category: string;
+  severity: "high" | "medium" | "low";
+  check?: "max_duration_seconds" | "min_height" | "orientation" | "audio" | null;
+  value?: number | string | null;
+}
+
+export interface RulesBody {
+  rules: Array<Record<string, unknown>>;
 }
 
 export interface SessionResponse {
@@ -255,6 +375,25 @@ export interface ValidationError {
   type: string;
   input?: unknown;
   ctx?: Record<string, unknown>;
+}
+
+export interface VersionSummary {
+  version: number;
+  published_at: string;
+  rule_count: number;
+  content_sha256: string;
+}
+
+export interface VersionView {
+  policy_id: string;
+  version: number;
+  name: string;
+  description: string;
+  rules: Array<RuleView>;
+  counts: RuleCounts;
+  content_sha256: string;
+  template_version: string;
+  published_at: string;
 }
 
 export interface VideoPage {

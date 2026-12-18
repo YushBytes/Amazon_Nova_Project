@@ -28,7 +28,7 @@ pytestmark = pytest.mark.requires_mongodb
 REQUIRED = os.getenv("NOVAFLOW_REQUIRE_INTEGRATION") == "1"
 BACKEND = Path(__file__).resolve().parent.parent
 OWNED = ("videos", "projects", "analysis_frames", "job_slots", "worker_heartbeats",
-         "sessions", "users")
+         "sessions", "users", "policies", "policy_versions")
 
 
 @pytest.fixture(scope="module")
@@ -66,7 +66,7 @@ async def real_db(mongo_url, monkeypatch):
 
     monkeypatch.setattr(db_module, "get_database", _get_database)
     for module_name in ("auth", "video_repo", "db_init", "sessions", "project_repo",
-                        "frame_store", "job_slots"):
+                        "frame_store", "job_slots", "policy_repo"):
         module = sys.modules.get(module_name) or __import__(module_name)
         monkeypatch.setattr(module, "get_database", _get_database, raising=False)
     try:
@@ -234,3 +234,27 @@ async def test_the_slot_fence_holds_on_the_real_driver_past_the_grace(real_db, m
     queued = await real_db["videos"].count_documents({"status": "queued"})
     assert queued == 3
     assert await real_db["job_slots"].count_documents({}) == 3
+
+
+async def test_policy_publish_is_exclusive_and_versions_are_immutable_on_the_real_driver(real_db):
+    """Phase 4 on real MongoDB: two concurrent publishes of one revision
+    produce exactly one version; the unique (policy_id, version) index holds."""
+    import brand_policy
+    import policy_repo
+    from pymongo.errors import DuplicateKeyError
+
+    await policy_repo.ensure_indexes(real_db)
+    doc = await policy_repo.create("alice", "Retail", "")
+    rules, _ = brand_policy.validate_rules([{
+        "kind": "prohibited_visual", "title": "No rival logos", "category": "competitor",
+        "severity": "high", "description": "Rival logos."}])
+    doc = await policy_repo.conditional_update(
+        doc["policy_id"], "alice", revision=1, lifecycle="active",
+        changes={"draft_rules": [r.model_dump() for r in rules]})
+    results = await asyncio.gather(policy_repo.publish(dict(doc), "alice"),
+                                   policy_repo.publish(dict(doc), "alice"))
+    assert sum(r is not None for r in results) == 1
+    assert await real_db["policy_versions"].count_documents({}) == 1
+    with pytest.raises(DuplicateKeyError):
+        await real_db["policy_versions"].insert_one(
+            {"policy_id": doc["policy_id"], "version": 1, "rules": []})

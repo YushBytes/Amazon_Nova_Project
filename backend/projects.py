@@ -100,6 +100,14 @@ class RevisionBody(BaseModel):
     revision: int = Field(ge=1)
 
 
+class ProjectPolicy(BaseModel):
+    """The brand policy version new analyses in this project are checked
+    against (upgrade Phase 4). None: the baseline policy."""
+    policy_id: str
+    version: int
+    name: str
+
+
 class ProjectResponse(BaseModel):
     project_id: str
     name: str
@@ -112,6 +120,7 @@ class ProjectResponse(BaseModel):
     # "assigned": a migrated project this account may read but not change.
     access: Literal["owner", "assigned"]
     migrated: bool
+    policy: ProjectPolicy | None = None
 
 
 class ProjectPage(BaseModel):
@@ -143,6 +152,7 @@ def _view(doc: dict, username: str) -> ProjectResponse:
         revision=doc["revision"],
         access=project_repo.access_of(doc, username),
         migrated="legacy" in doc,
+        policy=ProjectPolicy(**doc["policy"]) if doc.get("policy") else None,
     )
 
 

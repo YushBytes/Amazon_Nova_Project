@@ -778,7 +778,8 @@ def fake_db(monkeypatch):
     # this list silently reaches the real MongoDB and the test fails with a
     # connection timeout rather than an assertion.
     for module_name in ("auth", "video_repo", "db_init", "remediation_repo",
-                        "sessions", "project_repo", "frame_store", "job_slots"):
+                        "sessions", "project_repo", "frame_store", "job_slots",
+                        "policy_repo"):
         if module_name in sys.modules:
             monkeypatch.setattr(
                 sys.modules[module_name], "get_database", _get_database, raising=False

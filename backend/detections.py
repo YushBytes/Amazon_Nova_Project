@@ -158,6 +158,10 @@ class Detection(BaseModel):
     # supplied a usable value; never shown as a statistical probability.
     confidence: float | None = None
     bounding_box: list[float] | None = None
+    # Custom policies (Phase 4): the prohibited rule this finding cites, only
+    # when it names a rule of the pinned policy. An unknown or missing id
+    # leaves it None (an unattributed finding), never a guessed rule.
+    rule_id: str | None = None
 
     @field_validator("category", "description", mode="before")
     @classmethod
@@ -229,6 +233,9 @@ class FrameAnalysis(BaseModel):
     scene_description: str = Field(default="", max_length=4000)
     recommendation: str = Field(default="", max_length=2000)
     detections: list[Detection] = Field(default_factory=list)
+    # Custom policies: ids of REQUIRED rules the model saw satisfied in this
+    # frame, restricted to the pinned policy's required rules.
+    required_observed: list[str] = Field(default_factory=list)
     # Set when the model produced output we could not use. Its presence means
     # the frame was NOT successfully audited.
     error: str | None = None
@@ -325,7 +332,7 @@ def _balanced_objects(text: str) -> list[str]:
     return spans
 
 
-def parse_frame_analysis(payload: Any, *, strict: bool = True) -> FrameAnalysis:
+def parse_frame_analysis(payload: Any, *, strict: bool = True, policy=None) -> FrameAnalysis:
     """Validate a model response into a FrameAnalysis.
 
     Accepts either an already-decoded dict or the raw response text.
@@ -363,8 +370,22 @@ def parse_frame_analysis(payload: Any, *, strict: bool = True) -> FrameAnalysis:
         detection = Detection.parse(entry)
         if detection is None or len(detections) >= MAX_DETECTIONS_PER_FRAME:
             discarded += 1
-        else:
-            detections.append(detection)
+            continue
+        if policy is not None:
+            rid = entry.get("rule_id") if isinstance(entry, dict) else None
+            if isinstance(rid, str) and rid in policy.prohibited:
+                detection.rule_id = rid
+                detection.category_key = policy.prohibited[rid]
+            else:
+                detection.rule_id = None
+                detection.category_key = "other"
+        detections.append(detection)
+
+    observed: list[str] = []
+    if policy is not None:
+        raw_observed = data.get("required_observed")
+        if isinstance(raw_observed, list):
+            observed = sorted({r for r in raw_observed if isinstance(r, str) and r in policy.required})
 
     if discarded:
         logger.warning(
@@ -376,6 +397,7 @@ def parse_frame_analysis(payload: Any, *, strict: bool = True) -> FrameAnalysis:
         scene_description=_text(data.get("scene_description")),
         recommendation=_text(data.get("recommendation")),
         detections=detections,
+        required_observed=observed,
         discarded_entries=discarded,
     )
 
