@@ -79,3 +79,5 @@ python-dotenv==1.2.4
 # 2.2+ (five GHSAs); 1.61.1 capped mcp<2.2. A passing suite says nothing about
 # agent behaviour - no test exercises Strands.
 strands-agents==1.69.0
+# Upgrade Phase 5: PDF text extraction with page provenance (BSD-3, pure Python).
+pypdf==7.4.1
