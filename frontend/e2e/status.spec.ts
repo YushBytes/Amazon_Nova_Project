@@ -63,10 +63,15 @@ test.describe("system status (mocked backend)", () => {
     await page.goto("/status");
     if (isMobile) await page.getByRole("button", { name: "Open navigation" }).click();
     const nav = page.getByRole("navigation", { name: "Application" }).last();
-    await expect(nav.getByRole("link")).toHaveText(["Dashboard", "Projects", "System status"]);
+    await expect(nav.getByRole("link")).toHaveText([
+      "Dashboard",
+      "Projects",
+      "Brand policies",
+      "System status",
+    ]);
     // Unbuilt areas are text with their phase, never links.
-    await expect(nav.getByText("Brand policies")).toBeVisible();
-    await expect(nav.getByRole("link", { name: "Brand policies" })).toHaveCount(0);
+    await expect(nav.getByText("Knowledge base")).toBeVisible();
+    await expect(nav.getByRole("link", { name: "Knowledge base" })).toHaveCount(0);
   });
 });
 

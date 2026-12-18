@@ -278,6 +278,73 @@ test("a storage connection failure during upload is reported, never faked", asyn
   await snap(page, "11-upload-failure");
 });
 
+async function pick(page: Page, label: string, option: string, nth = -1) {
+  const triggers = page.getByLabel(label, { exact: true });
+  await (nth < 0 ? triggers.last() : triggers.nth(nth)).click();
+  await page.getByRole("option", { name: option, exact: true }).click();
+}
+
+test("upgrade Phase 4: create, publish and assign a policy; findings cite its rules", async ({
+  page,
+}) => {
+  await signUp(page, uniqueEmail("p4-policy"));
+  const policyName = uniqueName("Retail");
+  await page.goto("/policies");
+  await expect(page.getByText("No brand policies yet")).toBeVisible();
+  await page.getByRole("button", { name: "New policy" }).click();
+  const dialog = page.getByRole("dialog", { name: "New brand policy" });
+  await dialog.getByLabel("Name").fill(policyName);
+  await dialog.getByRole("button", { name: "Create policy" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: policyName })).toBeVisible();
+
+  // Rule 1: judged by the model.
+  await page.getByRole("button", { name: "Add rule" }).click();
+  await page.getByLabel("Title").last().fill("No rival marks");
+  await page.getByLabel("Category").last().fill("competitor_mark");
+  await page.getByLabel("What to look for").last().fill("Any rival brand's logo or mark.");
+  await pick(page, "Severity", "High");
+  // Rule 2: measured exactly from the file.
+  await page.getByRole("button", { name: "Add rule" }).click();
+  await pick(page, "Kind", "File property");
+  await page.getByLabel("Title").last().fill("At most 2 seconds");
+  await page.getByLabel("Category").last().fill("format");
+  await page.getByLabel("Limit").fill("2");
+  await expect(page.getByText("Valid", { exact: true })).toBeVisible();
+  await snap(page, "p4-01-policy-editor");
+  await page.getByRole("button", { name: "Save draft" }).click();
+  await expect(page.getByText("Draft saved").first()).toBeVisible();
+  await page.getByRole("button", { name: "Publish version 1" }).click();
+  const confirm = page.getByRole("dialog", { name: "Publish version 1?" });
+  await snap(page, "p4-02-publish-confirmation");
+  await confirm.getByRole("button", { name: "Publish" }).click();
+  await expect(page.getByText("Version 1 published").first()).toBeVisible();
+
+  // Pin the project to version 1.
+  const projectId = await createProject(page, uniqueName("Shelf"));
+  await page.goto(`/projects/${projectId}/settings`);
+  await pick(page, "Policy", policyName);
+  await pick(page, "Version", "Version 1 · 2 rules (latest)");
+  await page.getByRole("button", { name: "Save policy" }).click();
+  await expect(page.getByText("Policy updated").first()).toBeVisible();
+  await snap(page, "p4-03-project-policy");
+
+  // Analyse against it: every rule gets an outcome, findings cite the rule.
+  await page.goto(`/projects/${projectId}`);
+  await uploadVia(page, makeClip("shelf-cut.mp4", 4), "Upload and analyze");
+  await waitForStatus(page, "Analysed");
+  const checks = page.getByRole("list", { name: "Outcome per rule" });
+  await expect(checks.getByText("No rival marks")).toBeVisible();
+  await expect(checks.getByText("Findings", { exact: true })).toBeVisible();
+  await expect(checks.getByText("Failed", { exact: true })).toBeVisible();
+  await expect(checks.getByText(/Duration 4\.0 s; the limit is 2 s/)).toBeVisible();
+  const findings = page.getByRole("list", { name: "Findings, in time order" });
+  await expect(findings.getByText("No rival marks").first()).toBeVisible();
+  await expect(page.getByText(new RegExp(`${policyName} v1`)).first()).toBeVisible();
+  await snap(page, "p4-04-policy-outcomes");
+  const axe = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag22aa"]).analyze();
+  expect(axe.violations).toEqual([]);
+});
+
 test.describe("mobile", () => {
   test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
 
