@@ -19,8 +19,12 @@ Guidance for Claude Code sessions in this repository.
 > acceptance criteria and approval gates for every remaining upgrade phase
 > (3-13). Read the current phase's section at every session; it authorizes
 > planning only. Verified phase status lives in **`docs/PHASE_LEDGER.md`**.
-> **Upgrade Phase 3 (video pipeline)** is implemented locally and awaiting
-> Checkpoint B - see §11.0.3.
+> **Upgrade Phase 3 (video pipeline)** is accepted locally (CI green on
+> `cdcb69b`); **upgrade Phase 4 (brand policies, ADR 0010)** is implemented -
+> see §11.0.3-§11.0.4. From 2026-12-19 the owner delegated routine approvals
+> (design, commits, pushes, phase acceptance on evidence) to the agent; paid
+> cloud use, credentials, deployment and destructive operations are NOT
+> delegated. Working checkpoint: **`docs/DEVELOPMENT_STATE.md`**.
 
 Facts below are marked **[VERIFIED]** (proven during the audit) or **[UNVERIFIED]** (read from source but never executed — most of the backend falls here, because required dependencies and AWS credentials were unavailable). Do not upgrade an [UNVERIFIED] claim without running something.
 
@@ -264,7 +268,7 @@ Use the venv interpreter for the backend. Frontend commands (Node
 ```bash
 npm ci
 npm run lint && npm run format:check && npm run typecheck
-npm test                        # Vitest: 205 tests (upgrade Phase 3)
+npm test                        # Vitest: 225 tests (upgrade Phase 4)
 npm run test:e2e                # Playwright, backend MOCKED: 56 passed, 2 skipped (device-specific)
 npm run test:e2e:integration    # Playwright vs the REAL backend: 32 passed - Phase 3 adds Moto, the
                                 #   fixture provider and worker processes (README walkthrough env) (API on :8000 with
@@ -283,6 +287,8 @@ uv pip sync -p .venv/Scripts/python.exe backend/requirements-dev.lock
 #   or without uv: ./.venv/Scripts/python.exe -m pip install --require-hashes -r backend/requirements-dev.lock
 
 # Backend tests — measured 2026-12-13 (upgrade Phase 1 backend corrections):
+#   UPGRADE PHASE 4 (2026-12-19): with a disposable mongo:7 AND
+#   NOVAFLOW_REQUIRE_INTEGRATION=1 1466 passed, 0 skipped, 93% coverage.
 #   UPGRADE PHASE 3 (2026-12-19, after the Checkpoint B review): without
 #   MONGODB_TEST_URL 1370 passed, 56 skipped; with a disposable mongo:7 AND
 #   NOVAFLOW_REQUIRE_INTEGRATION=1 1426 passed, 0 skipped, 1 warning, 93%
@@ -511,7 +517,7 @@ AWS credentials come from the boto3 default chain, not from these variables. The
 - ~~**Analysis runs in an in-process `BackgroundTasks` worker**~~ **ADDRESSED in Phase 6.** Execution moved to a separate polling worker (`backend/worker.py`) over the MongoDB `videos` collection, which was already a durable queue (conditional claim, lease, fencing token, bounded attempts). Acceptance is a database write made **before** the API responds, so an accepted job survives an API restart, and recovery sweeps run inside every worker on an interval rather than only at API startup. Remaining honest limits: delivery is **polled, not pushed** (default 5s); execution is **not at-most-once**, so an interrupted job re-runs from the start and re-bills Bedrock for frames already analysed; with every worker down nothing sweeps until one starts; and there is **no backpressure** — `/health/worker` exposes queue depth but nothing throttles on it. **No worker has run against real infrastructure and no process has been SIGKILLed** — crash recovery is verified as logic, not observed behaviour.
 - ~~**Source videos live on the application host's local disk**~~ **FIXED in Phase 4.1** — they are in S3 under `sources/`, which is what lets any worker on any host run any job.
 - **Frame sampling is 1 fps**, so a violation visible for under ~1 second can be missed.
-- **There is no brand-rule configuration** - one static prompt in `prompts.py`. No per-client policies, and no legal/regulatory evaluation.
+- ~~**There is no brand-rule configuration**~~ **Upgrade Phase 4 added versioned brand policies** (ADR 0010); audio rules are stored but not checked, and there is still no legal/regulatory evaluation.
 - **Pre-Phase-3 uploads have no ownership record** and are therefore inaccessible. The uploader was never recorded, so it cannot be recovered from the data. Options in `docs/SECURITY_OPERATIONS.md` §6.
 - **AWS hardening is a template, not applied.** `infra/iam_policy_least_privilege.json` still has `${PLACEHOLDER}` values an operator must substitute, and `infra/cloudformation/storage.yaml` — which does express the bucket hardening (public-access block, SSE-S3, versioning, TLS-only policy, lifecycle) — **has never been deployed**. The bucket naming conflict was resolved in Phase 5 (§2.5), but nothing in AWS has been verified.
 - ~~**Real-MongoDB integration tests are unverified.**~~ **Executed** in CI against a `mongo:7` service since `9b99f6a` (run 41297828697), and locally in upgrade Phase 0 against a disposable container (see §11). Run `pytest -m requires_mongodb` with `MONGODB_TEST_URL` set to a disposable database.
@@ -870,6 +876,20 @@ committed or accepted**. Authoritative docs: `docs/architecture/VIDEO_PIPELINE.m
   `video_stitcher` CLI would have read an empty store.
 - **Still unverified:** any real AWS or Bedrock behaviour, pricing, detection
   accuracy; manual assistive-technology checks.
+
+### 11.0.4 Upgrade Phase 4 (2026-12-19) - brand policy engine
+
+ADR 0010. `brand_policy.py` (rule schema, validation, compilation, per-rule
+evaluation; no I/O), `policy_repo.py` (only reader/writer of `policies` and
+`policy_versions`), `policy_routes.py` (`/policies/*`, `POST
+/projects/{id}/policy`). Rules: prohibited/required visual (model judgment),
+media (measured from FFprobe), audio_content (never checked yet). A project
+pins one immutable version; the job copies it at submission; it is part of
+the reuse fingerprint and the published result. **Never** let an unchecked
+rule read as passed, never call any outcome "compliant", never fall back to
+the baseline when a pinned version cannot be loaded. Frontend: `/policies`,
+`/policies/[id]` (rule editor, live validation preview, publish dialog,
+versions), project settings assignment, workspace "Policy checks".
 
 ### 11.1 Vertical-slice development
 

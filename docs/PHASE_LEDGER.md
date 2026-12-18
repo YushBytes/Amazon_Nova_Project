@@ -1,7 +1,9 @@
 # Upgrade phase ledger
 
-The verified status of each upgrade phase (`PROMPTS.md`, phases 0-13). A phase
-is **accepted** only when the owner says so; this file never anticipates that.
+The verified status of each upgrade phase (`PROMPTS.md`, phases 0-13). From
+2026-12-19 the owner delegated routine phase acceptance to the agent on
+objective evidence (`docs/DEVELOPMENT_STATE.md`); live-service verification is
+never delegated and is recorded separately.
 Evidence labels follow CLAUDE.md §11.6.
 
 | Phase | Status | Accepted commit | Evidence |
@@ -9,8 +11,9 @@ Evidence labels follow CLAUDE.md §11.6.
 | 0 Repository cleanup | Accepted | `9b99f6a` (recovery ref) | CLAUDE.md §11.0 |
 | 1 Frontend foundation | Accepted | - | CLAUDE.md §11, CI on GitHub |
 | 2 Accounts, sessions, projects | Accepted | `2a4712f` | All nine hosted jobs green: CI run 50290027995, Security run 50290027994 |
-| 3 Core video pipeline | **In progress** - Checkpoint A approved (M1-M9 + safeguards, 2026-12-18); implementation complete locally; Checkpoint B pending; not committed | - | Local evidence below |
-| 4-13 | Not started | - | `PROMPTS.md` |
+| 3 Core video pipeline | **Accepted locally** (delegated, 2026-12-19). Live AWS/Bedrock verification **blocked** (no cloud authorization) | `cdcb69b` | All nine hosted jobs green: CI run 50369404615, Security run 50369404535 (first push `d62a1ee` failed one e2e job on a hard-coded port; fixed in `cdcb69b`) |
+| 4 Brand policy engine | **Implemented and locally verified**; pending push and hosted CI | - | Below |
+| 5-13 | Not started | - | `PROMPTS.md` |
 
 ## Phase 3 - current evidence (local, 2026-12-19, after the Checkpoint B review)
 
@@ -31,6 +34,21 @@ Review items and their resolutions: `docs/DEVELOPMENT_STATE.md`.
   S3 stand-in); inference **mock-tested only** (fixture provider, SDK-validated
   request shape). **Not live-service verified**: no AWS or Bedrock call has been
   made. Cloud plan: `docs/operations/CLOUD_VALIDATION_PLAN.md` (not authorized).
+
+## Phase 4 - evidence (local, 2026-12-19)
+
+- Backend: 1466 passed, 0 skipped (mongo:7, FFmpeg, REQUIRE_INTEGRATION), 93%
+  coverage; includes real-MongoDB publish exclusivity and pinned-version
+  pipeline runs (policy changed mid-job, findings cite rule ids, missing
+  version fails, baseline unchanged).
+- Frontend: lint/format/typecheck clean; Vitest 225 passed (85.39% statements,
+  78.94% branches - slightly below Phase 3's 86.26/80.47: Radix Select
+  handlers are exercised by the browser journey, not jsdom); mocked
+  Playwright 56 passed + 2 device skips; real-backend Playwright 33 passed,
+  including create -> publish -> assign -> analyze -> rule-linked findings.
+- Measurements: `docs/architecture/PERFORMANCE.md` (prompt growth, query latency).
+- Labels: integration-tested locally; inference mock-tested only (fixture
+  provider). Not live-service verified.
 
 ## Outstanding blockers (all phases)
 

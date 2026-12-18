@@ -13,11 +13,26 @@ settings or visibility, history rewrites.
 
 ## Current checkpoint
 
-- **Phase:** 3 - core video pipeline. Checkpoint B review items 1-8 resolved
-  (2026-12-19); full local matrix green; committing and pushing next.
-- **Next action:** commit Phase 3 in the planned commits, push, watch the nine
-  hosted jobs, record the SHA here and in `PHASE_LEDGER.md`, then start Phase 4
-  (`PROMPTS.md` "Phase 4 - Custom brand policy engine").
+- **Phase 3:** accepted locally under delegated authority; hosted CI green on
+  `cdcb69b` (CI 50369404615, Security 50369404535). Live AWS/Bedrock: blocked.
+- **Phase 4:** brand policy engine implemented and verified locally (ADR 0010;
+  evidence in `PHASE_LEDGER.md`). Committing and pushing next.
+- **Next action:** commit Phase 4 (backend, frontend, e2e, docs), push, watch
+  the nine hosted jobs, record the SHA; then Phase 5 (RAG). Phase 5 needs an
+  embedding provider and vector store: plan the free/local path and record the
+  paid-provider decision as an owner-only blocker (zero authorized spend).
+
+## Phase 4 decisions (ADR 0010)
+
+- Policies + immutable versions in MongoDB; publish = conditional claim of n+1
+  then insert; no delete; archive refused while pinned.
+- Rule kinds: prohibited/required visual (model), media (deterministic,
+  FFprobe), audio_content (stored, never checked until Phase 7).
+- Rules compiled as a JSON data block in a fixed template
+  (`policy-template-v1`), bounded to 30 rules / 14,000 characters.
+- Project pins `{policy_id, version}`; `pipeline.submit` copies it to the job;
+  the worker loads that version; it is part of the reuse fingerprint.
+- Assignment is `POST /projects/{id}/policy` (CORS allowlist unchanged).
 
 ## Phase 3 Checkpoint B review - resolutions
 

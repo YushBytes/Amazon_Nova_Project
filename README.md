@@ -320,8 +320,8 @@ for this walkthrough only.
 ## Tests
 
 ```bash
-# Backend  (1370 passed, 56 skipped without MongoDB; 1426 passed, 0 skipped
-#           with a disposable mongo:7 - measured 2026-12-19)
+# Backend  (1466 passed, 0 skipped with a disposable mongo:7 -
+#           measured 2026-12-19, upgrade Phase 4)
 cd backend && pytest
 pytest --cov=. --cov-branch --cov-report=term-missing   # 92% statements+branches
 pytest -m requires_mongodb                # needs MONGODB_TEST_URL
@@ -332,9 +332,9 @@ pytest -m requires_ffmpeg                 # 68 tests; needs ffmpeg on PATH
 ```powershell
 # Frontend  (see frontend/README.md)
 cd frontend
-npm test                        # Vitest: 205 tests
+npm test                        # Vitest: 225 tests
 npm run test:e2e                # Playwright, backend MOCKED: 56 passed, 2 skipped (device-specific)
-npm run test:e2e:integration    # Playwright vs the REAL backend: 32 tests (needs :8000, :8001, Moto, below)
+npm run test:e2e:integration    # Playwright vs the REAL backend: 33 tests (needs :8000, :8001, Moto, below)
 ```
 
 The browser suites run against a production build and fail on any console
@@ -420,9 +420,11 @@ These are current and deliberate to state plainly.
   headers and proxy/CDN logs that this application cannot redact.
 - **Frame sampling is 1 fps**, so a violation visible for under ~1 second can be
   missed.
-- **There is no brand-rule configuration** — one static prompt in
-  `backend/prompts.py`. No per-client policies, and no legal or regulatory
-  evaluation.
+- **Brand policies (Phase 4) are owner-defined rules, not legal review.**
+  Visual rules are model judgments on sampled frames; file rules are measured
+  exactly; audio rules are stored but not checked until audio analysis exists.
+  Projects without a policy use the fixed baseline (`backend/prompts.py`).
+  No legal or regulatory evaluation.
 - **Upload validation does not prove a file is a safe video.** ffprobe must
   read it and the limits must hold; there is no content scanning.
 - **Uploads cannot resume.** A single presigned POST; an interrupted upload

@@ -88,7 +88,7 @@ The backend allows `http://localhost:3000` by default (`CORS_ALLOWED_ORIGINS`).
 | `npm run lint`                       | ESLint (Next core-web-vitals + TypeScript rules; `any`, `@ts-ignore`, `alert`, and importing `zod`/`zod/mini` outside `lib/zod.ts` are errors) |
 | `npm run format:check`               | Prettier (`lib/api/schema.d.ts` is generated and excluded)                                                                                     |
 | `npm run typecheck`                  | `tsc --noEmit`, including the Zod-vs-generated-type drift checks                                                                               |
-| `npm test` / `npm run test:coverage` | Vitest: 205 unit and component tests (fetch is stubbed; no server is reached)                                                                  |
+| `npm test` / `npm run test:coverage` | Vitest: 225 unit and component tests (fetch is stubbed; no server is reached)                                                                  |
 | `npm run test:e2e`                   | Playwright, **backend mocked**, desktop 1440×900 and mobile 390×844, against a production build                                                |
 | `npm run test:e2e:integration`       | Playwright against the **real** backend (journeys 1-7, CSRF, cache isolation, accessibility). Fails - does not skip - if a backend is down     |
 

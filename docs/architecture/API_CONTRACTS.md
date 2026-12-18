@@ -165,3 +165,24 @@ credentials, methods GET/POST/PATCH, request headers `Content-Type` and
   cannot see.
 - Generated TypeScript types (`frontend/lib/api/schema.d.ts`) include every new
   model; `frontend/lib/api/videos.ts` proves each Zod schema equal to them.
+
+## 7. Additions in upgrade Phase 4 (brand policies, ADR 0010)
+
+Additive only; no existing route changed shape.
+
+| Method | Path | Purpose |
+| :-- | :-- | :-- |
+| GET | `/policies?lifecycle=active\|archived` | The caller's policies (at most 100) |
+| POST | `/policies` | Create (empty draft) |
+| POST | `/policies/preview` | Validate a rule list and measure compiled size; saves nothing |
+| GET | `/policies/{id}` | Draft, counts, versions, projects using it |
+| PATCH | `/policies/{id}` | Edit name/description/draft rules (`revision` required; 422 `invalid_rules`) |
+| POST | `/policies/{id}/publish` | Snapshot the draft as version n+1 (422 `empty_policy`) |
+| GET | `/policies/{id}/versions/{n}` | One immutable version |
+| POST | `/policies/{id}/archive` \| `/restore` | Lifecycle (409 `policy_in_use`) |
+| POST | `/projects/{id}/policy` | Pin `{policy_id, version}` or `{}` for the baseline (403 `read_only` for a legacy assignee) |
+
+Owner-only throughout; another account's policy is 404 `policy_not_found`.
+`ProjectResponse` gains `policy`; `ResultView` gains `policy` (rules plus one
+outcome per rule); `FindingView` gains `rule_id`. Assignment uses POST so CORS
+keeps its method allowlist.

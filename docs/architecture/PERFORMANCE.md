@@ -77,3 +77,22 @@ A first run showed a 2 s outlier on `/health/live`; repeating against
 `127.0.0.1` removed it (Windows resolves `localhost` to IPv6 first), so it was
 the client, not the API. Real Bedrock latency (seconds per frame) will dominate
 analysis time and is unmeasured until the cloud validation run.
+
+## Upgrade Phase 4 measurements (2026-12-19, local MongoDB 7, 200 runs each)
+
+Prompt growth (characters of system instructions; ~4 characters per token):
+
+| Policy | Characters |
+| :-- | --: |
+| Baseline (`baseline-v1`) | 1,669 |
+| 1 rule, 60-character description | 2,165 |
+| 5 rules, 120 | 3,201 |
+| 10 rules, 200 | 5,221 |
+| 30 rules, 100 | 8,701 |
+| 18 rules, 400 | 11,413 |
+| Hard cap (validation refuses more) | 14,000 |
+
+Query latency (100 policies x 5 versions in the account; p50 / p95):
+`list_owned` 9.3 / 12.5 ms; `get_owned` 1.5 / 1.9 ms; `list_versions`
+1.8 / 2.7 ms; `get_version` (worker load) 1.4 / 1.7 ms; `projects_using`
+1.3 / 1.6 ms; `project_policy_pin` (added to every submission) 1.4 / 1.9 ms.
