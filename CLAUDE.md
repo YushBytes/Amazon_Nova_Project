@@ -993,6 +993,15 @@ half-rebuilt `.next` and caused the intermittent landing failures).
 **Live deployment is blocked**: owner authorization, a spend ceiling (now
 $0) and credential rotation/revocation.
 
+### 11.0.13 Upgrade Phase 13 (2026-12-19) - release audit
+
+`docs/RELEASE_AUDIT.md` labels every capability with its evidence and lists
+the owner-only items that remain: walkthrough approval, license, version/tag/
+release, cloud plan and ceiling, credential rotation/revocation, manual
+assistive-technology checks. **Never** tag, release or add a LICENSE without
+explicit owner approval; never relabel a Mock-tested capability (Bedrock
+analysis) as verified.
+
 ### 11.1 Vertical-slice development
 
 Every phase from upgrade Phase 1 onward delivers **integrated, tested

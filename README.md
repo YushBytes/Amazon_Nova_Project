@@ -26,19 +26,24 @@ evidence base, and `CLAUDE.md` records the current phase.
 
 ```
 Browser - Next.js frontend (:3000)
-        │  JWT in Authorization header
+        │  HttpOnly session cookie + CSRF token (ADR 0007)
+        │  uploads go straight to S3 with a presigned POST
         ▼
-FastAPI API (:8000)  ─── accepts uploads, queues jobs, serves results
+FastAPI API (:8000)  ─── sessions, projects, policies, documents, uploads,
+        │                  job admission, results, reports
         │                  (never runs analysis in worker mode)
-        ├── MongoDB ......... accounts, ownership, job state AND the job queue
-        ├── S3 .............. source videos and extracted frames (one bucket)
-        └── DynamoDB ........ per-frame metadata and detections
+        ├── MongoDB ......... accounts, sessions, projects, policies, documents,
+        │                     job state AND queue, frame results, reports
+        └── S3 .............. source videos, frames, documents, corrected outputs
 
-Worker process  ─── python backend/worker.py
-        │             polls the queue, claims a job under a lease, runs it
-        ├── S3 .............. downloads the source, uploads frames
-        ├── DynamoDB ........ writes frame metadata and detections
-        └── Bedrock ......... amazon.nova-pro-v1:0, one call per frame
+Worker process  ─── python backend/worker.py   (one asyncio loop)
+        │             claims jobs under a lease: analysis, document indexing,
+        │             review workflows, corrections
+        ├── S3 .............. reads sources, writes frames and outputs
+        ├── FFmpeg .......... probing, sampling, correction rendering
+        ├── MongoDB ......... frame results (published attempt only), heartbeats
+        └── Bedrock ......... Converse, BEDROCK_MODEL_ID (default
+                              amazon.nova-pro-v1:0), one call per sampled frame
 ```
 
 The API and the worker are separate processes over shared storage. Acceptance
@@ -48,14 +53,15 @@ is the `videos` collection itself, not a separate queue service; see
 `docs/PIPELINE_ARCHITECTURE.md` §8 for why, including why SQS was rejected.
 
 **Frontend** — Next.js 16.5 (App Router), React 19.3, TypeScript 6 (`strict`),
-Tailwind CSS 4, Radix UI primitives, zod. Two areas exist: the landing page and
-`/status`, which shows live answers from `/health/live`, `/health/ready` and
-`/health/worker`. Details, commands and rules: `frontend/README.md`; visual
-specification: `DESIGN.md`. The removed dashboard's contract and acceptance
-criteria remain in `docs/FRONTEND_MIGRATION.md` for the phases that rebuild it.
+Tailwind CSS 4, Radix UI primitives, TanStack Query, zod. Public pages: the
+landing page, sign-in/up and `/status` (live health). Signed in: dashboard,
+projects (overview, video workspace with evidence timeline, knowledge,
+reports, settings), brand policies, evaluation and account. Details, commands
+and rules: `frontend/README.md`; visual specification: `DESIGN.md`.
 
-**Backend** — FastAPI + Uvicorn, `python-jose` JWT (HS256), Argon2id password
-hashing, `motor` (async MongoDB), `boto3`, `ffmpeg-python`. Tests run on pytest.
+**Backend** — FastAPI 0.168 + Uvicorn, opaque server-side sessions (ADR 0007),
+PyJWT for short-lived media tokens only, Argon2id password hashing, PyMongo's
+native async client, `boto3`, FFmpeg, pypdf. Tests run on pytest.
 
 ### Where data actually lives
 
@@ -174,8 +180,8 @@ Details, verification and the production plan:
   `ffmpeg` executable. Verify with `ffmpeg -version`.
 - **MongoDB** reachable at `MONGODB_URL`
 - **AWS credentials** via the standard boto3 chain (IAM role, `aws configure`,
-  or the conventional `AWS_*` variables) with access to S3, DynamoDB and
-  Bedrock. Credentials are never read from the application's own variables.
+  or the conventional `AWS_*` variables) with access to S3 and Bedrock
+  (DynamoDB only for the read-only legacy migration checks). Credentials are never read from the application's own variables.
 
 ### Configuration
 
@@ -188,7 +194,7 @@ default, and whether it is required. The ones you cannot skip in production:
 
 | Variable | Requirement |
 | :-- | :-- |
-| `JWT_SECRET_KEY` | **Required in production** (≥ 32 chars). Development generates an ephemeral per-process key, so sessions do not survive a restart. |
+| `JWT_SECRET_KEY` | **Required in production** (≥ 32 chars). Signs short-lived media tokens only; sessions are server-side records. Development generates an ephemeral per-process key, so playback links do not survive a restart. |
 | `S3_BUCKET_NAME` | **Required in production.** Validated against the S3 naming rules at startup. |
 | `NOVAFLOW_ENV` | Set to `production` to enforce the above. Defaults to `development`. |
 | `CORS_ALLOWED_ORIGINS` | Set in production; `*` is rejected. |
@@ -347,7 +353,7 @@ pytest -m requires_ffmpeg                 # 68 tests; needs ffmpeg on PATH
 cd frontend
 npm test                        # Vitest: 260 tests
 npm run test:e2e                # Playwright, backend MOCKED: 56 passed, 2 skipped (device-specific)
-npm run test:e2e:integration    # Playwright vs the REAL backend: 39 tests (needs :8000, :8001, Moto, below)
+npm run test:e2e:integration    # Playwright vs the REAL backend: 40 tests (needs :8000, :8001, Moto, below)
 ```
 
 The browser suites run against a production build and fail on any console
@@ -419,15 +425,18 @@ These are current and deliberate to state plainly.
   was in flight when the worker died is billed and lost. Delivery is polled, not pushed, so a job waits up to one poll
   interval. With every worker down, nothing sweeps until one starts or an
   operator runs `python backend/recover_jobs.py --apply`.
-- **Backpressure is per account only**: at most 3 queued or running analyses
-  per account (atomic). There is no global throttle on queue depth.
+- **Backpressure**: at most 3 queued or running analyses per account, and at
+  most `MAX_QUEUED_JOBS` (default 500) across the system; both atomic across
+  API processes (Phase 12). Beyond that, new analyses get 503 with
+  `Retry-After`.
 - **Worker crash recovery is verified locally with real processes** (a worker
   SIGKILLed mid-job and recovered by a second process; two concurrent workers
   never run one job twice), against real MongoDB, FFmpeg and Moto - not on real
   AWS infrastructure.
-- **Rate limiting is per-process**, so the effective limit multiplies by worker
-  count (sign-in, sign-up and password change per address, plus a per-account
-  failure window). There is no distributed limiter (Phase 11).
+- **Rate limits are shared through MongoDB** (Phase 11) with fixed windows, so
+  a burst across a window boundary can reach twice a limit. If the limiter's
+  store is unreachable, each process falls back to its own counter: the limit
+  is multiplied by the process count until it recovers (ADR 0017).
 - **Session revocation is immediate for new requests** (logout, password
   change, sign-out-others), but a request already authorized when it happens
   may finish. No email service: no verification, email change or password reset.
@@ -524,8 +533,11 @@ prompts.py          prompt used by analyzer_nova.py (backend/prompts.py is the
 | `frontend/README.md` | Frontend commands, structure and rules. |
 | `docs/security/FRONTEND_SECURITY.md` | Frontend headers, CSP (and its inline-script limitation), configuration and bundle checks. |
 | `docs/design/ACCESSIBILITY_REVIEW.md` | Accessibility findings and a screen-reader test script. |
-| `docs/PROJECT_AUDIT.md` | Evidence-based audit with file:line references. |
-| `docs/IMPLEMENTATION_ROADMAP.md` | Phased plan to a releasable state. |
+| `docs/RELEASE_AUDIT.md` | Release audit: every capability with its evidence label, release blockers and draft notes. |
+| `docs/operations/DEPLOYMENT.md` | Local Docker stack, its verification, the production plan and the cost model. |
+| `docs/PHASE_LEDGER.md` | Verified status of every upgrade phase. |
+| `docs/PROJECT_AUDIT.md` | Evidence-based audit with file:line references (historical, 2026-10-18). |
+| `docs/IMPLEMENTATION_ROADMAP.md` | The original phased plan (historical). |
 | `docs/PIPELINE_ARCHITECTURE.md` | Job state machine and pipeline stages. |
 | `docs/PIPELINE_OPERATIONS.md` | Running, recovering and monitoring jobs. |
 | `docs/SECURITY_AUDIT.md` | Security findings and what was fixed. |

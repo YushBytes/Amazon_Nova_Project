@@ -42,8 +42,10 @@ settings or visibility, history rewrites.
   free after the owner approved clearing npm/pip/uv caches); a full disk made
   Docker's VM read-only earlier. Avoid image rebuilds until space is freed;
   the Compose stack is stopped (volumes kept).
-- **Next action:** Phase 13 release audit (docs, README, final matrix via CI);
-  tag/release only with explicit owner approval.
+- **Phase 13:** release audit done (`docs/RELEASE_AUDIT.md`); READMEs reconciled.
+- **Next action:** owner decisions only (RELEASE_AUDIT.md "Release blockers"):
+  walkthrough approval, license, tag/release, cloud plan + ceiling, credentials,
+  manual a11y checks. No further autonomous phase work remains.
 
 ## Phase 5 plan (RAG and document intelligence) - decided 2026-12-19
 

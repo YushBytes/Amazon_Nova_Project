@@ -10,16 +10,21 @@ tokens and nothing else may introduce a colour, size or duration.
 
 ## What exists (Phase 3)
 
-| Route                            | What it is                                                      | Data                                                                          |
-| :------------------------------- | :-------------------------------------------------------------- | :---------------------------------------------------------------------------- |
-| `/`                              | Marketing landing page with Sign in / Get started               | Static content. The viewer frame is **illustrative** and labelled so          |
-| `/sign-in`, `/sign-up`           | Authentication (editorial split layout)                         | Real accounts, server-side sessions                                           |
-| `/dashboard`                     | Greeting, real project counts, recent projects                  | `/auth/session`, `/projects/summary`, `/projects`                             |
-| `/projects`                      | Search, Active / Archived tabs, sort, cursor pages, row actions | `/projects` (state kept in the URL)                                           |
-| `/projects/[id]`, `.../settings` | Project overview; edit, archive, restore                        | `/projects/{id}` and mutations with revision checks                           |
-| `/account`                       | Name, sign-in email (read-only), password, sessions             | `/auth/me` and account mutations                                              |
-| `/status`                        | System status (public)                                          | **Live** from the backend's `/health/live`, `/health/ready`, `/health/worker` |
-| `/dev/components`                | Design-system showcase                                          | Development only - a production build serves 404                              |
+| Route                                                    | What it is                                                                                                         | Data                                                                             |
+| :------------------------------------------------------- | :----------------------------------------------------------------------------------------------------------------- | :------------------------------------------------------------------------------- |
+| `/`                                                      | Marketing landing page with Sign in / Get started                                                                  | Static content. The viewer frame is **illustrative** and labelled so             |
+| `/sign-in`, `/sign-up`                                   | Authentication (editorial split layout)                                                                            | Real accounts, server-side sessions                                              |
+| `/dashboard`                                             | Greeting, real project counts, recent projects                                                                     | `/auth/session`, `/projects/summary`, `/projects`                                |
+| `/projects`                                              | Search, Active / Archived tabs, sort, cursor pages, row actions                                                    | `/projects` (state kept in the URL)                                              |
+| `/projects/[id]`, `.../settings`                         | Project overview; edit, archive, restore                                                                           | `/projects/{id}` and mutations with revision checks                              |
+| `/projects/[id]/videos/[videoId]`                        | Video workspace: player, evidence timeline, findings, rule outcomes, review workflow, corrections and verification | `/videos/*`, `/workflows/*`, `/remediations/*` (polls only while work is active) |
+| `/projects/[id]/knowledge`, `.../knowledge/[documentId]` | Guideline documents: upload, indexing state, cited search, reader with suggested rules                             | `/projects/{id}/documents/*`                                                     |
+| `/projects/[id]/reports`, `.../reports/[reportId]`       | Analytics by UTC day; immutable report snapshots, CSV, print to PDF                                                | `/projects/{id}/reports`, `/projects/{id}/analytics`                             |
+| `/policies`, `/policies/[id]`                            | Brand policies: rule editor, live validation, publish, versions                                                    | `/policies/*`                                                                    |
+| `/evaluation`                                            | Recorded evaluation runs with honest metrics (read only)                                                           | `/evaluations`                                                                   |
+| `/account`                                               | Name, sign-in email (read-only), password, sessions                                                                | `/auth/me` and account mutations                                                 |
+| `/status`                                                | System status (public)                                                                                             | **Live** from the backend's `/health/live`, `/health/ready`, `/health/worker`    |
+| `/dev/components`                                        | Design-system showcase                                                                                             | Development only - a production build serves 404                                 |
 
 Videos, brand policies, knowledge base, remediation and reports are shown with
 their phase and are not links: they are not built.
@@ -83,14 +88,14 @@ The backend allows `http://localhost:3000` by default (`CORS_ALLOWED_ORIGINS`).
 
 ## Check it
 
-| Command                              | What it runs                                                                                                                                   |
-| :----------------------------------- | :--------------------------------------------------------------------------------------------------------------------------------------------- |
-| `npm run lint`                       | ESLint (Next core-web-vitals + TypeScript rules; `any`, `@ts-ignore`, `alert`, and importing `zod`/`zod/mini` outside `lib/zod.ts` are errors) |
-| `npm run format:check`               | Prettier (`lib/api/schema.d.ts` is generated and excluded)                                                                                     |
-| `npm run typecheck`                  | `tsc --noEmit`, including the Zod-vs-generated-type drift checks                                                                               |
-| `npm test` / `npm run test:coverage` | Vitest: 260 unit and component tests (fetch is stubbed; no server is reached)                                                                  |
-| `npm run test:e2e`                   | Playwright, **backend mocked**, desktop 1440×900 and mobile 390×844, against a production build                                                |
-| `npm run test:e2e:integration`       | Playwright against the **real** backend (journeys 1-7, CSRF, cache isolation, accessibility). Fails - does not skip - if a backend is down     |
+| Command                              | What it runs                                                                                                                                                                                                                 |
+| :----------------------------------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `npm run lint`                       | ESLint (Next core-web-vitals + TypeScript rules; `any`, `@ts-ignore`, `alert`, and importing `zod`/`zod/mini` outside `lib/zod.ts` are errors)                                                                               |
+| `npm run format:check`               | Prettier (`lib/api/schema.d.ts` is generated and excluded)                                                                                                                                                                   |
+| `npm run typecheck`                  | `tsc --noEmit`, including the Zod-vs-generated-type drift checks                                                                                                                                                             |
+| `npm test` / `npm run test:coverage` | Vitest: 260 unit and component tests (fetch is stubbed; no server is reached)                                                                                                                                                |
+| `npm run test:e2e`                   | Playwright, **backend mocked**, desktop 1440×900 and mobile 390×844, against a production build                                                                                                                              |
+| `npm run test:e2e:integration`       | Playwright against the **real** backend: 40 journeys (accounts, CSRF, pipeline, policies, knowledge, workflows, corrections, evaluation, reports, an every-page quality sweep). Fails - does not skip - if a backend is down |
 
 First run of the browser tests: `npx playwright install chromium`. The
 integration suite needs the API on :8000 and a second API on :8001 whose
