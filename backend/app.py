@@ -50,6 +50,7 @@ from auth import (
 from config import ALLOWED_UPLOAD_CONTENT_TYPES, ALLOWED_UPLOAD_CONTENT_TYPE_PREFIXES
 from config import get_settings
 from logging_setup import install_log_redaction
+from observability import RequestIdMiddleware, configure_logging
 from job_state import JobState, coerce
 from pipeline import AlreadyRunning, PipelineError, RetryLimitReached
 from projects import router as projects_router
@@ -76,6 +77,7 @@ settings = get_settings()
 # those values from this process's log records before anything is emitted.
 # External proxy and CDN logs are a separate, deployment-level concern.
 install_log_redaction()
+configure_logging()
 
 def _recovery_on_startup() -> bool:
     """Whether to sweep for abandoned jobs when the process starts.
@@ -216,7 +218,8 @@ app.add_middleware(OriginGuard, allowed_origins=settings.cors_origins)
 # Throttle the credential endpoints. Added before CORS so the limit applies to
 # the request regardless of origin, and implemented as ASGI middleware so a
 # malformed body cannot slip past the counter (a route decorator runs only
-# after validation). Counters are per-process; see rate_limit.py.
+# after validation). Counters are shared across processes in production
+# (RATE_LIMIT_BACKEND=mongodb, shared_limits.py).
 app.add_middleware(
     RateLimitMiddleware,
     rules=build_credential_rules(settings),
@@ -246,8 +249,12 @@ app.add_middleware(
     # being told about by the 429 itself. Found by a Playwright journey; the
     # 387 jsdom tests stub `fetch` directly, so CORS filtering never applied
     # there and every one of them passed over a path that cannot work.
-    expose_headers=["Retry-After"],
+    expose_headers=["Retry-After", "X-Request-ID"],
 )
+
+# Outermost (added last): every response, including CORS rejections and 429s,
+# carries an X-Request-ID that also appears on every log line of the request.
+app.add_middleware(RequestIdMiddleware)
 
 UPLOAD_DIR = Path("uploads").resolve()
 UPLOAD_DIR.mkdir(parents=True, exist_ok=True)

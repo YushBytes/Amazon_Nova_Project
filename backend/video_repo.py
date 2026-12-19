@@ -929,3 +929,9 @@ def job_view(record: dict) -> dict:
         "updated_at": iso(updated),
         "completed_at": iso(completed),
     }
+
+
+async def count_in_state(state) -> int:
+    """How many jobs are in `state` (indexed on status)."""
+    col = await _collection()
+    return await col.count_documents({"status": getattr(state, "value", state)})

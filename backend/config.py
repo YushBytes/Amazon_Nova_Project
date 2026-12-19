@@ -665,6 +665,35 @@ INLINE_MODE = "inline"
 JOB_EXECUTION_MODES = frozenset({WORKER_MODE, INLINE_MODE})
 
 
+def load_max_queued_jobs() -> int:
+    """Backpressure (upgrade Phase 11): new analyses are refused with 503 while
+    this many jobs are already queued across all accounts."""
+    return _int_env("MAX_QUEUED_JOBS", 500, minimum=1)
+
+
+RATE_LIMIT_BACKENDS = ("memory", "mongodb")
+
+
+def load_rate_limit_backend() -> str:
+    """Where rate-limit counters live (upgrade Phase 11).
+
+    `mongodb` (production default): shared by every API process, atomic.
+    `memory` (development default): per process - limits multiply by the
+    process count. Production refuses `memory` unless explicitly accepted
+    with RATE_LIMIT_ALLOW_MEMORY_IN_PRODUCTION=true (a single-process host).
+    """
+    default = "mongodb" if is_production() else "memory"
+    value = (os.getenv("RATE_LIMIT_BACKEND") or default).strip().lower()
+    if value not in RATE_LIMIT_BACKENDS:
+        raise ConfigurationError("RATE_LIMIT_BACKEND must be memory or mongodb.")
+    if (value == "memory" and is_production()
+            and (os.getenv("RATE_LIMIT_ALLOW_MEMORY_IN_PRODUCTION") or "").lower() != "true"):
+        raise ConfigurationError(
+            "RATE_LIMIT_BACKEND=memory multiplies limits by the process count; use mongodb "
+            "in production, or set RATE_LIMIT_ALLOW_MEMORY_IN_PRODUCTION=true for one process.")
+    return value
+
+
 def load_job_execution_mode() -> str:
     """How an accepted analysis job gets executed.
 

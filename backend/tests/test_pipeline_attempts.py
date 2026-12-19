@@ -661,3 +661,29 @@ def test_a_cleanup_lost_to_a_dead_worker_is_finished_by_the_sweep(clip, fake_db,
     assert attempts == {1, 5}                     # newer unpublished rows stay reusable
     assert _record(vid)["cleanup_pending"] is False
     assert anyio.run(pipeline.sweep_superseded) == 0
+
+
+
+def test_a_full_global_queue_refuses_new_work_with_a_retry_hint(fake_db, fake_s3, monkeypatch):
+    """Phase 11 backpressure: 503 + Retry-After, nothing queued, no slot kept."""
+    from fastapi.testclient import TestClient
+
+    import app as app_module
+    from conftest import seed_finalized_video, session_headers
+
+    monkeypatch.setenv("MAX_QUEUED_JOBS", "2")
+    monkeypatch.setenv("JOB_EXECUTION_MODE", "worker")
+    config.reset_settings_cache()
+    pid = _project()
+    vids = [seed_finalized_video(OWNER, project_id=pid)["video_id"] for _ in range(3)]
+    for vid in vids[:2]:
+        anyio.run(pipeline.submit, vid)
+    with pytest.raises(pipeline.QueueFull):
+        anyio.run(pipeline.submit, vids[2])
+    alice = session_headers(fake_db, OWNER)
+    r = TestClient(app_module.app, raise_server_exceptions=False).post(
+        f"/videos/{vids[2]}/analysis", headers=alice)
+    assert r.status_code == 503 and r.json()["code"] == "queue_full"
+    assert r.headers["Retry-After"] == "60"
+    assert _record(vids[2])["status"] == "uploaded"
+    assert {s["video_id"] for s in fake_db["job_slots"].docs} == set(vids[:2])

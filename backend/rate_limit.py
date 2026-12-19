@@ -158,11 +158,26 @@ class RateLimitMiddleware:
         for item in limits_for_path:
             # The path is part of the key so login and signup budgets are
             # independent, and the identity is the client bucket.
-            if not self.limiter.hit(item, identity, path):
-                await self._reject(item, identity, path, scope, receive, send)
+            allowed, reset_at = await self._hit(item, identity, path)
+            if not allowed:
+                await self._reject(item, identity, path, scope, receive, send, reset_at)
                 return
 
         await self.app(scope, receive, send)
+
+    async def _hit(self, item: RateLimitItem, identity: str, path: str) -> tuple[bool, float | None]:
+        """Count one request in the configured store (upgrade Phase 11)."""
+        import config
+
+        if config.load_rate_limit_backend() == "mongodb":
+            try:
+                import shared_limits
+
+                return await shared_limits.hit(item, "addr", identity, path)
+            except Exception:
+                # Degraded, never unlimited: this process's own counter.
+                logger.warning("Shared rate limit unavailable; using the per-process limit")
+        return self.limiter.hit(item, identity, path), None
 
     async def _reject(
         self,
@@ -172,9 +187,11 @@ class RateLimitMiddleware:
         scope: Scope,
         receive: Receive,
         send: Send,
+        reset_at: float | None = None,
     ) -> None:
-        stats = self.limiter.get_window_stats(item, identity, path)
-        retry_after = max(1, int(round(stats.reset_time - time.time())))
+        if reset_at is None:
+            reset_at = self.limiter.get_window_stats(item, identity, path).reset_time
+        retry_after = max(1, int(round(reset_at - time.time())))
 
         # Log that a limit fired, with the path and a coarse reason only. The
         # request body (which holds the password) is never read here, and the
@@ -195,7 +212,7 @@ class RateLimitMiddleware:
                 "Retry-After": str(retry_after),
                 "X-RateLimit-Limit": str(item.amount),
                 "X-RateLimit-Remaining": "0",
-                "X-RateLimit-Reset": str(int(stats.reset_time)),
+                "X-RateLimit-Reset": str(int(reset_at)),
                 # Caches must never serve or store a throttling decision.
                 "Cache-Control": "no-store",
             },

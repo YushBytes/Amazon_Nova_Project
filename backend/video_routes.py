@@ -505,8 +505,10 @@ def _pipeline_error(exc: pipeline.PipelineError) -> ApiError:
     status = {
         "analysis_running": 409, "retry_limit": 429, "quota_exceeded": 429,
         "upload_not_complete": 409, "project_archived": 409, "source_unavailable": 409,
+        "queue_full": 503,
     }.get(exc.code, 409)
-    return ApiError(status, exc.code, str(exc))
+    headers = {"Retry-After": "60"} if exc.code == "queue_full" else None
+    return ApiError(status, exc.code, str(exc), headers=headers)
 
 
 def _allowed_extension(filename: str) -> str:

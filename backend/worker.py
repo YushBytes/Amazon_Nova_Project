@@ -487,8 +487,11 @@ def main(argv=None) -> int:
     parser.add_argument("--recovery-seconds", type=int, default=None)
     args = parser.parse_args(argv)
 
+    from observability import configure_logging
+
     logging.basicConfig(level=logging.INFO,
                         format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+    configure_logging()
 
     if not (os.getenv("MONGODB_URL") or "").strip():
         print("MONGODB_URL is not set. The job queue lives in MongoDB; point it at "

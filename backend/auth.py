@@ -408,6 +408,34 @@ def reset_account_throttle() -> None:
     _account_storage.reset()
 
 
+async def _account_allowed(limit, key: str) -> bool:
+    """Per-account failure budget, shared across processes in production."""
+    from config import load_rate_limit_backend
+
+    if load_rate_limit_backend() == "mongodb":
+        try:
+            import shared_limits
+
+            return await shared_limits.test(limit, "acct", key)
+        except Exception:
+            logger.warning("Shared account throttle unavailable; using the per-process limit")
+    return _account_limiter.test(limit, key)
+
+
+async def _account_failure(limit, key: str) -> None:
+    from config import load_rate_limit_backend
+
+    if load_rate_limit_backend() == "mongodb":
+        try:
+            import shared_limits
+
+            await shared_limits.hit(limit, "acct", key)
+            return
+        except Exception:
+            logger.warning("Shared account throttle unavailable; using the per-process limit")
+    _account_limiter.hit(limit, key)
+
+
 def _account_limit():
     return parse_limit(get_settings().login_failures_per_account.split(";")[0])
 
@@ -578,7 +606,7 @@ async def login(body: LoginRequest, response: Response):
     """
     key = _account_key(body.login)
     limit = _account_limit()
-    if not _account_limiter.test(limit, key):
+    if not await _account_allowed(limit, key):
         raise ApiError(429, "too_many_attempts",
                        "Too many attempts for this account. Wait a few minutes and try again.")
     try:
@@ -595,7 +623,7 @@ async def login(body: LoginRequest, response: Response):
 
     result = await check_password_async(body.password, user.get("password") if user else None)
     if not user or not result.ok or user.get("role") not in VALID_ROLES:
-        _account_limiter.hit(limit, key)
+        await _account_failure(limit, key)
         if user and result.ok:
             logger.error("Account has an unrecognised stored role; refusing login")
         raise ApiError(401, "invalid_credentials", "Incorrect email or password.")

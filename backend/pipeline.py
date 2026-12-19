@@ -102,6 +102,10 @@ class SourceUnavailable(PipelineError):
     code = "source_unavailable"
 
 
+class QueueFull(PipelineError):
+    code = "queue_full"
+
+
 # ---------------------------------------------------------------------------
 # Submission
 # ---------------------------------------------------------------------------
@@ -132,6 +136,21 @@ async def project_is_active(project_id: str | None, owner: str) -> bool:
 
 
 _PROJECT_PIN = object()
+
+
+async def _check_backpressure() -> None:
+    """Refuse new work while the global queue is full (upgrade Phase 11).
+
+    A soft bound: concurrent submissions can overshoot it by their count. The
+    per-account cap (job_slots) is the hard, atomic bound per tenant; this one
+    protects the workers as a whole and tells callers when to come back.
+    """
+    from config import load_max_queued_jobs
+
+    depth = await video_repo.count_in_state(JobState.QUEUED)
+    if depth >= load_max_queued_jobs():
+        raise QueueFull(
+            "NovaFlow is busy: too many analyses are waiting. Try again in a few minutes.")
 
 
 async def project_policy_pin(project_id: str | None, owner: str | None) -> dict | None:
@@ -192,6 +211,7 @@ async def submit(video_id: str, *, allow_retry: bool = True, enforce_quota: bool
         raise ProjectArchived("This project is archived. Restore it to analyse its videos.")
     pin = (policy_pin if policy_pin is not _PROJECT_PIN
            else await project_policy_pin(record.get("project_id"), owner))
+    await _check_backpressure()
 
     token = None
     if enforce_quota:

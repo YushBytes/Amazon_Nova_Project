@@ -637,12 +637,22 @@ class FakeCollection:
 
         return Result()
 
-    async def find_one_and_update(self, query, update, return_document=False, **_):
+    async def find_one_and_update(self, query, update, return_document=False, upsert=False, **_):
         for doc in self.docs:
             if self._matches(doc, query):
                 before = dict(doc)
                 _apply_update(doc, update)
                 return dict(doc) if return_document else before
+        if upsert:
+            # As MongoDB: start from the query's equality fields, then apply
+            # $setOnInsert and the update itself.
+            doc = {k: v for k, v in query.items()
+                   if not k.startswith("$") and not isinstance(v, dict)}
+            for key, value in update.get("$setOnInsert", {}).items():
+                _set_path(doc, key, value)
+            _apply_update(doc, update)
+            self.docs.append(doc)
+            return dict(doc) if return_document else None
         return None
 
     async def delete_one(self, query):
@@ -786,7 +796,7 @@ def fake_db(monkeypatch):
     # connection timeout rather than an assertion.
     for module_name in ("auth", "video_repo", "db_init", "remediation_repo",
                         "sessions", "project_repo", "frame_store", "job_slots",
-                        "policy_repo", "document_repo", "agent", "evaluation", "reports"):
+                        "policy_repo", "document_repo", "agent", "evaluation", "reports", "shared_limits"):
         if module_name in sys.modules:
             monkeypatch.setattr(
                 sys.modules[module_name], "get_database", _get_database, raising=False
