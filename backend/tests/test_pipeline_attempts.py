@@ -107,6 +107,13 @@ def _retire_slots(fake_db):
     return [d for d in fake_db["job_slots"].docs]
 
 
+def _account_slots(fake_db):
+    """The per-account pool; every account slot has a global twin (Phase 12)."""
+    import job_slots
+
+    return [d for d in fake_db["job_slots"].docs if d["owner"] != job_slots.GLOBAL_OWNER]
+
+
 # ---------------------------------------------------------------------------
 # the happy path
 # ---------------------------------------------------------------------------
@@ -479,7 +486,7 @@ def test_concurrent_submissions_never_exceed_the_cap(fake_db, fake_s3):
         return await asyncio.gather(*(one(v) for v in vids))
 
     assert sum(anyio.run(race)) == 3
-    assert len(fake_db["job_slots"].docs) == 3
+    assert len(_account_slots(fake_db)) == 3
 
 
 def test_a_stale_slot_is_reconciled(fake_db, fake_s3):
@@ -547,9 +554,9 @@ def test_a_submission_stalled_past_the_grace_cannot_over_admit(fake_db, fake_s3,
     anyio.run(pipeline.submit, c)
     real = job_slots.acquire
 
-    async def stalling(owner, video_id, limit):
-        token = await real(owner, video_id, limit)
-        if video_id == a:
+    async def stalling(owner, video_id, limit, token=None):
+        token = await real(owner, video_id, limit, token)
+        if video_id == a and owner != job_slots.GLOBAL_OWNER:
             _age_slots(fake_db, a)               # A's stall outlasts the grace...
             await pipeline.submit(d)             # ...and D reconciles its slot away
         return token
@@ -559,7 +566,7 @@ def test_a_submission_stalled_past_the_grace_cannot_over_admit(fake_db, fake_s3,
         anyio.run(pipeline.submit, a)
     active = [doc["video_id"] for doc in fake_db["videos"].docs if doc.get("status") == "queued"]
     assert sorted(active) == sorted([b, c, d])
-    assert len(fake_db["job_slots"].docs) == 3
+    assert len(_account_slots(fake_db)) == 3
     assert _record(a)["status"] == "uploaded"
 
 
@@ -593,7 +600,7 @@ def test_a_long_running_jobs_slot_is_never_revoked(fake_db, fake_s3):
     _age_slots(fake_db, minutes=600)
     with pytest.raises(pipeline.QuotaExceeded):
         anyio.run(pipeline.submit, vids[3])
-    assert len(fake_db["job_slots"].docs) == 3
+    assert len(_account_slots(fake_db)) == 3
 
 
 # ---------------------------------------------------------------------------

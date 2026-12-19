@@ -31,11 +31,21 @@ or the slot is revoked and the stalled submission is refused - never both.
 Terminal transitions clear `slot_token`, so a slot left behind after a job
 ended stays revocable. `RECONCILE_GRACE` only avoids revoking a slot that is
 seconds old and about to be used; correctness no longer depends on it.
+
+GLOBAL POOL (upgrade Phase 12)
+------------------------------
+`MAX_QUEUED_JOBS` is the same mechanism under the reserved owner
+`GLOBAL_OWNER`: a submission takes an account slot AND a global slot with the
+SAME token, so one `slot_token` on the video fences both, and `release` frees
+both. Acquisition reads a pool once (occupied slots, then stale holders and
+their videos in one query each), so a full pool of hundreds of slots costs a
+few queries, not one per slot.
 """
 
 from __future__ import annotations
 
 import logging
+import random
 import uuid
 from datetime import datetime, timedelta, timezone
 
@@ -46,6 +56,8 @@ from db import get_database
 logger = logging.getLogger(__name__)
 
 COLLECTION = "job_slots"
+# Reserved owner for the global pool. Account keys never contain a NUL byte.
+GLOBAL_OWNER = "\x00global"
 
 # Optimisation only (see the module docstring): fresher slots are left alone
 # so an in-flight submission is not needlessly refused.
@@ -106,15 +118,49 @@ async def _revoke(holder: dict) -> bool:
             if await database["videos"].find_one({"video_id": video_id}) is not None:
                 return False
     col = await _collection()
-    deleted = await col.delete_one({"_id": holder["_id"], "token": token})
-    if getattr(deleted, "deleted_count", 0) == 1:
+    # The video is now fenced against this token, so its twin in the other
+    # pool (account <-> global) is just as dead: free both.
+    query = {"video_id": video_id, "token": token} if token and video_id else {"_id": holder["_id"]}
+    deleted = await col.delete_many(query)
+    if getattr(deleted, "deleted_count", 0) >= 1:
         logger.info("Freed a stale analysis slot")
         return True
     return False
 
 
-async def acquire(owner: str, video_id: str, limit: int) -> str:
+async def _reclaim(col, owner: str) -> list[int]:
+    """Revoke stale holders in `owner`'s pool; return the slots freed.
+
+    A holder whose job still carries its token is running and is skipped,
+    decided from ONE batched read of the holders' video records.
+    """
+    cutoff = datetime.now(timezone.utc) - RECONCILE_GRACE
+    holders = []
+    async for holder in col.find({"owner": owner}):
+        acquired = _aware(holder.get("acquired_at"))
+        if acquired is None or acquired <= cutoff:
+            holders.append(holder)
+    if not holders:
+        return []
+    database = await get_database()
+    held = set()
+    async for video in database["videos"].find(
+            {"video_id": {"$in": [h.get("video_id") for h in holders]}}):
+        held.add((video.get("video_id"), video.get("slot_token")))
+    freed = []
+    for holder in holders:
+        if (holder.get("video_id"), holder.get("token")) in held:
+            continue
+        if await _revoke(holder):
+            freed.append(int(holder["slot"]))
+    return freed
+
+
+async def acquire(owner: str, video_id: str, limit: int, token: str | None = None) -> str:
     """Take a free slot for `video_id`; return its token. Idempotent per video.
+
+    `token` lets a second pool (the global one) share the account slot's
+    token, so the job's single `slot_token` fences both.
 
     Raises:
         QuotaExceeded: every slot is held by a job that may still use it.
@@ -125,16 +171,15 @@ async def acquire(owner: str, video_id: str, limit: int) -> str:
     if existing is not None and existing.get("token"):
         return str(existing["token"])
 
-    token = uuid.uuid4().hex
-    for reconcile in (False, True):
-        for slot in range(limit):
-            if reconcile:
-                holder = await col.find_one({"owner": owner, "slot": slot})
-                acquired = _aware(holder.get("acquired_at")) if holder else None
-                fresh = acquired is not None and acquired > datetime.now(timezone.utc) - RECONCILE_GRACE
-                if holder is None or fresh or not await _revoke(holder):
-                    if holder is not None:
-                        continue
+    token = token or uuid.uuid4().hex
+    occupied = set()
+    async for doc in col.find({"owner": owner}):
+        occupied.add(int(doc["slot"]))
+    free = [s for s in range(limit) if s not in occupied]
+    random.shuffle(free)  # concurrent submitters rarely race for one slot
+    for reclaim in (False, True):
+        candidates = [s for s in await _reclaim(col, owner) if s < limit] if reclaim else free
+        for slot in candidates:
             try:
                 await col.insert_one(
                     {"owner": owner, "slot": slot, "video_id": video_id, "token": token,
@@ -142,7 +187,7 @@ async def acquire(owner: str, video_id: str, limit: int) -> str:
                 )
                 return token
             except DuplicateKeyError:
-                continue
+                continue  # another submission took it first
     raise QuotaExceeded(limit)
 
 
@@ -151,10 +196,10 @@ async def release(owner: str | None, video_id: str, token: str | None = None) ->
     col = await _collection()
     query: dict = {"video_id": video_id}
     if owner:
-        query["owner"] = owner
+        query["owner"] = {"$in": [owner, GLOBAL_OWNER]}
     if token:
         query["token"] = token
     await col.delete_many(query)
 
 
-__all__ = ("COLLECTION", "QuotaExceeded", "RECONCILE_GRACE", "acquire", "ensure_indexes", "release")
+__all__ = ("COLLECTION", "GLOBAL_OWNER", "QuotaExceeded", "RECONCILE_GRACE", "acquire", "ensure_indexes", "release")

@@ -219,9 +219,9 @@ async def test_the_slot_fence_holds_on_the_real_driver_past_the_grace(real_db, m
     await pipeline.submit(vids[2])
     real = job_slots.acquire
 
-    async def stalling(owner, video_id, limit):
-        token = await real(owner, video_id, limit)
-        if video_id == vids[0]:
+    async def stalling(owner, video_id, limit, token=None):
+        token = await real(owner, video_id, limit, token)
+        if video_id == vids[0] and owner != job_slots.GLOBAL_OWNER:
             await real_db["job_slots"].update_many(
                 {"video_id": vids[0]},
                 {"$set": {"acquired_at": datetime.now(timezone.utc) - timedelta(minutes=5)}},
@@ -234,7 +234,9 @@ async def test_the_slot_fence_holds_on_the_real_driver_past_the_grace(real_db, m
         await pipeline.submit(vids[0])
     queued = await real_db["videos"].count_documents({"status": "queued"})
     assert queued == 3
-    assert await real_db["job_slots"].count_documents({}) == 3
+    assert await real_db["job_slots"].count_documents({"owner": "alice"}) == 3
+    # The refused submission kept no global slot either.
+    assert await real_db["job_slots"].count_documents({"owner": job_slots.GLOBAL_OWNER}) == 3
 
 
 async def test_policy_publish_is_exclusive_and_versions_are_immutable_on_the_real_driver(real_db):
@@ -318,3 +320,52 @@ async def test_shared_rate_limits_count_concurrent_requests_exactly_on_the_real_
     results = await asyncio.gather(*(shared_limits.hit(item, "addr", "client", "/auth/login")
                                      for _ in range(30)))
     assert sum(1 for allowed, _ in results if allowed) == 10
+
+
+# ---------------------------------------------------------------------------
+# MAX_QUEUED_JOBS across separate OS processes (upgrade Phase 12)
+# ---------------------------------------------------------------------------
+
+_SUBMIT_RACER = textwrap.dedent('''
+    import asyncio, json, os, sys
+    sys.path.insert(0, os.environ["BACKEND"])
+    import pipeline
+    async def main():
+        async def one(vid):
+            try:
+                await pipeline.submit(vid)
+                return vid
+            except pipeline.QueueFull:
+                return None
+        won = await asyncio.gather(*(one(v) for v in json.loads(os.environ["VIDS"])))
+        print(json.dumps([v for v in won if v]))
+    asyncio.run(main())
+''')
+
+
+async def test_the_global_queue_bound_holds_across_separate_api_processes(mongo_url, real_db):
+    """Four processes submit twelve jobs of twelve different accounts, so no
+    per-account cap applies, against MAX_QUEUED_JOBS=5. The count-then-insert
+    check this replaced admitted more; the global slot pool must admit five."""
+    import job_slots
+
+    vids = [f"vid_{n:016x}" for n in range(12)]
+    for n, vid in enumerate(vids):
+        await _video(owner=f"acct{n:02d}", vid=vid)
+    env = {**os.environ, "BACKEND": str(BACKEND), "MONGODB_URL": mongo_url,
+           "MONGODB_DB_NAME": _parse_db_name(mongo_url), "MAX_QUEUED_JOBS": "5",
+           "JOB_EXECUTION_MODE": "worker"}
+    processes = [subprocess.Popen([sys.executable, "-c", _SUBMIT_RACER],
+                                  env={**env, "VIDS": json.dumps(vids[p::4])},
+                                  stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+                 for p in range(4)]
+    winners = []
+    for process in processes:
+        out, err = await asyncio.to_thread(process.communicate, timeout=90)
+        assert process.returncode == 0, err
+        winners += json.loads(out.strip().splitlines()[-1])
+    assert len(winners) == 5, winners
+    assert await real_db["videos"].count_documents({"status": "queued"}) == 5
+    assert await real_db["job_slots"].count_documents({"owner": job_slots.GLOBAL_OWNER}) == 5
+    # Every refused submission gave its account slot back.
+    assert await real_db["job_slots"].count_documents({"owner": {"$ne": job_slots.GLOBAL_OWNER}}) == 5
