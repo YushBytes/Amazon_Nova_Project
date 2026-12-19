@@ -203,7 +203,8 @@ async def initialize_database(*, strict: bool = False) -> dict[str, bool]:
     for step, module_name in (("session_indexes", "sessions"), ("project_indexes", "project_repo"),
                               ("policy_indexes", "policy_repo"),
                               ("document_indexes", "document_repo"),
-                              ("agent_indexes", "agent")):
+                              ("agent_indexes", "agent"),
+                              ("report_indexes", "reports")):
         try:
             results[step] = True
             await __import__(module_name).ensure_indexes(database)

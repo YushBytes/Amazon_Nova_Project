@@ -21,6 +21,24 @@ export interface AccountResponse {
   created_at: string | null;
 }
 
+export interface AnalyticsUsage {
+  provider_calls: number;
+  input_tokens?: number | null;
+  output_tokens?: number | null;
+  videos_without_token_counts: number;
+}
+
+export interface AnalyticsView {
+  start: string;
+  end: string;
+  timezone: string;
+  videos_analysed: number;
+  per_day: Array<DayCount>;
+  findings_by_category: Record<string, number>;
+  findings_by_severity: SeverityCounts;
+  usage: AnalyticsUsage;
+}
+
 export interface ApproveBody {
   action_hash: string;
 }
@@ -96,9 +114,20 @@ export interface ClipResult {
   false_negatives: Array<Miss>;
 }
 
+export interface CostEstimate {
+  basis: string;
+  estimated_usd?: number | null;
+}
+
 export interface CostView {
   basis: "operator_prices" | "unknown";
   estimated_usd?: number | null;
+}
+
+export interface DayCount {
+  date: string;
+  analysed: number;
+  findings: number;
 }
 
 export interface DecisionRequest {
@@ -446,6 +475,96 @@ export interface ProposalCreate {
   detection_index: number;
 }
 
+export interface ReportList {
+  items: Array<ReportSummary>;
+}
+
+export interface ReportProject {
+  project_id: string;
+  name: string;
+  policy?: ProjectPolicy | null;
+}
+
+export interface ReportRuleCheck {
+  rule_id: string;
+  status: string;
+}
+
+export interface ReportSampling {
+  profile?: string | null;
+  fixed?: number | null;
+  scene?: number | null;
+  max_gap_seconds?: number | null;
+}
+
+export interface ReportSummary {
+  report_id: string;
+  generated_at: string;
+  content_sha256: string;
+  videos: number;
+  analysed: number;
+  findings: number;
+}
+
+export interface ReportTotals {
+  videos?: number;
+  analysed?: number;
+  findings?: number;
+  provider_calls?: number;
+  input_tokens?: number;
+  output_tokens?: number;
+  verified_corrections?: number;
+  test_provider_results?: number;
+  tokens_known: boolean;
+  estimated_cost_usd?: number | null;
+}
+
+export interface ReportUsage {
+  provider_calls?: number | null;
+  input_tokens?: number | null;
+  output_tokens?: number | null;
+}
+
+export interface ReportVideo {
+  video_id: string;
+  filename: string;
+  status: string;
+  published_attempt?: number | null;
+  published_at?: string | null;
+  provider?: string | null;
+  is_test_provider: boolean;
+  model_id?: string | null;
+  prompt_version?: string | null;
+  policy_version?: string | null;
+  policy_name?: string | null;
+  duration_seconds?: number | null;
+  frames_analyzed?: number | null;
+  sampling?: ReportSampling | null;
+  findings: number;
+  findings_by_category: Record<string, number>;
+  findings_by_severity: SeverityCounts;
+  rule_checks: Array<ReportRuleCheck>;
+  remediations: Record<string, number>;
+  verified_corrections: number;
+  usage?: ReportUsage | null;
+  cost: CostEstimate;
+}
+
+export interface ReportView {
+  report_id: string;
+  project_id: string;
+  generated_at: string;
+  content_sha256: string;
+  schema_version: string;
+  project: ReportProject;
+  videos: Array<ReportVideo>;
+  totals: ReportTotals;
+  findings_by_category: Record<string, number>;
+  findings_by_severity: SeverityCounts;
+  truncated: boolean;
+  limitations: string;
+}
+
 export interface ResultPolicyView {
   policy_id: string;
   version: number;
@@ -552,6 +671,13 @@ export interface SessionResponse {
   user: AccountResponse;
   csrf_token: string;
   expires_at: string;
+}
+
+export interface SeverityCounts {
+  high: number;
+  medium: number;
+  low: number;
+  unreported: number;
 }
 
 export interface SignupRequest {
