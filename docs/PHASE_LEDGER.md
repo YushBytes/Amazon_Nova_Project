@@ -17,8 +17,9 @@ Evidence labels follow CLAUDE.md §11.6.
 | 6 Agentic AI architecture | **Accepted locally** (ADR 0012) | `22c8539` | All nine hosted jobs green: CI 50411292082, Security 50411292046 |
 | 7 Advanced multimodal intelligence | **Accepted locally** for adaptive sampling and audio activity (ADR 0013); OCR and transcription **blocked** (owner) | `6199baf` | All nine hosted jobs green: CI 50413615504, Security 50413615554 |
 | 8 Intelligent video remediation | **Accepted locally** (ADR 0014); generated images **blocked** (Nova Canvas paid and unverified) | `fc2880f` | All nine hosted jobs green: CI 50420008180, Security 50420008074 (`eaa991d`/`8b5e1b4` exposed a post-publish cleanup leak; fixed with a `cleanup_pending` sweep) |
-| 9 AI verification and evaluation | **Implemented and locally verified** (ADR 0015); real-model evaluation **blocked** (spend); pending push | - | Below |
-| 10-13 | Not started | - | `PROMPTS.md` |
+| 9 AI verification and evaluation | **Accepted locally** (ADR 0015); real-model evaluation **blocked** (spend) | `af2b8e2` | All nine hosted jobs green: CI 50423077953, Security 50423077948 |
+| 10 Reporting and analytics | **Implemented and locally verified** (ADR 0016); pending push | - | Below |
+| 11-13 | Not started | - | `PROMPTS.md` |
 
 ## Phase 3 - current evidence (local, 2026-12-19, after the Checkpoint B review)
 
@@ -116,6 +117,16 @@ Review items and their resolutions: `docs/DEVELOPMENT_STATE.md`.
   numbers, not a model benchmark (`test_evaluation.py`, 10).
 - Backend 1550 passed with mongo; Vitest 255; real-backend Playwright 38
   (evaluation dashboard; verdict evidence in the correction journey).
+
+## Phase 10 - evidence (local, 2026-12-19)
+
+- `test_reports.py` (16): exact aggregation against seeded results, snapshot
+  immutability and hashing, CSV formula escaping and no tokens, privacy,
+  UTC day bucketing and range limits, bounds.
+- Real-backend journey: analyse -> generate report -> CSV downloaded by the
+  browser and inspected -> analytics table, axe clean.
+- Backend 1566 passed (mongo), 93%; Vitest 260; mocked Playwright 56 + 2
+  device skips; real-backend Playwright 39.
 
 ## Outstanding blockers (all phases)
 

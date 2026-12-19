@@ -25,9 +25,11 @@ settings or visibility, history rewrites.
 - **Phase 8:** accepted locally; all nine hosted jobs green on `fc2880f`
   (CI 50420008180, Security 50420008074). Known debt: remediation routes
   return untyped dicts (client validates at runtime).
-- **Phase 9:** implemented and verified locally (ADR 0015); committing now.
-- **Next action:** after Phase 9 CI, Phase 10 (reporting and analytics) from
-  PROMPTS.md.
+- **Phase 9:** accepted locally; all nine hosted jobs green on `af2b8e2`
+  (CI 50423077953, Security 50423077948).
+- **Phase 10:** implemented and verified locally (ADR 0016); committing now.
+- **Next action:** after Phase 10 CI, Phase 11 (security, scalability,
+  reliability) from PROMPTS.md.
 
 ## Phase 5 plan (RAG and document intelligence) - decided 2026-12-19
 

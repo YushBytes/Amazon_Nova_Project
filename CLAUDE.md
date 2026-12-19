@@ -268,7 +268,7 @@ Use the venv interpreter for the backend. Frontend commands (Node
 ```bash
 npm ci
 npm run lint && npm run format:check && npm run typecheck
-npm test                        # Vitest: 255 tests (upgrade Phase 9)
+npm test                        # Vitest: 260 tests (upgrade Phase 10)
 npm run test:e2e                # Playwright, backend MOCKED: 56 passed, 2 skipped (device-specific)
 npm run test:e2e:integration    # Playwright vs the REAL backend: 32 passed - Phase 3 adds Moto, the
                                 #   fixture provider and worker processes (README walkthrough env) (API on :8000 with
@@ -287,6 +287,10 @@ uv pip sync -p .venv/Scripts/python.exe backend/requirements-dev.lock
 #   or without uv: ./.venv/Scripts/python.exe -m pip install --require-hashes -r backend/requirements-dev.lock
 
 # Backend tests — measured 2026-12-13 (upgrade Phase 1 backend corrections):
+#   UPGRADE PHASE 10 (2026-12-19): with a disposable mongo:7 AND
+#   NOVAFLOW_REQUIRE_INTEGRATION=1 1566 passed, 0 skipped, 93% coverage.
+#   ⚠ Restart `next start` after `npm run build`: a running server keeps
+#   the old chunk manifest and changed pages fail to load.
 #   UPGRADE PHASE 9 (2026-12-19): with a disposable mongo:7 AND
 #   NOVAFLOW_REQUIRE_INTEGRATION=1 1550 passed, 0 skipped.
 #   UPGRADE PHASE 8 (2026-12-19): with a disposable mongo:7 AND
@@ -952,6 +956,13 @@ matching uses rule id / category, the exact window and IoU. `evaluation.py`
 + `evaluation/dataset-v1.json` (CLI only; `--allow-billing` for a paid
 provider); read-only `/evaluations`. **Never** publish scripted-provider
 metrics as model accuracy, never show 0% for an undefined ratio.
+
+### 11.0.10 Upgrade Phase 10 (2026-12-19) - reports and analytics
+
+ADR 0016. `reports.py` / `report_routes.py`: immutable hashed snapshots,
+UTC-day analytics (<= 366 days, <= 200 videos), formula-safe CSV, print to
+PDF. **Never** show unknown usage or cost as zero, never call a report a
+certification, never put a media token in an export.
 
 ### 11.1 Vertical-slice development
 

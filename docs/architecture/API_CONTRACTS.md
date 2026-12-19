@@ -249,3 +249,13 @@ Runs are created only by `python evaluation.py`. Remediation `verification`
 evidence gains provenance fields (policy versions, attempts, window, covered
 timestamps) and new inconclusive outcomes (policy changed, window not
 examined).
+
+## 13. Additions in upgrade Phase 10 (reports and analytics, ADR 0016)
+
+| Method | Path | Purpose |
+| :-- | :-- | :-- |
+| POST | `/projects/{p}/reports` | Immutable snapshot with `content_sha256` (409 `report_limit`) |
+| GET | `/projects/{p}/reports` | Latest 50 snapshots |
+| GET | `/reports/{r}` | One snapshot |
+| GET | `/reports/{r}/export.csv` | Formula-injection-safe CSV, `no-store` |
+| GET | `/projects/{p}/analytics?start=&end=` | UTC days, at most 366 (422 `invalid_range`) |
