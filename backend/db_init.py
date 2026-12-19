@@ -24,6 +24,7 @@ to slip in here. See `docs/SECURITY_OPERATIONS.md`.
 
 from __future__ import annotations
 
+import inspect
 import logging
 
 from db import get_database
@@ -63,6 +64,8 @@ async def find_duplicate_username_counts(database=None) -> dict[str, int]:
     extra = 0
     try:
         cursor = collection.aggregate(pipeline)
+        if inspect.isawaitable(cursor):     # PyMongo async: a coroutine
+            cursor = await cursor
         async for row in cursor:
             groups += 1
             extra += int(row.get("count", 1)) - 1
@@ -204,7 +207,8 @@ async def initialize_database(*, strict: bool = False) -> dict[str, bool]:
                               ("policy_indexes", "policy_repo"),
                               ("document_indexes", "document_repo"),
                               ("agent_indexes", "agent"),
-                              ("report_indexes", "reports")):
+                              ("report_indexes", "reports"),
+                              ("rate_limit_indexes", "shared_limits")):
         try:
             results[step] = True
             await __import__(module_name).ensure_indexes(database)

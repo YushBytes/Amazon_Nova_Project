@@ -32,7 +32,6 @@ DIRECT_DEPENDENCIES = {
     "pydantic": "pydantic",
     "pyjwt": "jwt",
     "boto3": "boto3",
-    "motor": "motor",
     "pymongo": "pymongo",
     "ffmpeg-python": "ffmpeg",
     "python-dotenv": "dotenv",

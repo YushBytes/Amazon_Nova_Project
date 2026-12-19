@@ -17,6 +17,7 @@ anyio==4.16.0 \
     --hash=sha256:c66ae634e0b8228396b801741beb3294326d4b6102f7bba4041c0dfb58c29026
     # via
     #   -c requirements-dev.lock
+    #   fastapi
     #   httpx
     #   httpx2
     #   mcp
@@ -304,9 +305,9 @@ docstring-parser==0.18.0 \
     # via
     #   -c requirements-dev.lock
     #   strands-agents
-fastapi==0.146.0 \
-    --hash=sha256:0eb9985a7d5bb11ce9a962d4b65e0cf1a2e13d6aca2e14da57bc526370e26748 \
-    --hash=sha256:e96047fc353ff43f7fda069c3578a7d94902a762d9aca2e065f7f801abd91a49
+fastapi==0.168.3 \
+    --hash=sha256:8e53f25ff06f116f30b2478938bce798b8456b2c0ae0d3ef91939ae423226fcb \
+    --hash=sha256:cf94ae7ed632d1aefcd67c57367eef87550e553be913298775648f731fcc6c02
     # via
     #   -c requirements-dev.lock
     #   -r requirements.txt
@@ -406,12 +407,6 @@ mcp-types==2.3.0 \
     # via
     #   -c requirements-dev.lock
     #   mcp
-motor==3.7.1 \
-    --hash=sha256:27b4d46625c87928f331a6ca9d7c51c2f518ba0e270939d395bc1ddc89d64526 \
-    --hash=sha256:8a63b9049e38eeeb56b4fdd57c3312a6d1f25d01db717fe7d82222393c410298
-    # via
-    #   -c requirements-dev.lock
-    #   -r requirements.txt
 opentelemetry-api==1.46.1 \
     --hash=sha256:070965952c8c5c5fe4784b19c1a413aaa9d4f9e0651bc3cbac4aa8a74888acd9 \
     --hash=sha256:d1250d198381c8e55dc42239e073a9c413cd4149281419971ab766f9e8e2e4b5
@@ -695,7 +690,6 @@ pymongo==4.19.0 \
     # via
     #   -c requirements-dev.lock
     #   -r requirements.txt
-    #   motor
 pypdf==7.4.1 \
     --hash=sha256:0704ea479dc0c794e559dfc90fa0855abf13b92dc3a8c67ceef09b77b822391a \
     --hash=sha256:b4bea2fabd23f45eb2857fa96260314b8303e65d9d2e616b73f7ab81147724b8

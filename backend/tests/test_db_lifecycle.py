@@ -42,7 +42,7 @@ class _FakeMotorClient:
     def __getitem__(self, name):
         return ("database", name, id(self))
 
-    def close(self):
+    async def close(self):          # PyMongo async: close() is a coroutine
         self.closed = True
 
 
@@ -50,7 +50,7 @@ class _FakeMotorClient:
 def fake_client(monkeypatch):
     """Use the fake client class, and leave the module's cache as found."""
     _FakeMotorClient.instances = []
-    monkeypatch.setattr(db_module, "AsyncIOMotorClient", _FakeMotorClient)
+    monkeypatch.setattr(db_module, "AsyncMongoClient", _FakeMotorClient)
     monkeypatch.setattr(db_module, "db", db_module.Database())
     yield _FakeMotorClient
 
@@ -68,12 +68,18 @@ def test_a_new_event_loop_gets_a_new_client(fake_client):
 
 
 def test_a_closed_loops_client_is_released_on_the_next_request(fake_client):
-    """A client whose loop has closed must be released, not leak its pool."""
+    """A client whose loop has closed is released and never reused.
+
+    Upgrade Phase 11 (PyMongo async): its close() is a coroutine and cannot
+    run on the dead loop, so the client is forgotten rather than closed; only
+    the development inline mode creates short-lived loops at all.
+    """
     anyio.run(db_module.get_database)
     anyio.run(db_module.get_database)
 
     old, new = fake_client.instances
-    assert old.closed is True
+    assert old is not new
+    assert db_module.db.open_count() == 1          # the dead loop's client is gone
     assert new.closed is False
 
 

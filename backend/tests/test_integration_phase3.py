@@ -29,7 +29,7 @@ REQUIRED = os.getenv("NOVAFLOW_REQUIRE_INTEGRATION") == "1"
 BACKEND = Path(__file__).resolve().parent.parent
 OWNED = ("videos", "projects", "analysis_frames", "job_slots", "worker_heartbeats",
          "sessions", "users", "policies", "policy_versions", "documents",
-         "document_chunks", "agent_runs")
+         "document_chunks", "agent_runs", "rate_limits")
 
 
 @pytest.fixture(scope="module")
@@ -46,15 +46,15 @@ def mongo_url() -> str:
 @pytest.fixture
 async def real_db(mongo_url, monkeypatch):
     """The application's get_database, pointed at the verified test database."""
-    import motor.motor_asyncio
+    from pymongo import AsyncMongoClient
 
     import db as db_module
 
-    client = motor.motor_asyncio.AsyncIOMotorClient(mongo_url, serverSelectionTimeoutMS=3000)
+    client = AsyncMongoClient(mongo_url, serverSelectionTimeoutMS=3000)
     try:
         await client.admin.command("ping")
     except Exception as exc:
-        client.close()
+        await client.close()
         if REQUIRED:
             pytest.fail(f"MongoDB at {TEST_URL_VAR} is unreachable: {type(exc).__name__}")
         pytest.skip(f"MongoDB unreachable: {type(exc).__name__}")
@@ -67,7 +67,7 @@ async def real_db(mongo_url, monkeypatch):
 
     monkeypatch.setattr(db_module, "get_database", _get_database)
     for module_name in ("auth", "video_repo", "db_init", "sessions", "project_repo",
-                        "frame_store", "job_slots", "policy_repo", "document_repo", "agent"):
+                        "frame_store", "job_slots", "policy_repo", "document_repo", "agent", "shared_limits"):
         module = sys.modules.get(module_name) or __import__(module_name)
         monkeypatch.setattr(module, "get_database", _get_database, raising=False)
     try:
@@ -75,7 +75,7 @@ async def real_db(mongo_url, monkeypatch):
     finally:
         for name in OWNED:
             await database[name].drop()
-        client.close()
+        await client.close()
 
 
 async def _video(owner="alice", vid="vid_0000aaaa", **extra):
@@ -305,3 +305,16 @@ async def test_concurrent_approvals_of_one_step_have_one_winner_on_the_real_driv
     assert sum(r is not None for r in results) == 1
     stored = await real_db["agent_runs"].find_one({"run_id": run["run_id"]})
     assert stored["state"] == "queued" and stored["revision"] == 2
+
+
+async def test_shared_rate_limits_count_concurrent_requests_exactly_on_the_real_driver(real_db):
+    """Phase 11: 30 concurrent requests against a limit of 10 - exactly 10 pass."""
+    from limits import parse
+
+    import shared_limits
+
+    await shared_limits.ensure_indexes(real_db)
+    item = parse("10/minute")
+    results = await asyncio.gather(*(shared_limits.hit(item, "addr", "client", "/auth/login")
+                                     for _ in range(30)))
+    assert sum(1 for allowed, _ in results if allowed) == 10

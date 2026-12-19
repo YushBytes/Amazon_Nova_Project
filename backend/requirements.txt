@@ -16,7 +16,7 @@
 # regardless of this package.
 
 # --- web framework ---
-fastapi==0.146.0
+fastapi==0.168.3
 uvicorn==0.54.0
 # Required by FastAPI to parse multipart/form-data. app.py's /upload-reel uses
 # UploadFile = File(...), which raises at request time without this.
@@ -56,7 +56,8 @@ boto3==1.43.114
 # The `gridfs` and `bson` modules pymongo also provides are no longer imported
 # by anything: their only users were the orphaned MongoDB/GridFS pipeline
 # removed in Phase 5.
-motor==3.7.1
+# Upgrade Phase 11: motor removed - db.py uses PyMongo's native AsyncMongoClient
+# (Motor is deprecated upstream in its favour). pymongo is pinned below/above.
 pymongo==4.19.0
 # 2.9.2 fixes GHSA-vvf4-9x63-8xvv (zone-file WKS parsing); pymongo needs >=2.7,<3.
 dnspython==2.9.2

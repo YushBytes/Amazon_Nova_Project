@@ -131,15 +131,15 @@ async def motor_db(mongo_url):
     cost is one client per test, which is irrelevant at this scale and buys
     stronger isolation: each test starts from dropped collections.
     """
-    motor = pytest.importorskip("motor.motor_asyncio")
+    from pymongo import AsyncMongoClient
 
     db_name = _parse_db_name(mongo_url)
 
-    client = motor.AsyncIOMotorClient(mongo_url, serverSelectionTimeoutMS=2000)
+    client = AsyncMongoClient(mongo_url, serverSelectionTimeoutMS=2000)
     try:
         await client.admin.command("ping")
     except Exception as exc:  # pragma: no cover - environment dependent
-        client.close()
+        await client.close()
         pytest.skip(
             f"MongoDB at {TEST_URL_VAR} is not reachable: {type(exc).__name__}"
         )
@@ -158,7 +158,7 @@ async def motor_db(mongo_url):
         # `finally` so a failing test still leaves the database clean for the
         # next one and still closes its client.
         await clean()
-        client.close()
+        await client.close()
 
 
 @pytest.fixture
@@ -526,6 +526,7 @@ async def test_initialize_database_against_a_real_server(patched_db):
         "document_indexes": True,
         "agent_indexes": True,
         "report_indexes": True,
+        "rate_limit_indexes": True,
         "user_index": True,
         "pipeline_indexes": True,
         "frame_indexes": True,
@@ -836,8 +837,9 @@ def real_get_database(mongo_url, monkeypatch):
     monkeypatch.setattr(db_module, "DATABASE_NAME", _parse_db_name(mongo_url))
     monkeypatch.setattr(db_module, "db", db_module.Database())
     yield db_module
-    for client in list(db_module.db._clients.values()):
-        client.close()
+    # Each client belongs to an anyio.run loop that has already closed; its
+    # sockets went with it, and an async close cannot run on a closed loop.
+    db_module.db._clients.clear()
 
 
 def test_real_get_database_survives_separate_event_loops(real_get_database):
