@@ -287,6 +287,8 @@ uv pip sync -p .venv/Scripts/python.exe backend/requirements-dev.lock
 #   or without uv: ./.venv/Scripts/python.exe -m pip install --require-hashes -r backend/requirements-dev.lock
 
 # Backend tests — measured 2026-12-13 (upgrade Phase 1 backend corrections):
+#   UPGRADE PHASE 12 (2026-12-19): with a disposable mongo:7 AND
+#   NOVAFLOW_REQUIRE_INTEGRATION=1 1577 passed, 0 skipped, 0 warnings.
 #   UPGRADE PHASE 11 (2026-12-19): with a disposable mongo:7 AND
 #   NOVAFLOW_REQUIRE_INTEGRATION=1 1574 passed, 0 skipped, 0 warnings, 92%.
 #   UPGRADE PHASE 10 (2026-12-19): with a disposable mongo:7 AND
@@ -976,6 +978,20 @@ Motor -> PyMongo async, FastAPI 0.168.3, `loadcheck.py` with recorded
 p50/p95/p99 and a fault test. ESLint 10 kept (supported); its peer mismatch
 is upstream. **Never** store a raw IP or login in a limiter key, never let a
 limiter outage mean "no limit", never log payloads.
+
+### 11.0.12 Upgrade Phase 12 (2026-12-19) - deployment (local only)
+
+ADR 0018, `docs/operations/DEPLOYMENT.md`. `compose.yaml` (local stack,
+loopback ports, Moto + fixture provider - both refused in production),
+`compose.test.yaml` (real-backend browser suite against the containers),
+`scripts/compose_smoke.py` (kill/recover/persist). `S3_PUBLIC_ENDPOINT_URL`
+(dev only). `MAX_QUEUED_JOBS` is now an atomic global pool in `job_slots`
+(shares the account slot's token; `release` frees both). Playwright's
+webServer is `e2e/web-server.mjs`, which HOLDS :3000 while building - never
+go back to `npm run build && npm run start` there (it served HTTP 500 from a
+half-rebuilt `.next` and caused the intermittent landing failures).
+**Live deployment is blocked**: owner authorization, a spend ceiling (now
+$0) and credential rotation/revocation.
 
 ### 11.1 Vertical-slice development
 

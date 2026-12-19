@@ -16,9 +16,13 @@
    Verified: 30 concurrent requests against 10/minute on real MongoDB -> 10.
 2. **Backpressure.** `pipeline.submit` refuses new analyses with 503
    `queue_full` and `Retry-After: 60` while `MAX_QUEUED_JOBS` (default 500)
-   jobs are queued globally; checked before a slot is taken. Soft bound
-   (concurrent submits can overshoot by their count); the per-account slot cap
-   stays the hard atomic bound.
+   analyses are queued OR running. **Amended in upgrade Phase 12:** the
+   Phase 11 check was a count followed by an insert, and a cross-process test
+   on real MongoDB showed it admitted 12 of 12 concurrent submissions against
+   a bound of 5. It is now a global pool in `job_slots` (unique index, same
+   token as the account slot, freed together): the same test admits exactly
+   5, and refused submissions keep no slot. System-initiated re-analysis
+   (`enforce_quota=False`, verification of a correction) is not counted.
 3. **Observability.** `X-Request-ID` on every response (a safe incoming id is
    kept; anything else replaced), attached to every log record;
    `LOG_FORMAT=json` emits one JSON object per line (time, level, logger,
@@ -34,6 +38,29 @@
    - ESLint stays on 10.17.0 (supported). ESLint 9 would satisfy the peer
      ranges of Next's bundled plugins but is out of support; the mismatch is
      upstream (plugins not yet declaring ESLint 10) and lint runs cleanly.
+
+### Limits of the fallback limiter during a MongoDB outage
+
+When the shared store cannot be reached, each API process counts in its own
+memory for that request (logged as `Shared rate limit unavailable` /
+`Shared account throttle unavailable`). Stated limits of that mode:
+
+- **The effective limit is multiplied by the number of API processes**, and a
+  client spread across processes (a load balancer does this) gets N times the
+  budget.
+- **Counters are not carried over**: requests counted in memory during the
+  outage are unknown to MongoDB afterwards, and memory counters reset when a
+  process restarts, so an outage plus a restart resets an attacker's budget.
+- **The per-account login-failure budget degrades the same way.** It is a
+  slowdown, not a lockout, in either mode.
+- What bounds the exposure in practice: sign-in, sign-up and password change
+  all need MongoDB themselves (accounts and sessions live there), so during a
+  full outage they answer 503 `auth_unavailable` and no password is checked
+  at all; measured in the fault test below. The degraded mode matters for a
+  *partial* outage (the limiter's queries failing while account reads
+  succeed), where the limit is still enforced, just per process.
+- Alert on those log lines (see the alerting table): sustained degraded mode
+  is an incident, not a steady state.
 
 ## Measured (this host, one uvicorn process, local MongoDB 7; 2026-12-19)
 
@@ -66,6 +93,7 @@ after the database returned.
 | Queue depth | `/health/worker` counts | > 80% of `MAX_QUEUED_JOBS` |
 | 429 / 503 rate | logs (`Rate limit exceeded`, `queue_full`) | sustained spike vs baseline |
 | Failed jobs | `/health/worker` counts | failed share of completed > 10% per hour |
+| Degraded limiter | logs `Shared rate limit unavailable` | any, sustained over 5 minutes |
 | Bedrock spend | provider usage on jobs | daily tokens over the owner's budget |
 
 Logs carry no payloads (passwords, tokens, analysis text, media URLs); alerts

@@ -153,6 +153,19 @@ compliant*. The decision record is `docs/REMEDIATION.md`.
 
 ## Setup
 
+### Quickest: the local Docker Compose stack
+
+```bash
+docker compose up --build      # then open http://localhost:3000
+```
+
+MongoDB, an S3 emulator (Moto), the API, the worker and the frontend, bound
+to `127.0.0.1`. Analysis uses the scripted test provider, labelled "Test
+provider - not Amazon Nova" in the UI; nothing reaches AWS. Uploaded media
+lives in the emulator's memory and is lost if the `s3` service restarts.
+Details, verification and the production plan:
+[`docs/operations/DEPLOYMENT.md`](docs/operations/DEPLOYMENT.md).
+
 ### Prerequisites
 
 - **Python 3.11–3.14** (the Dockerfile targets 3.11)
@@ -320,8 +333,8 @@ for this walkthrough only.
 ## Tests
 
 ```bash
-# Backend  (1574 passed, 0 skipped, 0 warnings with a disposable mongo:7 -
-#           measured 2026-12-19, upgrade Phase 11)
+# Backend  (1577 passed, 0 skipped, 0 warnings with a disposable mongo:7 -
+#           measured 2026-12-19, upgrade Phase 12)
 cd backend && pytest
 pytest --cov=. --cov-branch --cov-report=term-missing   # 92% statements+branches
 pytest -m requires_mongodb                # needs MONGODB_TEST_URL

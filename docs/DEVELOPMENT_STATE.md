@@ -29,12 +29,21 @@ settings or visibility, history rewrites.
   (CI 50423077953, Security 50423077948).
 - **Phase 10:** accepted locally; all nine hosted jobs green on `8f1908f`
   (CI 50425802707, Security 50425802621).
-- **Phase 11:** implemented and verified locally (ADR 0017); committing now.
-  The local mongo:7 container was recreated without `--rm` (the fault test
-  removed the old one; disposable test data only).
-- **Next action:** after Phase 11 CI, Phase 12 (production deployment): build
-  the local Docker Compose stack and the production plan; any cloud write is
-  blocked on owner authorization, spend and credential rotation.
+- **Phase 11:** accepted (`fff182d`, all nine hosted jobs green).
+- **Phase 12:** locally achievable criteria met (see DEPLOYMENT.md §1, §5):
+  both images build, Compose stack healthy, smoke with `docker kill` recovery
+  and restart persistence PASS, 39/39 real-backend browser journeys against
+  the containers, quality sweep added (two UI defects fixed). Also: flaky
+  landing tests root-caused (Playwright webServer rebuilt `.next` under a live
+  server -> HTTP 500) and fixed by holding :3000 during the build;
+  MAX_QUEUED_JOBS made atomic (old check admitted 12/5 across processes).
+  Live deployment BLOCKED (authorization, $0, credentials).
+- **Host constraint (2026-12-19):** drive C: is nearly full (about 0.1 GB
+  free after the owner approved clearing npm/pip/uv caches); a full disk made
+  Docker's VM read-only earlier. Avoid image rebuilds until space is freed;
+  the Compose stack is stopped (volumes kept).
+- **Next action:** Phase 13 release audit (docs, README, final matrix via CI);
+  tag/release only with explicit owner approval.
 
 ## Phase 5 plan (RAG and document intelligence) - decided 2026-12-19
 

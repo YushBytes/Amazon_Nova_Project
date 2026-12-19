@@ -19,8 +19,9 @@ Evidence labels follow CLAUDE.md §11.6.
 | 8 Intelligent video remediation | **Accepted locally** (ADR 0014); generated images **blocked** (Nova Canvas paid and unverified) | `fc2880f` | All nine hosted jobs green: CI 50420008180, Security 50420008074 (`eaa991d`/`8b5e1b4` exposed a post-publish cleanup leak; fixed with a `cleanup_pending` sweep) |
 | 9 AI verification and evaluation | **Accepted locally** (ADR 0015); real-model evaluation **blocked** (spend) | `af2b8e2` | All nine hosted jobs green: CI 50423077953, Security 50423077948 |
 | 10 Reporting and analytics | **Accepted locally** (ADR 0016) | `8f1908f` | All nine hosted jobs green: CI 50425802707, Security 50425802621 |
-| 11 Security, scalability, reliability | **Implemented and locally verified** (ADR 0017); manual assistive-technology checks and credential rotation remain owner/blocked; pending push | - | Below |
-| 12-13 | Not started | - | `PROMPTS.md` |
+| 11 Security, scalability, reliability | **Accepted locally** (ADR 0017); manual assistive-technology checks and credential rotation remain owner/blocked | `fff182d` | All nine hosted jobs green: CI 50444245276, Security 50444245341 |
+| 12 Production deployment | **Locally achievable criteria met** (images, Compose, smoke, worker recovery, persistence, browser suite on containers, cost model, ADR 0018); **live deployment BLOCKED**: owner authorization, spend ceiling ($0), credential rotation/revocation | pending push | `docs/operations/DEPLOYMENT.md` |
+| 13 Release | In progress: audit and docs; no tag or release without explicit owner approval | - | `PROMPTS.md` |
 
 ## Phase 3 - current evidence (local, 2026-12-19, after the Checkpoint B review)
 
