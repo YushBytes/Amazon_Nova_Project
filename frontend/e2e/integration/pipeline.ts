@@ -141,3 +141,13 @@ export function makeFlashClip(name: string): string {
   ]);
   return file;
 }
+
+/** Runs the evaluation CLI (test provider; never billed) against the real store. */
+export function runEvaluation(split: "dev" | "test"): string {
+  return execFileSync(PYTHON, [path.join(BACKEND, "evaluation.py"), "--split", split], {
+    cwd: BACKEND,
+    env: { ...process.env, ANALYSIS_PROVIDER: "fixture", PYTHONUNBUFFERED: "1" },
+    encoding: "utf-8",
+    timeout: 120_000,
+  });
+}

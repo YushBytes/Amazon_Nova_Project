@@ -67,6 +67,7 @@ test.describe("system status (mocked backend)", () => {
       "Dashboard",
       "Projects",
       "Brand policies",
+      "Evaluation",
       "System status",
     ]);
     // Unbuilt areas are text with their phase, never links.

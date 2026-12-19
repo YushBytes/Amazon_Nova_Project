@@ -8,6 +8,7 @@ import {
   makeFakeVideo,
   makeFile,
   makeFlashClip,
+  runEvaluation,
   snap,
   startWorker,
 } from "./pipeline";
@@ -523,8 +524,28 @@ test("upgrade Phase 8: correct a finding with an approved mask and play the new 
   // Rendering is not proof: the verdict comes only from analysing the output.
   // The scripted provider still reports the mark, so this one is not compliant.
   await expect(correction.getByText(/analysed in its own right/)).toBeVisible({ timeout: 90_000 });
+  const evidence = correction.getByRole("region", { name: "Verification evidence" });
+  await expect(evidence.getByText(/still detected/)).toBeVisible();
+  await expect(evidence.getByText(/baseline-policy-v1 → baseline-policy-v1/)).toBeVisible();
   await expect(correction.getByText(/do not inpaint/)).toBeVisible();
   await snap(page, "p8-02-output");
+  const axe = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag22aa"]).analyze();
+  expect(axe.violations).toEqual([]);
+});
+
+test("upgrade Phase 9: a reproducible evaluation run appears with honest metrics", async ({
+  page,
+}) => {
+  const out = runEvaluation("dev");
+  const runId = JSON.parse(out.trim().split("\n").pop() ?? "{}").run_id as string;
+  expect(runId).toMatch(/^eval_/);
+  await signUp(page, uniqueEmail("p9-eval"));
+  await page.getByRole("link", { name: "Evaluation" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Evaluation" })).toBeVisible();
+  await expect(page.getByText(/measure the evaluation harness/)).toBeVisible();
+  await expect(page.getByText(/sha256/)).toBeVisible();
+  await expect(page.getByText(/IoU ≥ 0.3/)).toBeVisible();
+  await snap(page, "p9-01-evaluation");
   const axe = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag22aa"]).analyze();
   expect(axe.violations).toEqual([]);
 });
