@@ -22,5 +22,11 @@ export const APP_NAV: ReadonlyArray<{ group: string; items: ReadonlyArray<AppNav
       { label: "Reports", phase: "Phase 10" },
     ],
   },
-  { group: "System", items: [{ label: "System status", href: "/status" }] },
+  {
+    group: "System",
+    items: [
+      { label: "Evaluation", href: "/evaluation" },
+      { label: "System status", href: "/status" },
+    ],
+  },
 ];

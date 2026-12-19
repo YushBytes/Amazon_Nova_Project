@@ -23,6 +23,7 @@ describe("AppNav", () => {
       "Dashboard",
       "Projects",
       "Brand policies",
+      "Evaluation",
       "System status",
     ]);
     for (const item of APP_NAV.flatMap((group) => group.items).filter((i) => !i.href)) {

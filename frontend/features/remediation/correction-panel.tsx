@@ -200,6 +200,50 @@ function Output({ record }: { record: Remediation }) {
   );
 }
 
+/** The evidence behind a verdict, exactly as verification recorded it. */
+export function VerdictEvidence({ record }: { record: Remediation }) {
+  const v = record.verification as Record<string, unknown> | null | undefined;
+  if (!v || typeof v.reason !== "string") return null;
+  const covered = Array.isArray(v.covered_timestamps) ? (v.covered_timestamps as number[]) : null;
+  const matches = Array.isArray(v.target_matches) ? v.target_matches.length : null;
+  const rows: Array<[string, string]> = [
+    ["Verdict reason", v.reason],
+    [
+      "Frames covering the correction",
+      covered
+        ? covered.length
+          ? covered.map((t) => `${t.toFixed(1)} s`).join(", ")
+          : "None"
+        : "Not recorded",
+    ],
+    ["Detections still matching the target", matches === null ? "Not recorded" : String(matches)],
+    ["Other findings in the output", String(v.other_finding_count ?? "Not recorded")],
+    [
+      "Policy (original → corrected)",
+      `${String(v.source_policy_version ?? "unknown")} → ${String(v.output_policy_version ?? "unknown")}`,
+    ],
+    [
+      "Analysis attempts (original → corrected)",
+      `${String(v.source_published_attempt ?? "?")} → ${String(v.output_published_attempt ?? "?")}`,
+    ],
+  ];
+  return (
+    <section aria-labelledby="verdict-heading" className="flex flex-col gap-2">
+      <h4 id="verdict-heading" className="type-caption text-muted">
+        Verification evidence
+      </h4>
+      <dl className="border-ink border-t">
+        {rows.map(([term, value]) => (
+          <div key={term} className="border-rule grid grid-cols-[11rem_1fr] gap-3 border-b py-2">
+            <dt className="type-small text-muted">{term}</dt>
+            <dd className="type-small break-words">{value}</dd>
+          </div>
+        ))}
+      </dl>
+    </section>
+  );
+}
+
 export function CorrectionPanel({
   videoId,
   finding,
@@ -470,6 +514,7 @@ export function CorrectionPanel({
       ) : null}
 
       <Output record={current} />
+      <VerdictEvidence record={current} />
       {current.state === "verified" ? (
         <p className="type-small text-success">
           The corrected video was analysed in its own right and no violation was found at this
