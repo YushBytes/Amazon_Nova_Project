@@ -320,8 +320,8 @@ for this walkthrough only.
 ## Tests
 
 ```bash
-# Backend  (1566 passed, 0 skipped with a disposable mongo:7 -
-#           measured 2026-12-19, upgrade Phase 10)
+# Backend  (1574 passed, 0 skipped, 0 warnings with a disposable mongo:7 -
+#           measured 2026-12-19, upgrade Phase 11)
 cd backend && pytest
 pytest --cov=. --cov-branch --cov-report=term-missing   # 92% statements+branches
 pytest -m requires_mongodb                # needs MONGODB_TEST_URL

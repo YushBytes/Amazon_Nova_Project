@@ -18,8 +18,9 @@ Evidence labels follow CLAUDE.md §11.6.
 | 7 Advanced multimodal intelligence | **Accepted locally** for adaptive sampling and audio activity (ADR 0013); OCR and transcription **blocked** (owner) | `6199baf` | All nine hosted jobs green: CI 50413615504, Security 50413615554 |
 | 8 Intelligent video remediation | **Accepted locally** (ADR 0014); generated images **blocked** (Nova Canvas paid and unverified) | `fc2880f` | All nine hosted jobs green: CI 50420008180, Security 50420008074 (`eaa991d`/`8b5e1b4` exposed a post-publish cleanup leak; fixed with a `cleanup_pending` sweep) |
 | 9 AI verification and evaluation | **Accepted locally** (ADR 0015); real-model evaluation **blocked** (spend) | `af2b8e2` | All nine hosted jobs green: CI 50423077953, Security 50423077948 |
-| 10 Reporting and analytics | **Implemented and locally verified** (ADR 0016); pending push | - | Below |
-| 11-13 | Not started | - | `PROMPTS.md` |
+| 10 Reporting and analytics | **Accepted locally** (ADR 0016) | `8f1908f` | All nine hosted jobs green: CI 50425802707, Security 50425802621 |
+| 11 Security, scalability, reliability | **Implemented and locally verified** (ADR 0017); manual assistive-technology checks and credential rotation remain owner/blocked; pending push | - | Below |
+| 12-13 | Not started | - | `PROMPTS.md` |
 
 ## Phase 3 - current evidence (local, 2026-12-19, after the Checkpoint B review)
 
@@ -127,6 +128,15 @@ Review items and their resolutions: `docs/DEVELOPMENT_STATE.md`.
   browser and inspected -> analytics table, axe clean.
 - Backend 1566 passed (mongo), 93%; Vitest 260; mocked Playwright 56 + 2
   device skips; real-backend Playwright 39.
+
+## Phase 11 - evidence (local, 2026-12-19)
+
+- Shared rate limits (fake + real MongoDB concurrency: exactly 10 of 30),
+  degraded fallback, production guard; backpressure 503 with Retry-After;
+  request ids and JSON logs; Motor -> PyMongo async; FastAPI 0.168.3 with
+  zero test warnings; pip-audit clean on both locks.
+- Load: p50/p95/p99 at concurrency 1 and 20 (ADR 0017); fault: MongoDB
+  outage -> readiness 503, liveness 200, sign-in 503, recovery 2.5 s.
 
 ## Outstanding blockers (all phases)
 

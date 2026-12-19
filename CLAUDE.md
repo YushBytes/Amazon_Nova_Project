@@ -146,7 +146,7 @@ Amazon Nova/                         <- project root (flattened in Phase 0; hold
 ### 2.2 Stack **[VERIFIED from source]**
 
 - **Frontend (upgrade Phase 1):** Next.js 16.5.1 (App Router), React 19.3.1, TypeScript 6.0.3 `strict` (7.x is refused by `eslint-config-next`'s peer range), Tailwind CSS 4.3, Radix UI, `zod/mini` 4.6 (`jitless`, via `lib/zod.ts` only), lucide-react; Vitest + Testing Library; Playwright + axe. ADR 0002. Routes: `/`, `/status` (live health), `/dev/components` (development only). Commands and rules: `frontend/README.md`. *(The dashboard removed on 2026-12-13 was Next.js 16.4.2 / React 19.2.3.)*
-- **Backend:** FastAPI + Uvicorn, opaque server-side sessions in MongoDB (ADR 0007), PyJWT for media tokens only (python-jose removed in upgrade Phase 2), `motor` (async MongoDB), `boto3`.
+- **Backend:** FastAPI 0.168 + Uvicorn, opaque server-side sessions in MongoDB (ADR 0007), PyJWT for media tokens only (python-jose removed in upgrade Phase 2), PyMongo's native `AsyncMongoClient` (Motor removed in upgrade Phase 11, ADR 0017), `boto3`.
 - **AI:** Amazon Bedrock. The model is **configurable** via `BEDROCK_MODEL_ID`
   (default `amazon.nova-pro-v1:0`); it was a hardcoded constant until Phase 10.
   *(Docs elsewhere say "Nova 2 Pro"; the code default says `nova-pro-v1:0`. The
@@ -287,6 +287,8 @@ uv pip sync -p .venv/Scripts/python.exe backend/requirements-dev.lock
 #   or without uv: ./.venv/Scripts/python.exe -m pip install --require-hashes -r backend/requirements-dev.lock
 
 # Backend tests — measured 2026-12-13 (upgrade Phase 1 backend corrections):
+#   UPGRADE PHASE 11 (2026-12-19): with a disposable mongo:7 AND
+#   NOVAFLOW_REQUIRE_INTEGRATION=1 1574 passed, 0 skipped, 0 warnings, 92%.
 #   UPGRADE PHASE 10 (2026-12-19): with a disposable mongo:7 AND
 #   NOVAFLOW_REQUIRE_INTEGRATION=1 1566 passed, 0 skipped, 93% coverage.
 #   ⚠ Restart `next start` after `npm run build`: a running server keeps
@@ -527,7 +529,7 @@ AWS credentials come from the boto3 default chain, not from these variables. The
 
 ### Known remaining gaps
 
-- **Rate limiting is per-process.** `/auth/login` and `/auth/signup` are throttled, but counters live in process memory, so the effective limit is multiplied by the worker count. Accurate for the single-process Dockerfile; **not** distributed protection. No per-account throttle either.
+- ~~**Rate limiting is per-process.**~~ **Shared since upgrade Phase 11** (`shared_limits.py`, MongoDB, production default); the per-account login-failure budget is shared too. Fixed windows allow up to 2x a limit across a boundary.
 - ~~**No token revocation.**~~ **Fixed in upgrade Phase 2** (ADR 0007): server-side sessions revoke on logout, password change and sign-out-others; a request already authorized when revocation commits may still finish. No email service, so no verification, email change or password reset.
 - **Media tokens travel in URLs.** Redacted from this process's logs, but still reach browser history, `Referer`, and any proxy/CDN log — which this application cannot redact.
 - ~~**Analysis runs in an in-process `BackgroundTasks` worker**~~ **ADDRESSED in Phase 6.** Execution moved to a separate polling worker (`backend/worker.py`) over the MongoDB `videos` collection, which was already a durable queue (conditional claim, lease, fencing token, bounded attempts). Acceptance is a database write made **before** the API responds, so an accepted job survives an API restart, and recovery sweeps run inside every worker on an interval rather than only at API startup. Remaining honest limits: delivery is **polled, not pushed** (default 5s); execution is **not at-most-once**, so an interrupted job re-runs from the start and re-bills Bedrock for frames already analysed; with every worker down nothing sweeps until one starts; and there is **no backpressure** — `/health/worker` exposes queue depth but nothing throttles on it. **No worker has run against real infrastructure and no process has been SIGKILLed** — crash recovery is verified as logic, not observed behaviour.
@@ -819,8 +821,9 @@ Recorded so no phase pulls them forward or forgets them. Full list:
 | 11 | Framework dependency modernisation (FastAPI 0.146 → current), unless security or compatibility forces it earlier |
 | — | Nova Act / browser automation: **permanently out of the current product scope** (ADR 0005) |
 
-The one test-run warning (FastAPI importing a deprecated OpenTelemetry module)
-is **kept visible on purpose** — do not add a `filterwarnings` entry for it.
+~~The one test-run warning (FastAPI importing a deprecated OpenTelemetry
+module)~~ is **gone since upgrade Phase 11** (FastAPI 0.168.3): fixed by the
+upgrade, never suppressed. Keep it that way — no `filterwarnings` entries.
 
 ### 11.0.2 Upgrade Phase 2 (2026-12-14) - accounts, sessions, project workspace
 
@@ -963,6 +966,16 @@ ADR 0016. `reports.py` / `report_routes.py`: immutable hashed snapshots,
 UTC-day analytics (<= 366 days, <= 200 videos), formula-safe CSV, print to
 PDF. **Never** show unknown usage or cost as zero, never call a report a
 certification, never put a media token in an export.
+
+### 11.0.11 Upgrade Phase 11 (2026-12-19) - hardening
+
+ADR 0017. Shared MongoDB rate limits (`shared_limits.py`,
+`RATE_LIMIT_BACKEND`), queue backpressure (`MAX_QUEUED_JOBS`, 503
+`queue_full`), `X-Request-ID` + `LOG_FORMAT=json` (`observability.py`),
+Motor -> PyMongo async, FastAPI 0.168.3, `loadcheck.py` with recorded
+p50/p95/p99 and a fault test. ESLint 10 kept (supported); its peer mismatch
+is upstream. **Never** store a raw IP or login in a limiter key, never let a
+limiter outage mean "no limit", never log payloads.
 
 ### 11.1 Vertical-slice development
 

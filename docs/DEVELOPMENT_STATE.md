@@ -27,9 +27,14 @@ settings or visibility, history rewrites.
   return untyped dicts (client validates at runtime).
 - **Phase 9:** accepted locally; all nine hosted jobs green on `af2b8e2`
   (CI 50423077953, Security 50423077948).
-- **Phase 10:** implemented and verified locally (ADR 0016); committing now.
-- **Next action:** after Phase 10 CI, Phase 11 (security, scalability,
-  reliability) from PROMPTS.md.
+- **Phase 10:** accepted locally; all nine hosted jobs green on `8f1908f`
+  (CI 50425802707, Security 50425802621).
+- **Phase 11:** implemented and verified locally (ADR 0017); committing now.
+  The local mongo:7 container was recreated without `--rm` (the fault test
+  removed the old one; disposable test data only).
+- **Next action:** after Phase 11 CI, Phase 12 (production deployment): build
+  the local Docker Compose stack and the production plan; any cloud write is
+  blocked on owner authorization, spend and credential rotation.
 
 ## Phase 5 plan (RAG and document intelligence) - decided 2026-12-19
 
