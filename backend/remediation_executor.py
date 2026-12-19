@@ -225,12 +225,15 @@ async def prepare(remediation_id: str, owner: str) -> dict:
     record = await remediation_repo.get(remediation_id, owner)
     state = coerce(record.get("state"))
 
-    if state is not RemediationState.ASSET_READY:
+    asset_free = remediation_repo.is_asset_free(record)
+    if not (state is RemediationState.ASSET_READY
+            or (state is RemediationState.APPROVED and asset_free)):
         raise NotExecutable(
             f"A correction can only be built from an approved remediation "
-            f"with a replacement image ready; this one is {state.value}."
+            f"with a replacement image ready (or a blur/mask correction); "
+            f"this one is {state.value}."
         )
-    if not record.get("asset_key"):
+    if not asset_free and not record.get("asset_key"):
         raise NotExecutable(
             "No replacement image is attached to this remediation."
         )
@@ -359,11 +362,18 @@ async def _run_claimed(record: dict, owner: str, claim_id: str, attempt: int) ->
     try:
         with reconstruction.Workspace() as workspace:
             # --- fetch the inputs -----------------------------------------
-            asset_path = workspace.file("asset.img")
-            await run_in_threadpool(
-                remediation_assets.download_asset, record, asset_path
-            )
+            edit = record.get("edit") or {}
+            method = edit.get("method") or "overlay"
+            asset_path = None
+            if method == "overlay":
+                asset_path = workspace.file("asset.img")
+                await run_in_threadpool(
+                    remediation_assets.download_asset, record, asset_path
+                )
             await remediation_repo.heartbeat(remediation_id, owner, claim_id)
+            box = edit.get("bounding_box") or (record.get("finding") or {}).get("bounding_box")
+            window = ((edit["start_seconds"], edit["end_seconds"])
+                      if edit.get("start_seconds") is not None else None)
 
             output_path = workspace.file(f"output.{OUTPUT_EXTENSION}")
 
@@ -375,9 +385,9 @@ async def _run_claimed(record: dict, owner: str, claim_id: str, attempt: int) ->
                     return reconstruction.reconstruct(
                         source_path=source_path,
                         asset_path=asset_path,
-                        bounding_box=(record.get("finding") or {}).get(
-                            "bounding_box"
-                        ),
+                        bounding_box=box,
+                        method=method,
+                        window=window,
                         timestamp_seconds=(record.get("finding") or {}).get(
                             "timestamp_seconds"
                         ),

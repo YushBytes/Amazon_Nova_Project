@@ -464,6 +464,38 @@ async def mark_superseded(
 # the wrong file with a compliance claim.
 
 
+ASSET_FREE_METHODS = ("blur", "mask")
+# A record that can be built: an asset is ready, or (Phase 8) it is approved
+# with a correction method that needs no asset.
+_BUILDABLE = {"$or": [
+    {"state": RemediationState.ASSET_READY.value},
+    {"state": RemediationState.APPROVED.value, "edit.method": {"$in": list(ASSET_FREE_METHODS)}},
+]}
+
+
+def is_asset_free(record: dict) -> bool:
+    return ((record.get("edit") or {}).get("method")) in ASSET_FREE_METHODS
+
+
+async def set_edit(remediation_id: str, owner: str, edit: dict, expected_revision: int) -> dict | None:
+    """Record the owner's correction of the region, window or method.
+
+    Only while PROPOSED, and only from the revision the owner was looking at,
+    so an approval can be bound to exactly one version of the proposal.
+    """
+    col = await _collection()
+    revision_filter = ({"$or": [{"edit_revision": 0}, {"edit_revision": None}]}
+                       if expected_revision == 0 else {"edit_revision": expected_revision})
+    result = await col.update_one(
+        {"remediation_id": remediation_id, "owner": owner,
+         "state": RemediationState.PROPOSED.value, **revision_filter},
+        {"$set": {"edit": edit, "edit_revision": expected_revision + 1, "updated_at": _now()}},
+    )
+    if getattr(result, "matched_count", 0) != 1:
+        return None
+    return await get(remediation_id, owner)
+
+
 async def claim_for_execution(remediation_id: str, owner: str) -> tuple[dict, str]:
     """Take exclusive ownership of one remediation's reconstruction.
 
@@ -481,6 +513,11 @@ async def claim_for_execution(remediation_id: str, owner: str) -> tuple[dict, st
     # Validated before the write so "not claimable" is distinguishable from
     # "lost the race".
     target = assert_transition(current, RemediationState.RECONSTRUCTING)
+    if current is RemediationState.APPROVED and not is_asset_free(record):
+        from remediation_state import InvalidRemediationTransition
+
+        raise InvalidRemediationTransition(
+            "An overlay correction needs a replacement image before it can be built.")
 
     now = _now()
     claim_id = uuid.uuid4().hex
@@ -545,7 +582,7 @@ async def request_execution(remediation_id: str, owner: str) -> dict | None:
         {
             "remediation_id": remediation_id,
             "owner": owner,
-            "state": RemediationState.ASSET_READY.value,
+            **_BUILDABLE,
         },
         {
             "$set": {
@@ -608,11 +645,16 @@ async def find_claimable(limit: int = 5) -> list[dict]:
     cursor = (
         col.find(
             {
-                "state": RemediationState.ASSET_READY.value,
+                # Two independent $or clauses: they must be ANDed explicitly.
+                # Merging them into one dict let the second overwrite the
+                # first, dropping the state filter entirely.
+                "$and": [
+                    _BUILDABLE,
+                    {"$or": [{"not_before": None}, {"not_before": {"$lte": now}}]},
+                ],
                 # An asset alone is not a request to build a video.
                 "execution_requested": True,
                 "attempt": {"$lt": MAX_EXECUTION_ATTEMPTS},
-                "$or": [{"not_before": None}, {"not_before": {"$lte": now}}],
             }
         )
         .sort("updated_at", 1)
@@ -811,6 +853,12 @@ def view(record: dict) -> dict:
         "provider_model_id": record.get("provider_model_id"),
         # Presence and shape only - never the key.
         "has_asset": bool(record.get("asset_key")),
+        # Upgrade Phase 8: the owner's correction and its revision. Approval
+        # is bound to `edit_revision`.
+        "edit": record.get("edit"),
+        "edit_revision": int(record.get("edit_revision") or 0),
+        "needs_asset": not is_asset_free(record),
+        "execution_requested": bool(record.get("execution_requested")),
         "asset_bytes": record.get("asset_bytes"),
         "asset_content_type": record.get("asset_content_type"),
         "asset_source": record.get("asset_source"),

@@ -66,6 +66,7 @@ export interface CapabilityResponse {
   reconstruction_available?: boolean;
   reconstruction_unavailable_reason?: string | null;
   reconstruction_method?: string | null;
+  correction_methods?: Array<string>;
   verification_policy?: string | null;
 }
 
@@ -88,6 +89,7 @@ export interface CostView {
 
 export interface DecisionRequest {
   note?: string | null;
+  edit_revision?: number | null;
 }
 
 export interface DocumentList {
@@ -110,6 +112,14 @@ export interface DocumentView {
   created_at: string;
   updated_at: string;
   indexed_at?: string | null;
+}
+
+export interface EditRequest {
+  revision: number;
+  method: "overlay" | "blur" | "mask";
+  bounding_box: Array<number>;
+  start_seconds: number;
+  end_seconds: number;
 }
 
 export interface FindingPage {
@@ -260,6 +270,11 @@ export interface PolicyView {
   created_at: string;
   updated_at: string;
   archived_at?: string | null;
+}
+
+export interface PreviewRequest {
+  method: "overlay" | "blur" | "mask";
+  bounding_box: Array<number>;
 }
 
 export interface PreviewView {

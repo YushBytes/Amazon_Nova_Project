@@ -340,7 +340,8 @@ def test_a_proposal_states_its_own_limits():
 
 
 def test_a_proposal_invents_no_brand_rule_or_legal_claim():
-    """The application has no configurable brand-rule system to cite."""
+    """A proposal cites no rule or legal source it was not given (brand
+    policies exist since upgrade Phase 4, but a proposal does not quote them)."""
     finding = finding_from_frame_item(frame_item(), 0, "vid_abcd1234")
     proposal = build_proposal(finding, threshold=0.8)
 

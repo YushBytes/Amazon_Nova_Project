@@ -64,11 +64,11 @@ ACTION_REMOVE_REGION = "remove_region"
 # the limits with the proposal, not in documentation they may never open.
 PROPOSAL_LIMITATIONS = (
     "This proposal is derived only from one model's analysis of a single "
-    "video frame. It is not a brand-policy, trademark or legal determination, "
-    "and this application has no configured brand-rule system to check "
-    "against. Detection accuracy has not been measured. Frames are sampled at "
-    "1 fps, so neighbouring frames may contain the same issue without a "
-    "separate finding. Approving this proposal records your decision; it does "
+    "video frame. It is not a brand-policy, trademark or legal determination: "
+    "where a brand policy applies, its rules were judged by the model, not "
+    "verified. Detection accuracy has not been measured. Frames are sampled, "
+    "so neighbouring frames may contain the same issue without a separate "
+    "finding. Approving this proposal records your decision; it does "
     "not by itself change any video."
 )
 

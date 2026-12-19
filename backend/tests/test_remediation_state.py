@@ -229,14 +229,16 @@ def test_applied_requires_a_reconstruction_run():
     assert sources == [RemediationState.RECONSTRUCTING]
 
 
-def test_reconstruction_requires_a_ready_asset():
-    """Nothing can be built before a validated asset exists."""
+def test_reconstruction_starts_only_from_a_ready_asset_or_an_approval():
+    """Upgrade Phase 8 added APPROVED -> RECONSTRUCTING for blur and solid
+    mask corrections, which need no image. The repository refuses that edge
+    for an overlay (test_remediation_edits.py); nothing earlier can build."""
     sources = [
         s
         for s in RemediationState
         if RemediationState.RECONSTRUCTING in allowed_targets(s)
     ]
-    assert sources == [RemediationState.ASSET_READY]
+    assert sources == [RemediationState.APPROVED, RemediationState.ASSET_READY]
 
 
 def test_an_asset_can_be_reached_without_a_provider_call():

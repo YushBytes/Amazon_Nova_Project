@@ -31,7 +31,7 @@ from __future__ import annotations
 
 import logging
 from datetime import datetime, timezone
-from typing import Any, Optional
+from typing import Any, Literal, Optional
 
 from botocore.exceptions import BotoCoreError, ClientError
 from fastapi import (
@@ -46,13 +46,14 @@ from fastapi import (
     status,
 )
 from fastapi.concurrency import run_in_threadpool
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 import aws_clients
 import aws_resources
 import config
 import image_provider
 import remediation
+import reconstruction
 import remediation_assets
 import remediation_executor
 import remediation_repo
@@ -106,6 +107,26 @@ class DecisionRequest(BaseModel):
     """
 
     note: Optional[str] = Field(default=None, max_length=1000)
+    # Upgrade Phase 8: approval is of ONE version of the proposal. Omitted
+    # means "the unedited proposal" (revision 0).
+    edit_revision: Optional[int] = Field(default=None, ge=0)
+
+
+class EditRequest(BaseModel):
+    """The owner's correction of a proposal before approval (Phase 8)."""
+
+    model_config = ConfigDict(extra="forbid")
+    revision: int = Field(ge=0)
+    method: Literal["overlay", "blur", "mask"]
+    bounding_box: list[float] = Field(min_length=4, max_length=4)
+    start_seconds: float = Field(ge=0)
+    end_seconds: float = Field(gt=0)
+
+
+class PreviewRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    method: Literal["overlay", "blur", "mask"]
+    bounding_box: list[float] = Field(min_length=4, max_length=4)
 
 
 class CapabilityResponse(BaseModel):
@@ -130,6 +151,8 @@ class CapabilityResponse(BaseModel):
     reconstruction_available: bool = False
     reconstruction_unavailable_reason: Optional[str] = None
     reconstruction_method: Optional[str] = None
+    # Upgrade Phase 8: overlay needs an image; blur and mask do not.
+    correction_methods: list[str] = []
     verification_policy: Optional[str] = None
 
 
@@ -310,12 +333,15 @@ async def get_capabilities(user: dict = Depends(get_current_user)):
         # edges; it conceals that region and does not inpaint, match grain or
         # track motion.
         reconstruction_method="scaled_overlay",
+        correction_methods=["overlay", "blur", "mask"],
         verification_policy=config.load_verification_policy(),
         notes=(
             "This deployment supports proposing and reviewing remediations, "
-            "and building a corrected video from a replacement image you "
-            "supply. It cannot generate that image: no image provider is "
-            "configured. A correction is only reported as verified after the "
+            "correcting their region and time window, and building a corrected "
+            "video by blurring or masking the region, or by covering it with a "
+            "replacement image you supply. It cannot generate that image: no "
+            "image provider is configured. None of these inpaints or follows "
+            "movement. A correction is only reported as verified after the "
             "corrected video has been analysed in its own right and the "
             "configured policy passes. Your original video is never modified."
         ),
@@ -527,6 +553,13 @@ async def approve_proposal(
                 record.get("error_summary")
                 or "This proposal no longer matches the stored finding."
             )
+
+    expected = (body.edit_revision if body and body.edit_revision is not None else 0)
+    if int(record.get("edit_revision") or 0) != expected:
+        raise _conflict(
+            "This proposal was edited after you loaded it. Review the current "
+            "version, then approve it."
+        )
 
     now = datetime.now(timezone.utc)
     return await _decide(
@@ -805,7 +838,7 @@ async def execute_remediation(
     }:
         return remediation_repo.view(record)
 
-    if current is RemediationState.APPROVED:
+    if current is RemediationState.APPROVED and not remediation_repo.is_asset_free(record):
         # The gate is checked before the provider branch so a low-confidence
         # finding gets the specific answer rather than the generic one.
         gate = (record.get("proposal") or {}).get("confidence_gate")
@@ -983,3 +1016,127 @@ async def get_output_playback(
 
 
 __all__ = ("router",)
+
+
+# ---------------------------------------------------------------------------
+# Upgrade Phase 8: owner correction and before/after preview
+# ---------------------------------------------------------------------------
+
+async def _validated_edit(record: dict, method: str, bounding_box: list[float],
+                          start: float | None = None, end: float | None = None) -> dict:
+    """Validate an edit against the finding's video. Raises 422 on any problem."""
+    import video_repo
+    from detections import BoundingBox
+
+    box = BoundingBox.parse(bounding_box)
+    if box is None:
+        raise HTTPException(
+            status_code=422,
+            detail="The region must be [ymin, xmin, ymax, xmax] within 0-1000, with min < max.")
+    if (box.ymax - box.ymin) < 10 or (box.xmax - box.xmin) < 10:
+        raise HTTPException(status_code=422, detail="The region is too small to correct.")
+    edit = {"method": method, "bounding_box": box.as_list()}
+    if start is not None and end is not None:
+        video = await video_repo.get_video(record["video_id"])
+        duration = float(((video.get("media") or {}).get("duration_seconds")) or 0)
+        if end <= start:
+            raise HTTPException(status_code=422, detail="The window must end after it starts.")
+        if end - start > reconstruction.MAX_WINDOW_SECONDS:
+            raise HTTPException(
+                status_code=422,
+                detail=f"A correction window can be at most {reconstruction.MAX_WINDOW_SECONDS:g} seconds.")
+        if duration and end > duration + 0.05:
+            raise HTTPException(status_code=422, detail="The window runs past the end of the video.")
+        edit.update(start_seconds=round(float(start), 3), end_seconds=round(float(end), 3))
+    return edit
+
+
+@router.patch("/{remediation_id}/edit")
+async def edit_proposal(
+    remediation_id: str, body: EditRequest, user: dict = Depends(get_current_user)
+):
+    """Correct the region, time window or method before approval.
+
+    Only while the proposal is `proposed`, and only from the revision the
+    owner loaded (409 otherwise). Each edit increments `edit_revision`;
+    approval must name the revision it approves.
+    """
+    _require_enabled()
+    owner = user["sub"]
+    record = await _load_owned(remediation_id, owner)
+    if coerce(record.get("state")) is not RemediationState.PROPOSED:
+        raise _conflict("Only a proposal that has not been decided can be edited.")
+    edit = await _validated_edit(record, body.method, body.bounding_box,
+                                 body.start_seconds, body.end_seconds)
+    edit.update(edited_by=owner, edited_at=datetime.now(timezone.utc).isoformat())
+    updated = await remediation_repo.set_edit(remediation_id, owner, edit, body.revision)
+    if updated is None:
+        raise _conflict("This proposal changed since you loaded it. Reload it and edit again.")
+    return remediation_repo.view(updated)
+
+
+@router.post("/{remediation_id}/preview")
+async def preview_correction(
+    remediation_id: str, body: PreviewRequest, user: dict = Depends(get_current_user)
+):
+    """Render the correction onto the analysed frame: a before/after preview.
+
+    The same filter graph as the video build (`reconstruction.apply_region`),
+    applied to one still. Writes nothing; changes no record.
+    """
+    import base64
+    import tempfile
+    from pathlib import Path
+
+    import source_store
+
+    _require_enabled()
+    owner = user["sub"]
+    record = await _load_owned(remediation_id, owner)
+    edit = await _validated_edit(record, body.method, body.bounding_box)
+    import frame_store
+    import video_repo
+
+    video = await video_repo.get_video(record["video_id"])
+    item = None
+    if video.get("owner") == owner and video.get("published_attempt") is not None:
+        item = await frame_store.get_frame(record["video_id"], owner,
+                                           int(video["published_attempt"]),
+                                           int(record["frame_number"]))
+    if item is None or not item.get("s3_key"):
+        raise HTTPException(status_code=404, detail="The analysed frame is not available.")
+    if body.method == "overlay" and not record.get("asset_key"):
+        raise _conflict("Attach a replacement image to preview an overlay.")
+
+    def _render() -> tuple[bytes, dict]:
+        with tempfile.TemporaryDirectory() as tmp:
+            frame = Path(tmp) / "frame.jpg"
+            data = source_store.s3_client().get_object(
+                Bucket=item["s3_bucket"], Key=item["s3_key"])["Body"].read()
+            frame.write_bytes(data)
+            asset = None
+            if body.method == "overlay":
+                asset = str(Path(tmp) / "asset.img")
+                remediation_assets.download_asset(record, asset)
+            out = Path(tmp) / "preview.jpg"
+            region = reconstruction.render_preview(
+                frame_path=str(frame), bounding_box=edit["bounding_box"], method=body.method,
+                output_path=str(out), asset_path=asset)
+            return out.read_bytes(), region.as_fields()
+
+    from fastapi.concurrency import run_in_threadpool
+
+    try:
+        image, region = await run_in_threadpool(_render)
+    except reconstruction.ReconstructionError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+    except Exception:
+        logger.exception("Preview rendering failed")
+        raise HTTPException(status_code=502, detail="The preview could not be rendered.")
+    return {
+        "method": body.method,
+        "region": region,
+        "image": "data:image/jpeg;base64," + base64.b64encode(image).decode("ascii"),
+        "note": ("Hard-edged correction over the region in this one frame. It does not "
+                 "inpaint, match grain, or follow movement."),
+    }

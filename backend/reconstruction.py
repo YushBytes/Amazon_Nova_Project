@@ -491,15 +491,85 @@ def _run(stream, timeout: int) -> None:
                 logger.warning("Could not cleanly stop the FFmpeg subprocess")
 
 
+METHODS = ("overlay", "blur", "mask")
+# The name recorded on the remediation, chosen so nothing downstream can read
+# more into it: none of these inpaints, matches grain or tracks motion.
+AUDIT_METHOD = {"overlay": "scaled_overlay", "blur": "box_blur", "mask": "solid_mask"}
+ASSET_FREE_METHODS = ("blur", "mask")
+MAX_WINDOW_SECONDS = 30.0
+
+
+def blur_radius(region: PixelRegion) -> int:
+    """boxblur's radius must stay below half the smaller side of the region."""
+    return max(1, min(20, min(region.width, region.height) // 2 - 1))
+
+
+def apply_region(video, region: PixelRegion, method: str, *, asset=None, enable: str | None = None):
+    """The one filter graph for a correction, shared by the video pass and the
+    single-frame preview so a preview cannot differ from what is built.
+
+    overlay: the owner's image scaled onto the region (hard edges);
+    blur:    the region box-blurred in place;
+    mask:    the region filled with solid black.
+    """
+    extra = {"enable": enable} if enable else {}
+    if method == "mask":
+        return video.filter("drawbox", x=region.x, y=region.y, w=region.width, h=region.height,
+                            color="black", t="fill", **extra)
+    if method == "blur":
+        split = video.split()
+        patch = (split[1].filter("crop", region.width, region.height, region.x, region.y)
+                 .filter("boxblur", luma_radius=blur_radius(region), luma_power=2))
+        return ffmpeg.overlay(split[0], patch, x=region.x, y=region.y, **extra)
+    if asset is None:
+        raise ReconstructionError("An overlay needs a replacement image.")
+    scaled = asset.filter("scale", region.width, region.height)
+    return ffmpeg.overlay(video, scaled, x=region.x, y=region.y, **extra)
+
+
+def resolve_explicit_window(start, end, probe: SourceProbe) -> tuple[float, float]:
+    """An owner-chosen window, validated against the real duration."""
+    for value in (start, end):
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or value != value:
+            raise UnsafeRegion("The correction window is not a pair of numbers.")
+    start, end = max(0.0, float(start)), min(probe.duration_seconds, float(end))
+    if end <= start:
+        raise UnsafeRegion("The correction window resolves to no time at all on this video.")
+    if end - start > MAX_WINDOW_SECONDS:
+        raise UnsafeRegion(f"A correction window can be at most {MAX_WINDOW_SECONDS:g} seconds.")
+    return start, end
+
+
+def render_preview(*, frame_path: str, bounding_box, method: str, output_path: str,
+                   asset_path: str | None = None, timeout_seconds: int = 30) -> PixelRegion:
+    """Apply a correction to ONE analysed frame image (before/after preview)."""
+    width, height = probe_image(frame_path)
+    probe = SourceProbe(width=width, height=height, duration_seconds=1.0, has_audio=False)
+    region = resolve_region(bounding_box, probe)
+    source = ffmpeg.input(str(frame_path))
+    asset = None
+    if method == "overlay":
+        if not asset_path:
+            raise ReconstructionError("Attach a replacement image to preview an overlay.")
+        probe_image(str(asset_path))
+        asset = ffmpeg.input(str(asset_path))
+    video = apply_region(source.video, region, method, asset=asset)
+    stream = ffmpeg.output(video, str(output_path), vframes=1, **{"q:v": 3}).overwrite_output()
+    _run(stream, timeout_seconds)
+    return region
+
+
 def reconstruct(
     *,
     source_path: str,
-    asset_path: str,
+    asset_path: str | None,
     bounding_box,
     timestamp_seconds,
     output_path: str,
     window_seconds: float = DEFAULT_WINDOW_SECONDS,
     timeout_seconds: int = DEFAULT_TIMEOUT_SECONDS,
+    method: str = "overlay",
+    window: tuple[float, float] | None = None,
 ) -> ReconstructionResult:
     """Produce a new video with the asset drawn over the approved region.
 
@@ -522,12 +592,25 @@ def reconstruct(
             "Refusing to write the corrected video over its own source."
         )
 
+    if method not in METHODS:
+        raise ReconstructionError(f"Unknown correction method {method!r}.")
     probe = probe_media(str(source))
     region = resolve_region(bounding_box, probe)
-    start, end = resolve_window(timestamp_seconds, probe, window_seconds)
+    if window is not None:
+        start, end = resolve_explicit_window(window[0], window[1], probe)
+    else:
+        start, end = resolve_window(timestamp_seconds, probe, window_seconds)
 
     warnings: list[str] = []
+    source_input = ffmpeg.input(str(source))
+    enable = f"between(t,{start:.3f},{end:.3f})"
+    if method in ASSET_FREE_METHODS:
+        video = apply_region(source_input.video, region, method, enable=enable)
+        return _encode(source, output, probe, source_input, video, region, start, end,
+                       warnings, timeout_seconds, AUDIT_METHOD[method])
 
+    if not asset_path:
+        raise ReconstructionError("An overlay needs a replacement image.")
     asset = Path(asset_path).resolve()
     # Probe the asset BEFORE building the graph (Phase 9.1). `loop=1` on an
     # undecodable image does not make FFmpeg exit non-zero - it makes it
@@ -543,24 +626,19 @@ def reconstruct(
     # is where the invariant belongs. ~60ms, and the refusal is permanent.
     probe_image(str(asset))
 
-    source_input = ffmpeg.input(str(source))
     # `loop=1` turns the still image into a video stream so the overlay has
     # something to draw for the whole window; `t` bounds it so the loop cannot
-    # extend the output's duration.
+    # extend the output's duration. Enabled only inside the approved window:
+    # every other instant is the source's own frame.
     asset_input = ffmpeg.input(str(asset), loop=1, t=max(end - start, 0.1))
+    video = apply_region(source_input.video, region, "overlay", asset=asset_input, enable=enable)
+    return _encode(source, output, probe, source_input, video, region, start, end,
+                   warnings, timeout_seconds, AUDIT_METHOD["overlay"])
 
-    scaled = asset_input.filter("scale", region.width, region.height)
 
-    video = ffmpeg.overlay(
-        source_input.video,
-        scaled,
-        x=region.x,
-        y=region.y,
-        # Enabled only inside the approved window. Every other instant is the
-        # source's own frame.
-        enable=f"between(t,{start:.3f},{end:.3f})",
-    )
-
+def _encode(source, output, probe, source_input, video, region, start, end, warnings,
+            timeout_seconds, audit_method) -> ReconstructionResult:
+    """Encode the corrected stream, copy the audio, validate, never leave a partial file."""
     output_kwargs = {
         "vcodec": "libx264",
         "pix_fmt": "yuv420p",
@@ -624,6 +702,7 @@ def reconstruct(
         end_seconds=end,
         source_probe=probe,
         warnings=tuple(warnings),
+        method=audit_method,
     )
 
 

@@ -198,6 +198,11 @@ _ALLOWED: dict[RemediationState, frozenset[RemediationState]] = {
             # and stored before this transition is taken, so ASSET_READY keeps
             # its meaning - a validated asset exists.
             RemediationState.ASSET_READY,
+            # Upgrade Phase 8: a blur or solid-mask correction needs no
+            # replacement image, so an approved one is built directly. The
+            # repository refuses this edge for an overlay (which needs an
+            # asset): see remediation_repo.claim_for_execution.
+            RemediationState.RECONSTRUCTING,
             RemediationState.CANCELLED,
             RemediationState.SUPERSEDED,
             # An approved proposal can fail before a provider is reached -
