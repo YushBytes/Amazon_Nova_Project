@@ -550,6 +550,36 @@ test("upgrade Phase 9: a reproducible evaluation run appears with honest metrics
   expect(axe.violations).toEqual([]);
 });
 
+test("upgrade Phase 10: generate a report, download its CSV and read analytics", async ({
+  page,
+}) => {
+  await signUp(page, uniqueEmail("p10-report"));
+  const projectId = await createProject(page, uniqueName("Reported"));
+  await uploadVia(page, makeClip("report-cut.mp4", 4), "Upload and analyze");
+  await waitForStatus(page, "Analysed");
+  await page.goto(`/projects/${projectId}/reports`);
+  await page.getByRole("button", { name: "Generate report" }).click();
+  await expect(page).toHaveURL(/\/reports\/rpt_[0-9a-f]{16}$/);
+  await expect(page.getByText(/not a legal or regulatory certification/)).toBeVisible();
+  await expect(page.getByRole("cell", { name: /Analysed \(attempt 1\)/ })).toBeVisible();
+  await snap(page, "p10-01-report");
+
+  const download = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Download CSV" }).click();
+  const file = await download;
+  const text = await (await file.createReadStream()).toArray();
+  const csv = Buffer.concat(text).toString("utf-8");
+  expect(csv).toContain("content_sha256");
+  expect(csv).toContain("report-cut.mp4");
+  expect(csv).not.toContain("access_token");
+
+  await page.goto(`/projects/${projectId}/reports`);
+  await expect(page.getByRole("table", { name: /Analyses published per day/ })).toBeVisible();
+  await snap(page, "p10-02-analytics");
+  const axe = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag22aa"]).analyze();
+  expect(axe.violations).toEqual([]);
+});
+
 test.describe("mobile", () => {
   test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
 

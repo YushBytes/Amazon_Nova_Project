@@ -70,9 +70,8 @@ test.describe("system status (mocked backend)", () => {
       "Evaluation",
       "System status",
     ]);
-    // Unbuilt areas are text with their phase, never links.
-    await expect(nav.getByText("Reports")).toBeVisible();
-    await expect(nav.getByRole("link", { name: "Reports" })).toHaveCount(0);
+    // Every area in the navigation is built (upgrade Phase 10): no phase tags remain.
+    await expect(nav.getByText(/Phase \d+$/)).toHaveCount(0);
   });
 });
 
