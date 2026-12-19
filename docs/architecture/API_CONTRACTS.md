@@ -237,3 +237,15 @@ null for results published earlier.
 Record views gain `edit`, `edit_revision`, `needs_asset`,
 `execution_requested`; capabilities gain `correction_methods`. An approved
 blur/mask can be executed without an asset.
+
+## 12. Additions in upgrade Phase 9 (verification evidence, evaluation; ADR 0015)
+
+| Method | Path | Purpose |
+| :-- | :-- | :-- |
+| GET | `/evaluations` | Latest 20 runs (any signed-in account; no user data) |
+| GET | `/evaluations/{run_id}` | Metrics with n and 95% intervals, per category, per clip (FP/FN), config, usage |
+
+Runs are created only by `python evaluation.py`. Remediation `verification`
+evidence gains provenance fields (policy versions, attempts, window, covered
+timestamps) and new inconclusive outcomes (policy changed, window not
+examined).

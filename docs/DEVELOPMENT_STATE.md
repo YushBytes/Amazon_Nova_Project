@@ -22,13 +22,12 @@ settings or visibility, history rewrites.
   (CI 50411292082, Security 50411292046).
 - **Phase 7:** accepted locally; all nine hosted jobs green on `6199baf`
   (CI 50413615504, Security 50413615554). OCR/transcription: owner decision.
-- **Phase 8:** implemented and verified locally (ADR 0014); committing now.
-  Known debt: remediation routes return untyped dicts (client validates at
-  runtime; add response models to get generated-type checks).
-- **Next action:** after Phase 8 CI, Phase 9 (AI verification and evaluation)
-  from PROMPTS.md: reproducible evaluation harness over labelled synthetic
-  fixtures (fixture provider locally; real Nova evaluation needs spend
-  authorization), metrics stored and shown, verification semantics reviewed.
+- **Phase 8:** accepted locally; all nine hosted jobs green on `fc2880f`
+  (CI 50420008180, Security 50420008074). Known debt: remediation routes
+  return untyped dicts (client validates at runtime).
+- **Phase 9:** implemented and verified locally (ADR 0015); committing now.
+- **Next action:** after Phase 9 CI, Phase 10 (reporting and analytics) from
+  PROMPTS.md.
 
 ## Phase 5 plan (RAG and document intelligence) - decided 2026-12-19
 

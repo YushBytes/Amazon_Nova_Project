@@ -320,8 +320,8 @@ for this walkthrough only.
 ## Tests
 
 ```bash
-# Backend  (1531 passed, 0 skipped with a disposable mongo:7 -
-#           measured 2026-12-19, upgrade Phase 8)
+# Backend  (1550 passed, 0 skipped with a disposable mongo:7 -
+#           measured 2026-12-19, upgrade Phase 9)
 cd backend && pytest
 pytest --cov=. --cov-branch --cov-report=term-missing   # 92% statements+branches
 pytest -m requires_mongodb                # needs MONGODB_TEST_URL
@@ -332,9 +332,9 @@ pytest -m requires_ffmpeg                 # 68 tests; needs ffmpeg on PATH
 ```powershell
 # Frontend  (see frontend/README.md)
 cd frontend
-npm test                        # Vitest: 251 tests
+npm test                        # Vitest: 255 tests
 npm run test:e2e                # Playwright, backend MOCKED: 56 passed, 2 skipped (device-specific)
-npm run test:e2e:integration    # Playwright vs the REAL backend: 37 tests (needs :8000, :8001, Moto, below)
+npm run test:e2e:integration    # Playwright vs the REAL backend: 38 tests (needs :8000, :8001, Moto, below)
 ```
 
 The browser suites run against a production build and fail on any console
@@ -353,7 +353,9 @@ instance needs higher per-address limits because every test account comes from
 one address (`RATE_LIMIT_LOGIN=300/minute`, `RATE_LIMIT_SIGNUP=300/minute`).
 Nothing reaches AWS.
 
-There is **no test against real AWS or Bedrock**.
+There is **no test against real AWS or Bedrock**. The evaluation harness
+(`python evaluation.py --split test`, ADR 0015) runs with the scripted test
+provider by default; its numbers measure the harness, not a model.
 
 55 backend tests are **skipped by default** - all of them need a MongoDB
 instance (`MONGODB_TEST_URL`, which must name a disposable database, because

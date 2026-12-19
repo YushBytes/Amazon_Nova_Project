@@ -16,8 +16,9 @@ Evidence labels follow CLAUDE.md §11.6.
 | 5 RAG and document intelligence | **Accepted locally** (free lexical path, ADR 0011); embedding provider is an open owner decision | `43bb1e6` | All nine hosted jobs green: CI 50408839750, Security 50408839700 |
 | 6 Agentic AI architecture | **Accepted locally** (ADR 0012) | `22c8539` | All nine hosted jobs green: CI 50411292082, Security 50411292046 |
 | 7 Advanced multimodal intelligence | **Accepted locally** for adaptive sampling and audio activity (ADR 0013); OCR and transcription **blocked** (owner) | `6199baf` | All nine hosted jobs green: CI 50413615504, Security 50413615554 |
-| 8 Intelligent video remediation | **Implemented and locally verified** (ADR 0014); generated images **blocked** (Nova Canvas paid and unverified); pending push | - | Below |
-| 9-13 | Not started | - | `PROMPTS.md` |
+| 8 Intelligent video remediation | **Accepted locally** (ADR 0014); generated images **blocked** (Nova Canvas paid and unverified) | `fc2880f` | All nine hosted jobs green: CI 50420008180, Security 50420008074 (`eaa991d`/`8b5e1b4` exposed a post-publish cleanup leak; fixed with a `cleanup_pending` sweep) |
+| 9 AI verification and evaluation | **Implemented and locally verified** (ADR 0015); real-model evaluation **blocked** (spend); pending push | - | Below |
+| 10-13 | Not started | - | `PROMPTS.md` |
 
 ## Phase 3 - current evidence (local, 2026-12-19, after the Checkpoint B review)
 
@@ -105,6 +106,17 @@ Review items and their resolutions: `docs/DEVELOPMENT_STATE.md`.
   -> verdict (verification_failed with the scripted provider: honest).
 - Three defects found by that journey, fixed (ADR 0014).
 
+## Phase 9 - evidence (local, 2026-12-19)
+
+- Verification: same-policy pinning, inconclusive on policy change or an
+  unexamined window, rule/IoU-aware matching, provenance
+  (`test_verification_evidence.py`).
+- Evaluation: deterministic real runs over dataset-v1 with the scripted
+  provider (dev P 33.3% n=9, R 30.0% n=10; test P/R 20.0% n=10) - harness
+  numbers, not a model benchmark (`test_evaluation.py`, 10).
+- Backend 1550 passed with mongo; Vitest 255; real-backend Playwright 38
+  (evaluation dashboard; verdict evidence in the correction journey).
+
 ## Outstanding blockers (all phases)
 
 - Owner: rotate any environment's historical `JWT_SECRET_KEY`; revoke the
@@ -115,5 +127,8 @@ Review items and their resolutions: `docs/DEVELOPMENT_STATE.md`.
   retrieval (ADR 0011 "Owner decision left open").
 - Phase 7: authorize (or not) a paid OCR/transcription service, or approve
   installing a local OCR engine (e.g. Tesseract) as a runtime dependency.
+- Phase 9: authorize (or not) a real Nova evaluation run (paid; ~37 frames
+  per split at the verified prices, well under $1) to replace scripted
+  numbers with model measurements.
 - Manual screen-reader, Windows High Contrast, real zoom and text-spacing
   checks remain undone.
