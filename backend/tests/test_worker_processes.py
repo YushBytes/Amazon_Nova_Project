@@ -195,8 +195,13 @@ def test_a_killed_worker_is_recovered_by_another_process_with_reuse(mongo_url, m
     assert record["published_attempt"] == 2
     assert record["published"]["frames_reused"] >= audited_before
     assert record["published"]["frames_analyzed"] == 6
-    assert db["analysis_frames"].count_documents({"video_id": vid, "attempt": 1}) == 0
-    assert db["job_slots"].count_documents({"video_id": vid}) == 0
+    # Superseded-attempt cleanup and the slot release follow the publishing
+    # write (by design: unpublished rows are invisible), so they are awaited,
+    # bounded, rather than asserted at the instant `completed` is seen. CI on
+    # Python 3.11 caught the race.
+    _wait(lambda: db["analysis_frames"].count_documents({"video_id": vid, "attempt": 1}) == 0
+          and db["job_slots"].count_documents({"video_id": vid}) == 0, 20,
+          "superseded-attempt cleanup")
     # The frames of the published attempt are real JPEGs in (Moto) S3.
     row = db["analysis_frames"].find_one({"video_id": vid, "attempt": 2, "frame_number": 0})
     assert s3.get_object(Bucket=BUCKET, Key=row["s3_key"])["Body"].read()[:2] == b"\xff\xd8"
