@@ -390,6 +390,12 @@ class Worker:
         except Exception:
             logger.exception("Recovery sweep failed")
         try:
+            cleaned = await pipeline.sweep_superseded()
+            if cleaned:
+                logger.info("Finished %d superseded-attempt cleanup(s)", cleaned)
+        except Exception:
+            logger.exception("Superseded-attempt sweep failed")
+        try:
             swept = await video_uploads.sweep()
             if any(swept.values()):
                 logger.info("Upload sweep: %s", swept)

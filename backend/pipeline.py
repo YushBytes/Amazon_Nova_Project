@@ -697,6 +697,9 @@ async def _run_claimed(record, claim_id, monitor, provider, work_dir: Path) -> d
             video_id, JobState.COMPLETED, expected=JobState.ANALYZING, claim_id=claim_id,
             fields={
                 **usage_fields, "published_attempt": attempt, "stage_detail": None,
+                # Cleared once superseded attempts are deleted; if this worker
+                # dies first, the recovery sweep finishes the job.
+                "cleanup_pending": True,
                 "published_at": datetime.now(timezone.utc),
                 # Frozen provenance of the result being shown. A later attempt
                 # rewrites the job fields while it runs; this does not move
@@ -734,12 +737,7 @@ async def _run_claimed(record, claim_id, monitor, provider, work_dir: Path) -> d
         return {**failed, **usage_fields}
 
     await job_slots.release(owner, video_id)
-    try:
-        victims = await frame_store.delete_attempts_except(video_id, {attempt})
-        await asyncio.to_thread(_delete_frames, victims)
-    except Exception:
-        # Superseded rows are invisible (unpublished); cleanup can wait.
-        logger.warning("Could not clean superseded attempts of %s", video_id)
+    await clean_superseded(video_id, attempt)
     logger.info("Published attempt %d of %s (previous %s): %d frame(s), %d reused",
                 attempt, video_id, previous, len(frames), tally["reused"])
     return {"video_id": video_id, "state": JobState.COMPLETED.value, **usage_fields}
@@ -776,6 +774,44 @@ async def _attach_guidance(summary: dict, owner: str, project_id: str | None) ->
         summary["guidance_unavailable"] = True
         for check in summary["rule_checks"]:
             check.pop("evidence", None)
+
+
+async def clean_superseded(video_id: str, published_attempt: int) -> bool:
+    """Delete rows and images of attempts OLDER than the published one.
+
+    Newer unpublished attempts are kept: a later retry may reuse their frames.
+    Idempotent; clears `cleanup_pending` only when it succeeded.
+    """
+    from db import get_database
+
+    try:
+        victims = await frame_store.delete_attempts_before(video_id, published_attempt)
+        await asyncio.to_thread(_delete_frames, victims)
+        database = await get_database()
+        await database["videos"].update_one(
+            {"video_id": video_id, "published_attempt": published_attempt},
+            {"$set": {"cleanup_pending": False}})
+        return True
+    except Exception:
+        # Superseded rows are invisible (unpublished); the sweep retries.
+        logger.warning("Could not clean superseded attempts of %s", video_id)
+        return False
+
+
+async def sweep_superseded(limit: int = 25) -> int:
+    """Finish cleanups a worker died before doing (recovery sweep)."""
+    from db import get_database
+
+    database = await get_database()
+    done = 0
+    cursor = database["videos"].find(
+        {"cleanup_pending": True, "status": {"$nin": [s.value for s in JobState if s.is_active]}}
+    ).limit(limit)
+    async for record in cursor:
+        if record.get("published_attempt") is not None and await clean_superseded(
+                record["video_id"], int(record["published_attempt"])):
+            done += 1
+    return done
 
 
 def config_module():

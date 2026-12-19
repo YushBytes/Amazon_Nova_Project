@@ -241,6 +241,16 @@ async def delete_attempts_except(video_id: str, keep: set[int]) -> list[dict]:
     return victims
 
 
+async def delete_attempts_before(video_id: str, attempt: int) -> list[dict]:
+    """Delete rows of attempts strictly older than `attempt`; return their keys."""
+    col = await _collection()
+    query = {"video_id": video_id, "attempt": {"$lt": int(attempt)}}
+    victims = [{"s3_bucket": d.get("s3_bucket"), "s3_key": d.get("s3_key")}
+               async for d in col.find(query)]
+    await col.delete_many(query)
+    return victims
+
+
 # ---------------------------------------------------------------------------
 # Owner-scoped reads (API, remediation, verification)
 # ---------------------------------------------------------------------------

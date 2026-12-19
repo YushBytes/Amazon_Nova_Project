@@ -187,6 +187,11 @@ def test_a_killed_worker_is_recovered_by_another_process_with_reuse(mongo_url, m
     try:
         _wait(lambda: (db["videos"].find_one({"video_id": vid}) or {}).get("status") == "completed",
               what="the recovered job to complete")
+        # Cleanup follows the publishing write; let this worker finish it
+        # before stopping it (a worker killed in between is covered by the
+        # recovery sweep - test_pipeline_attempts).
+        _wait(lambda: not (db["videos"].find_one({"video_id": vid}) or {}).get("cleanup_pending"),
+              20, "superseded-attempt cleanup")
     finally:
         output = _stop(second)
 
@@ -195,13 +200,8 @@ def test_a_killed_worker_is_recovered_by_another_process_with_reuse(mongo_url, m
     assert record["published_attempt"] == 2
     assert record["published"]["frames_reused"] >= audited_before
     assert record["published"]["frames_analyzed"] == 6
-    # Superseded-attempt cleanup and the slot release follow the publishing
-    # write (by design: unpublished rows are invisible), so they are awaited,
-    # bounded, rather than asserted at the instant `completed` is seen. CI on
-    # Python 3.11 caught the race.
-    _wait(lambda: db["analysis_frames"].count_documents({"video_id": vid, "attempt": 1}) == 0
-          and db["job_slots"].count_documents({"video_id": vid}) == 0, 20,
-          "superseded-attempt cleanup")
+    assert db["analysis_frames"].count_documents({"video_id": vid, "attempt": 1}) == 0
+    assert db["job_slots"].count_documents({"video_id": vid}) == 0
     # The frames of the published attempt are real JPEGs in (Moto) S3.
     row = db["analysis_frames"].find_one({"video_id": vid, "attempt": 2, "frame_number": 0})
     assert s3.get_object(Bucket=BUCKET, Key=row["s3_key"])["Body"].read()[:2] == b"\xff\xd8"

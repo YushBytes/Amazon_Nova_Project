@@ -639,3 +639,25 @@ def test_analysis_content_is_never_logged(clip, fake_db, fake_s3, caplog):
     _run(_queued(clip))
     assert "Scripted test finding" not in caplog.text
     assert "Scripted test-provider output" not in caplog.text
+
+
+
+@requires_ffmpeg
+def test_a_cleanup_lost_to_a_dead_worker_is_finished_by_the_sweep(clip, fake_db, fake_s3, monkeypatch):
+    """A worker can die after publishing but before deleting superseded rows
+    (CI caught it). `cleanup_pending` survives, and the sweep finishes it -
+    deleting only attempts OLDER than the published one."""
+    vid = _queued(clip)
+    _run(vid)
+    rows = [d for d in fake_db["analysis_frames"].docs if d["video_id"] == vid]
+    for d in list(rows):                          # an older and a newer stray attempt
+        fake_db["analysis_frames"].docs.append({**d, "attempt": 0})
+        fake_db["analysis_frames"].docs.append({**d, "attempt": 5, "status": "audited"})
+    for d in fake_db["videos"].docs:
+        if d["video_id"] == vid:
+            d["cleanup_pending"] = True
+    assert anyio.run(pipeline.sweep_superseded) == 1
+    attempts = {d["attempt"] for d in fake_db["analysis_frames"].docs if d["video_id"] == vid}
+    assert attempts == {1, 5}                     # newer unpublished rows stay reusable
+    assert _record(vid)["cleanup_pending"] is False
+    assert anyio.run(pipeline.sweep_superseded) == 0
