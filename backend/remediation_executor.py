@@ -589,7 +589,13 @@ async def submit_for_verification(remediation_id: str, owner: str) -> dict:
         )
 
     try:
-        await pipeline.submit(str(output_video_id), allow_retry=False)
+        # Upgrade Phase 9: judged by the SAME policy version as the source's
+        # published result, not whatever the project pins today.
+        source = await video_repo.get_video(record["video_id"])
+        policy = (source.get("published") or {}).get("policy") or {}
+        pin = ({"policy_id": policy["policy_id"], "version": int(policy["version"])}
+               if policy.get("policy_id") else None)
+        await pipeline.submit(str(output_video_id), allow_retry=False, policy_pin=pin)
     except (pipeline.QuotaExceeded, pipeline.ProjectArchived):
         # Not a failure of the correction: the owner's active-analysis cap is
         # full, or the project is archived. The record stays APPLIED and the

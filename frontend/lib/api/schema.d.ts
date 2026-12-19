@@ -82,6 +82,20 @@ export interface CitationView {
   excerpt?: string | null;
 }
 
+export interface ClipResult {
+  clip: string;
+  frames: number;
+  objects: number;
+  tp: number;
+  fp: number;
+  fn: number;
+  unlocalized: number;
+  events_detected: number;
+  events_unsampled: Array<number>;
+  false_positives: Array<Miss>;
+  false_negatives: Array<Miss>;
+}
+
 export interface CostView {
   basis: "operator_prices" | "unknown";
   estimated_usd?: number | null;
@@ -120,6 +134,56 @@ export interface EditRequest {
   bounding_box: Array<number>;
   start_seconds: number;
   end_seconds: number;
+}
+
+export interface EvalUsage {
+  provider_calls: number;
+  input_tokens?: number | null;
+  output_tokens?: number | null;
+}
+
+export interface EvaluationList {
+  items: Array<EvaluationSummary>;
+}
+
+export interface EvaluationRun {
+  run_id: string;
+  dataset_version: string;
+  dataset_sha256: string;
+  split: string;
+  matcher_version: string;
+  iou_threshold: number;
+  provider: string;
+  is_test_provider: boolean;
+  model_id?: string | null;
+  prompt_version?: string | null;
+  sampling_profile: string;
+  clips: number;
+  frames: number;
+  failed_frames: number;
+  metrics: OverallMetrics;
+  per_clip: Array<ClipResult>;
+  latency: Latency;
+  usage: EvalUsage;
+  limitations: string;
+  started_at: string;
+  finished_at: string;
+}
+
+export interface EvaluationSummary {
+  run_id: string;
+  dataset_version: string;
+  split: string;
+  provider: string;
+  is_test_provider: boolean;
+  model_id?: string | null;
+  sampling_profile: string;
+  clips: number;
+  frames: number;
+  precision?: number | null;
+  recall?: number | null;
+  f1?: number | null;
+  started_at: string;
 }
 
 export interface FindingPage {
@@ -181,6 +245,11 @@ export interface JobView {
   retry_available: boolean;
 }
 
+export interface Latency {
+  mean_seconds?: number | null;
+  p95_seconds?: number | null;
+}
+
 export interface LoginRequest {
   login: string;
   password: string;
@@ -194,6 +263,45 @@ export interface MediaView {
   codec?: string | null;
   rotation?: number;
   has_audio?: boolean;
+}
+
+export interface MetricSummary {
+  tp: number;
+  fp: number;
+  fn: number;
+  precision?: number | null;
+  recall?: number | null;
+  f1?: number | null;
+  precision_n: number;
+  recall_n: number;
+  precision_ci95?: Array<number> | null;
+  recall_ci95?: Array<number> | null;
+}
+
+export interface Miss {
+  timestamp: number;
+  category?: string | null;
+  box?: Array<number> | null;
+}
+
+export interface OverallMetrics {
+  tp: number;
+  fp: number;
+  fn: number;
+  precision?: number | null;
+  recall?: number | null;
+  f1?: number | null;
+  precision_n: number;
+  recall_n: number;
+  precision_ci95?: Array<number> | null;
+  recall_ci95?: Array<number> | null;
+  events: number;
+  events_detected: number;
+  events_unsampled: number;
+  event_recall?: number | null;
+  event_recall_ci95?: Array<number> | null;
+  unlocalized: number;
+  per_category: Record<string, MetricSummary>;
 }
 
 export interface PassagePage {

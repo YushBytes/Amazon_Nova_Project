@@ -672,8 +672,13 @@ def run_execution(fake_db, fake_s3, rid, result=None, error=None, owner="alice")
         return anyio.run(lambda: remediation_executor.execute(rid, owner))
 
 
-async def _fake_submit(video_id, *, allow_retry=True):
-    """Stand-in for the real queue write, which needs no pipeline run here."""
+SUBMITTED_PINS: list = []
+
+
+async def _fake_submit(video_id, *, allow_retry=True, policy_pin=None):
+    """Stand-in for the real queue write, which needs no pipeline run here.
+    Records the policy pin the output was submitted with (upgrade Phase 9)."""
+    SUBMITTED_PINS.append(policy_pin)
     return await video_repo.transition(
         video_id, __import__("job_state").JobState.QUEUED
     )

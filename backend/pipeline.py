@@ -131,6 +131,9 @@ async def project_is_active(project_id: str | None, owner: str) -> bool:
     return doc is not None and doc.get("lifecycle") == project_repo.ACTIVE
 
 
+_PROJECT_PIN = object()
+
+
 async def project_policy_pin(project_id: str | None, owner: str | None) -> dict | None:
     """The policy version the project pins, captured when analysis is queued.
 
@@ -150,7 +153,7 @@ async def project_policy_pin(project_id: str | None, owner: str | None) -> dict 
     return {"policy_id": pin["policy_id"], "version": int(pin["version"])}
 
 
-async def submit(video_id: str, *, allow_retry: bool = True, enforce_quota: bool = True) -> dict:
+async def submit(video_id: str, *, allow_retry: bool = True, enforce_quota: bool = True, policy_pin=_PROJECT_PIN) -> dict:
     """Move a job to QUEUED so a worker may pick it up.
 
     * refuses an incomplete upload, an archived project, an active job and an
@@ -187,7 +190,8 @@ async def submit(video_id: str, *, allow_retry: bool = True, enforce_quota: bool
             )
     if not await project_is_active(record.get("project_id"), owner):
         raise ProjectArchived("This project is archived. Restore it to analyse its videos.")
-    pin = await project_policy_pin(record.get("project_id"), owner)
+    pin = (policy_pin if policy_pin is not _PROJECT_PIN
+           else await project_policy_pin(record.get("project_id"), owner))
 
     token = None
     if enforce_quota:

@@ -163,7 +163,7 @@ async def read_output_findings(output_video_id: str, owner: str) -> dict:
     import frame_store
 
     try:
-        _, items = await frame_store.published_items(output_video_id, owner)
+        output_record, items = await frame_store.published_items(output_video_id, owner)
     except PyMongoError as exc:
         logger.exception("Could not read the output video's analysis results")
         raise VerificationError(
@@ -172,10 +172,14 @@ async def read_output_findings(output_video_id: str, owner: str) -> dict:
 
     detections: list[dict] = []
     audited = failed = 0
+    audited_timestamps: list[float] = []
     for item in items:
         status = item.get("status")
         if status == "audited":
             audited += 1
+            ts = _as_float(item.get("timestamp"))
+            if ts is not None:
+                audited_timestamps.append(ts)
         elif status == "audit_failed":
             failed += 1
         timestamp = _as_float(item.get("timestamp"))
@@ -194,13 +198,22 @@ async def read_output_findings(output_video_id: str, owner: str) -> dict:
                     "confidence": _as_float(raw.get("confidence")),
                     "timestamp": timestamp,
                     "frame_number": _as_int(item.get("frame_number")),
+                    "bounding_box": raw.get("bounding_box"),
+                    "rule_id": raw.get("rule_id"),
                 }
             )
+    published = (output_record or {}).get("published") or {}
     return {
         "detections": detections,
         "frames_seen": len(items),
         "frames_audited": audited,
         "frames_failed": failed,
+        # Upgrade Phase 9: what the evidence is, exactly.
+        "audited_timestamps": sorted(audited_timestamps),
+        "published_attempt": (output_record or {}).get("published_attempt"),
+        "policy_version": published.get("policy_version"),
+        "model_id": published.get("model_id"),
+        "provider": published.get("provider"),
     }
 
 
@@ -214,11 +227,31 @@ def _same_category(a: str | None, b: str | None) -> bool:
     return a.strip().lower() == b.strip().lower()
 
 
+SPATIAL_MIN_IOU = 0.1
+
+
+def box_iou(a, b) -> float | None:
+    """IoU of two [ymin, xmin, ymax, xmax] boxes, or None if either is unusable."""
+    try:
+        ay0, ax0, ay1, ax1 = (float(v) for v in a)
+        by0, bx0, by1, bx1 = (float(v) for v in b)
+    except (TypeError, ValueError):
+        return None
+    iy, ix = max(0.0, min(ay1, by1) - max(ay0, by0)), max(0.0, min(ax1, bx1) - max(ax0, bx0))
+    inter = iy * ix
+    union = (ay1 - ay0) * (ax1 - ax0) + (by1 - by0) * (bx1 - bx0) - inter
+    return inter / union if union > 0 else None
+
+
 def find_target_matches(
     findings: list[dict],
     target_category: str | None,
     target_timestamp: float | None,
     tolerance: float = TIMESTAMP_TOLERANCE_SECONDS,
+    *,
+    target_box=None,
+    target_rule_id: str | None = None,
+    window: tuple[float, float] | None = None,
 ) -> list[dict]:
     """Detections in the output that are the same finding as the target.
 
@@ -230,7 +263,24 @@ def find_target_matches(
     """
     matches: list[dict] = []
     for finding in findings:
-        if not _same_category(finding.get("category"), target_category):
+        if target_rule_id:
+            # A policy finding is the same finding when it cites the same rule.
+            if finding.get("rule_id") != target_rule_id:
+                continue
+        elif not _same_category(finding.get("category"), target_category):
+            continue
+        # Upgrade Phase 9: where both boxes are known, a detection elsewhere in
+        # the frame is not the target. Without a box, location cannot exclude it.
+        if target_box is not None and finding.get("bounding_box") is not None:
+            iou = box_iou(target_box, finding.get("bounding_box"))
+            if iou is not None and iou < SPATIAL_MIN_IOU:
+                continue
+        if window is not None and finding.get("timestamp") is not None:
+            # An explicit window is the approved correction time: exact, no
+            # tolerance (the same object outside it is another finding).
+            start, end = window
+            if start <= float(finding["timestamp"]) <= end:
+                matches.append(finding)
             continue
         if target_timestamp is None:
             matches.append(finding)
@@ -256,6 +306,7 @@ def evaluate(
     frames_extracted: int | None,
     analysis: dict,
     policy: str | None = None,
+    source: dict | None = None,
 ) -> dict:
     """Decide the outcome from the output's real analysis. Pure.
 
@@ -288,6 +339,23 @@ def evaluate(
         "target_timestamp_seconds": target_timestamp,
         "timestamp_tolerance_seconds": TIMESTAMP_TOLERANCE_SECONDS,
     }
+    # Upgrade Phase 9: provenance linking source, proposal and output.
+    edit = record.get("edit") or {}
+    window = ((float(edit["start_seconds"]), float(edit["end_seconds"]))
+              if edit.get("start_seconds") is not None and edit.get("end_seconds") is not None
+              else None)
+    source_published = (source or {}).get("published") or {}
+    evidence.update({
+        "edit_revision": int(record.get("edit_revision") or 0),
+        "correction_method": edit.get("method") or "overlay",
+        "window_seconds": list(window) if window else None,
+        "source_published_attempt": (source or {}).get("published_attempt"),
+        "source_policy_version": source_published.get("policy_version"),
+        "output_published_attempt": analysis.get("published_attempt"),
+        "output_policy_version": analysis.get("policy_version"),
+        "output_model_id": analysis.get("model_id"),
+        "output_provider": analysis.get("provider"),
+    })
 
     # --- the analysis has not finished -----------------------------------
     if not state.is_terminal:
@@ -338,9 +406,42 @@ def evaluate(
         )
         return evidence
 
+    # --- the output must be judged by the same rules as the source --------
+    src_pv, out_pv = evidence["source_policy_version"], evidence["output_policy_version"]
+    if src_pv and out_pv and src_pv != out_pv:
+        evidence.update({
+            "outcome": OUTCOME_INCONCLUSIVE, "target_resolved": None, "policy_passed": None,
+            "other_findings": [],
+            "reason": ("The corrected video was analysed under a different policy version "
+                       f"({out_pv}) than the original ({src_pv}), so the results are not "
+                       "comparable."),
+        })
+        return evidence
+
+    # --- the corrected time must actually have been looked at -------------
+    timestamps = analysis.get("audited_timestamps")
+    if timestamps is not None and (window or target_timestamp is not None):
+        if window:
+            covered = [t for t in timestamps if window[0] <= t <= window[1]]
+        else:
+            covered = [t for t in timestamps
+                       if abs(t - float(target_timestamp)) <= TIMESTAMP_TOLERANCE_SECONDS]
+        evidence["covered_timestamps"] = covered
+        if not covered:
+            evidence.update({
+                "outcome": OUTCOME_INCONCLUSIVE, "target_resolved": None, "policy_passed": None,
+                "other_findings": [],
+                "reason": ("No audited frame of the corrected video falls in the corrected "
+                           "time, so the correction itself was not examined."),
+            })
+            return evidence
+
     # --- a completed analysis with real audited frames --------------------
     findings = analysis.get("detections") or []
-    matches = find_target_matches(findings, target_category, target_timestamp)
+    target_box = edit.get("bounding_box") or target.get("bounding_box")
+    matches = find_target_matches(findings, target_category, target_timestamp,
+                                  target_box=target_box, target_rule_id=target.get("rule_id"),
+                                  window=window)
     target_resolved = len(matches) == 0
 
     # Everything the output reported that is NOT the target. Exposed whatever
@@ -473,11 +574,18 @@ async def advance(remediation_id: str, owner: str) -> dict:
         logger.warning("Verification deferred: %s", type(exc).__name__)
         return record
 
+    try:
+        import video_repo
+
+        source = await video_repo.get_video(str(record.get("video_id")))
+    except Exception:
+        source = None
     evidence = evaluate(
         record=record,
         job_state=str(job.get("status")),
         frames_extracted=job.get("frames_extracted"),
         analysis=analysis,
+        source=source,
     )
 
     outcome = evidence["outcome"]

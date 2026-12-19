@@ -59,6 +59,7 @@ from video_routes import router as video_router
 from policy_routes import router as policy_router
 from document_routes import router as document_router
 from agent_routes import router as agent_router
+from evaluation_routes import router as evaluation_router
 from source_store import SourceMissing, SourceStoreError
 from video_repo import OwnershipUnknown
 
@@ -263,6 +264,7 @@ app.include_router(video_router)
 app.include_router(policy_router)
 app.include_router(document_router)
 app.include_router(agent_router)
+app.include_router(evaluation_router)
 
 
 # ---------------------------------------------------------------------------
