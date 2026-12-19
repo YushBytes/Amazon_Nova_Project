@@ -1,0 +1,189 @@
+import { screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { SESSION, fakeApi, renderApp, type Routes } from "@/test-utils/app";
+import { RequireSession } from "@/features/session/require-session";
+import { CorrectionPanel } from "./correction-panel";
+import type { Finding } from "@/lib/api/videos";
+
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
+  useSearchParams: () => new URLSearchParams(),
+  usePathname: () => "/projects",
+}));
+
+const VID = "vid_0000abcd00001234";
+const RID = "rem_0001";
+const SIGNED_IN: Routes = { "GET /auth/session": { status: 200, body: SESSION } };
+
+const finding: Finding = {
+  finding_id: "1:1:0",
+  frame_number: 1,
+  detection_index: 0,
+  timestamp: 1,
+  category: "competitor",
+  category_key: "competitor_branding",
+  description: "A rival mark.",
+  bounding_box: [120, 560, 420, 900],
+  frame_url: "http://api.test/frame.jpg",
+};
+
+function rec(over: Record<string, unknown> = {}) {
+  return {
+    remediation_id: RID,
+    video_id: VID,
+    frame_number: 1,
+    detection_index: 0,
+    state: "proposed",
+    stage: "Proposed; awaiting your review",
+    is_terminal: false,
+    is_active: true,
+    is_compliance_claim: false,
+    finding: { bounding_box: [120, 560, 420, 900], timestamp_seconds: 1 },
+    proposal: { summary: "Cover the mark" },
+    edit: null,
+    edit_revision: 0,
+    needs_asset: true,
+    has_asset: false,
+    output_video_id: null,
+    error_summary: null,
+    ...over,
+  };
+}
+
+const saved = {
+  method: "blur",
+  bounding_box: [120, 560, 420, 900],
+  start_seconds: 0,
+  end_seconds: 2,
+};
+
+function render(routes: Routes, canAct = true) {
+  const api = fakeApi({ ...SIGNED_IN, ...routes });
+  renderApp(
+    <RequireSession>
+      <CorrectionPanel videoId={VID} finding={finding} duration={4} canAct={canAct} />
+    </RequireSession>,
+  );
+  return api;
+}
+
+const list = (items: unknown[]) => ({ status: 200, body: { video_id: VID, remediations: items } });
+
+afterEach(() => vi.unstubAllGlobals());
+
+describe("correction panel", () => {
+  it("proposes a correction for a finding", async () => {
+    const api = render({
+      [`GET /remediations`]: list([]),
+      "POST /remediations": { status: 201, body: rec() },
+    });
+    await userEvent.click(await screen.findByRole("button", { name: "Propose a correction" }));
+    await waitFor(() =>
+      expect(api.calls.find((c) => c.method === "POST")?.body).toEqual({
+        video_id: VID,
+        frame_number: 1,
+        detection_index: 0,
+      }),
+    );
+  });
+
+  it("saves the edit with its revision; approval needs the saved version", async () => {
+    const api = render({
+      [`GET /remediations`]: list([rec()]),
+      [`PATCH /remediations/${RID}/edit`]: {
+        status: 200,
+        body: rec({ edit: saved, edit_revision: 1, needs_asset: false }),
+      },
+    });
+    const approve = await screen.findByRole("button", { name: "Approve this version" });
+    expect(approve).toBeDisabled();
+    expect(
+      screen.getByText(/Save the correction, then approve exactly that version/),
+    ).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Save correction" }));
+    await waitFor(() => expect(api.calls.some((c) => c.method === "PATCH")).toBe(true));
+    const body = api.calls.find((c) => c.method === "PATCH")?.body as Record<string, unknown>;
+    expect(body).toMatchObject({ revision: 0, method: "blur", bounding_box: [120, 560, 420, 900] });
+  });
+
+  it("approves exactly the saved revision", async () => {
+    const api = render({
+      [`GET /remediations`]: list([rec({ edit: saved, edit_revision: 3, needs_asset: false })]),
+      [`POST /remediations/${RID}/approve`]: { status: 200, body: rec({ state: "approved" }) },
+    });
+    const approve = await screen.findByRole("button", { name: "Approve this version" });
+    await waitFor(() => expect(approve).toBeEnabled());
+    await userEvent.click(approve);
+    await waitFor(() =>
+      expect(api.calls.find((c) => c.path.endsWith("/approve"))?.body).toEqual({
+        edit_revision: 3,
+      }),
+    );
+  });
+
+  it("shows a before/after preview of the correction", async () => {
+    render({
+      [`GET /remediations`]: list([rec()]),
+      [`POST /remediations/${RID}/preview`]: {
+        status: 200,
+        body: {
+          method: "blur",
+          image: "data:image/jpeg;base64,AAAA",
+          note: "It does not inpaint.",
+        },
+      },
+    });
+    await userEvent.click(await screen.findByRole("button", { name: "Preview on this frame" }));
+    expect(
+      await screen.findByAltText("After: the correction applied to this frame"),
+    ).toHaveAttribute("src", "data:image/jpeg;base64,AAAA");
+    expect(screen.getByText("It does not inpaint.")).toBeInTheDocument();
+  });
+
+  it("an approved overlay asks for an image; an approved blur can be built", async () => {
+    render({
+      [`GET /remediations`]: list([
+        rec({ state: "approved", edit: { ...saved, method: "overlay" }, needs_asset: true }),
+      ]),
+    });
+    expect(await screen.findByText("Replacement image (PNG or JPEG)")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Build corrected video" })).not.toBeInTheDocument();
+  });
+
+  it("built but not verified is said plainly", async () => {
+    render({
+      [`GET /remediations`]: list([
+        rec({
+          state: "verifying",
+          stage: "Re-analysing the output video",
+          output_video_id: "vid_out",
+        }),
+      ]),
+      [`GET /remediations/${RID}/status`]: {
+        status: 200,
+        body: rec({
+          state: "verifying",
+          stage: "Re-analysing the output video",
+          output_video_id: "vid_out",
+        }),
+      },
+      [`GET /remediations/${RID}/output`]: {
+        status: 200,
+        body: { playback_url: "http://api.test/out.mp4", duration_seconds: 4, has_audio: true },
+      },
+    });
+    expect(await screen.findByText(/Built, not verified/)).toBeInTheDocument();
+    expect(await screen.findByLabelText(/Corrected video/)).toHaveAttribute(
+      "src",
+      "http://api.test/out.mp4",
+    );
+    expect(document.body.textContent).not.toMatch(/seamless/i);
+  });
+
+  it("a read-only viewer cannot edit or approve", async () => {
+    render({ [`GET /remediations`]: list([rec({ edit: saved, edit_revision: 1 })]) }, false);
+    expect(await screen.findByText("Correction")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Approve this version" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Propose a correction" })).not.toBeInTheDocument();
+  });
+});

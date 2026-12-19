@@ -7,7 +7,7 @@ import { WorkspaceHeader } from "@/components/layout/workspace-header";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { LoadingRegion, Skeleton } from "@/components/ui/skeleton";
-import { EmptyState, ErrorState, UnavailableState } from "@/components/ui/states";
+import { EmptyState, ErrorState } from "@/components/ui/states";
 import { StatusIndicator } from "@/components/ui/status-indicator";
 import { ApiError, describeError } from "@/lib/api/client";
 import type { Finding, ResultPolicy, Video } from "@/lib/api/videos";
@@ -15,6 +15,7 @@ import { KIND_LABELS, STATUS_LABELS } from "@/features/policies/labels";
 import { CitationQuote } from "@/features/knowledge/knowledge";
 import { ReviewWorkflow } from "@/features/workflows/review-workflow";
 import { EvidenceTimeline, coverageSummary } from "./timeline";
+import { CorrectionPanel } from "@/features/remediation/correction-panel";
 import { cn } from "@/lib/utils/cn";
 import { formatDateTime } from "@/features/projects/format";
 import { useProject } from "@/features/projects/queries";
@@ -485,7 +486,19 @@ function findingTitle(finding: Finding, policy: ResultPolicy | null): string {
   return policy ? "Not linked to a rule" : categoryLabel(finding.category_key);
 }
 
-function FindingDetail({ finding, policy }: { finding: Finding; policy: ResultPolicy | null }) {
+function FindingDetail({
+  finding,
+  policy,
+  videoId,
+  duration,
+  canAct,
+}: {
+  finding: Finding;
+  policy: ResultPolicy | null;
+  videoId: string;
+  duration: number | null;
+  canAct: boolean;
+}) {
   const rule =
     policy && finding.rule_id ? policy.rules.find((r) => r.rule_id === finding.rule_id) : undefined;
   return (
@@ -540,6 +553,7 @@ function FindingDetail({ finding, policy }: { finding: Finding; policy: ResultPo
           </div>
         ))}
       </dl>
+      <CorrectionPanel videoId={videoId} finding={finding} duration={duration} canAct={canAct} />
     </section>
   );
 }
@@ -869,17 +883,17 @@ export function VideoWorkspace({ projectId, videoId }: { projectId: string; vide
           {video.upload.state === "complete" ? (
             <ReviewWorkflow videoId={video.video_id} canAct={!readOnly} />
           ) : null}
-          <div className="flex flex-col gap-4">
-            <UnavailableState
-              title="Corrections"
-              phase="Phase 8"
-              description="Proposing and approving a correction for a finding."
-            />
-          </div>
         </div>
         <div className="flex min-w-0 flex-col gap-8 lg:col-start-1">
           {selected ? (
-            <FindingDetail finding={selected} policy={video.result?.policy ?? null} />
+            <FindingDetail
+              key={selected.finding_id}
+              finding={selected}
+              policy={video.result?.policy ?? null}
+              videoId={video.video_id}
+              duration={video.media?.duration_seconds ?? null}
+              canAct={!readOnly}
+            />
           ) : null}
           <Metadata video={video} />
         </div>

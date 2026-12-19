@@ -17,7 +17,8 @@ export const APP_NAV: ReadonlyArray<{ group: string; items: ReadonlyArray<AppNav
       { label: "Brand policies", href: "/policies" },
       // Guideline documents (upgrade Phase 5) live in each project's
       // Knowledge tab; there is no account-wide area to link to.
-      { label: "Remediation", phase: "Phase 8" },
+      // Corrections (upgrade Phase 8) are made on a finding, in the video
+      // workspace; there is no separate area to link to.
       { label: "Reports", phase: "Phase 10" },
     ],
   },
