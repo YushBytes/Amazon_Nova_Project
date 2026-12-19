@@ -601,3 +601,94 @@ test.describe("mobile", () => {
     await snap(page, "13-mobile-workspace");
   });
 });
+
+// Upgrade Phase 12: every authenticated page, populated with real data, at
+// phone, tablet and desktop widths: no sideways scroll, no WCAG 2.2 AA
+// violation found by axe, no console error, and layout stability (CLS) and
+// largest paint (LCP) inside the "good" Web Vitals thresholds on this host.
+test("quality sweep: every page with real data at three widths", async ({ page }) => {
+  test.setTimeout(300_000);
+  await signUp(page, uniqueEmail("sweep"));
+  const projectId = await createProject(page, uniqueName("Sweep"));
+  const videoId = await uploadVia(page, makeClip("sweep.mp4", 3), "Upload and analyze");
+  await waitForStatus(page, "Analysed");
+
+  await page.goto(`/projects/${projectId}/knowledge`);
+  await page
+    .getByLabel("Upload a guideline document")
+    .setInputFiles(makeFile("sweep-guide.md", "# Guide\n\nNo rival logos on screen."));
+  const row = page.getByRole("list", { name: "Documents" }).getByRole("listitem").first();
+  await expect(row.getByText("Indexed")).toBeVisible({ timeout: 60_000 });
+  await row.getByRole("link", { name: /sweep-guide/ }).click();
+  await expect(page).toHaveURL(/\/knowledge\/[^/]+$/);
+  const documentPath = new URL(page.url()).pathname;
+
+  const policy = (await apiFromPage(page, "POST", "/policies", { name: uniqueName("Sweep") })).body;
+
+  await page.goto(`/projects/${projectId}/reports`);
+  await page.getByRole("button", { name: "Generate report" }).click();
+  await expect(page).toHaveURL(/\/reports\/rpt_[0-9a-f]{16}$/);
+  const reportPath = new URL(page.url()).pathname;
+
+  const paths = [
+    "/dashboard",
+    "/projects",
+    `/projects/${projectId}`,
+    `/projects/${projectId}/videos/${videoId}`,
+    `/projects/${projectId}/knowledge`,
+    documentPath,
+    `/projects/${projectId}/reports`,
+    reportPath,
+    `/projects/${projectId}/settings`,
+    "/policies",
+    `/policies/${policy.policy_id}`,
+    "/evaluation",
+    "/account",
+    "/status",
+  ];
+  const errors: string[] = [];
+  page.on("console", (m) => m.type() === "error" && errors.push(`${page.url()}: ${m.text()}`));
+  const rows: string[] = [];
+  for (const width of [320, 768, 1280]) {
+    await page.setViewportSize({ width, height: 900 });
+    for (const path of paths) {
+      await page.goto(path);
+      await expect(page.getByRole("main")).toBeVisible();
+      await page.waitForLoadState("networkidle");
+      const vitals = await page.evaluate(
+        () =>
+          new Promise<{ lcp: number; cls: number }>((resolve) => {
+            let lcp = 0;
+            let cls = 0;
+            new PerformanceObserver((l) => {
+              for (const e of l.getEntries()) lcp = Math.max(lcp, e.startTime);
+            }).observe({ type: "largest-contentful-paint", buffered: true });
+            new PerformanceObserver((l) => {
+              for (const e of l.getEntries() as (PerformanceEntry & {
+                value: number;
+                hadRecentInput: boolean;
+              })[])
+                if (!e.hadRecentInput) cls += e.value;
+            }).observe({ type: "layout-shift", buffered: true });
+            setTimeout(() => resolve({ lcp, cls }), 300);
+          }),
+      );
+      const overflow = await page.evaluate(
+        () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      );
+      expect(overflow, `${path} at ${width}px scrolls sideways`).toBeLessThanOrEqual(0);
+      const axe = await new AxeBuilder({ page })
+        .withTags(["wcag2a", "wcag2aa", "wcag22aa"])
+        .analyze();
+      expect(
+        axe.violations.map((v) => v.id),
+        `${path} at ${width}px`,
+      ).toEqual([]);
+      expect(vitals.cls, `${path} at ${width}px CLS`).toBeLessThan(0.1);
+      expect(vitals.lcp, `${path} at ${width}px LCP`).toBeLessThan(2500);
+      rows.push(`${width}\t${Math.round(vitals.lcp)}\t${vitals.cls.toFixed(3)}\t${path}`);
+    }
+  }
+  process.stdout.write(`width\tLCP ms\tCLS\tpage\n${rows.join("\n")}\n`);
+  expect(errors).toEqual([]);
+});

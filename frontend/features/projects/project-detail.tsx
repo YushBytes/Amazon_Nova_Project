@@ -84,7 +84,11 @@ export function ProjectNav({
     { key: "settings", label: "Settings", href: `${base}/settings` },
   ] as const;
   return (
-    <nav aria-label="Project sections" className="border-rule mb-8 flex gap-6 border-b">
+    // Wraps rather than scrolling the page at 320 px / 400% zoom (four tabs since Phase 10).
+    <nav
+      aria-label="Project sections"
+      className="border-rule mb-8 flex flex-wrap gap-x-4 border-b sm:gap-x-6"
+    >
       {tabs.map((tab) => (
         <Link
           key={tab.key}

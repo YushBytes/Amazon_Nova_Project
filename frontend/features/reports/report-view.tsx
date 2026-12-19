@@ -74,7 +74,13 @@ export function ReportBody({ report: r }: { report: Report }) {
         <h2 id="videos-heading" className="type-h3">
           Videos
         </h2>
-        <div className="overflow-x-auto">
+        {/* Focusable so keyboard users can scroll the wide table (WCAG 2.1.1). */}
+        <div
+          role="region"
+          aria-labelledby="videos-heading"
+          tabIndex={0}
+          className="overflow-x-auto"
+        >
           <table className="type-small w-full min-w-[48rem]">
             <thead>
               <tr className="border-ink text-muted border-b text-left">

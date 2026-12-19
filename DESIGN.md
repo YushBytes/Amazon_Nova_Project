@@ -182,7 +182,7 @@ from **Radix UI** (behaviour and accessibility); styling is ours.
 | **Dialog** | Radix Dialog; `raised`, `--shadow-overlay`, ink 1px border; title in `h3`; focus trapped and returned; `Esc` closes; overlay `rgb(21 20 15 / 0.45)`. |
 | **Tooltip** | Radix Tooltip; ink fill, paper text, `small`; 300ms delay; never the only place information lives. |
 | **Dropdown menu** | Radix DropdownMenu; items 36px, keyboard navigable, destructive items in `accent`. |
-| **Tabs** | Radix Tabs; text tabs with a 2px ink underline on the active tab; arrow-key navigation. |
+| **Tabs** | Radix Tabs; text tabs with a 2px ink underline on the active tab; arrow-key navigation. Section link rows (project tabs) use a 16px gap below `sm` and 24px above, and wrap rather than scroll the page. |
 | **Separator** | 1px `rule` (decorative, `aria-hidden`) or ink (structural). |
 | **Skeleton** | `sunken` blocks matching the final layout; a calm opacity pulse (disabled under reduced motion); the container is `aria-busy` with a visually hidden "Loading…" label. |
 | **LoadingIndicator** | Inline spinner for actions; `role="status"` text label. |
