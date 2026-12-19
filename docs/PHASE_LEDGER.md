@@ -15,8 +15,9 @@ Evidence labels follow CLAUDE.md §11.6.
 | 4 Brand policy engine | **Accepted locally** (delegated). Live Nova judgments **blocked** | `32032c3` | All nine hosted jobs green: CI 50375280561, Security 50375280555 |
 | 5 RAG and document intelligence | **Accepted locally** (free lexical path, ADR 0011); embedding provider is an open owner decision | `43bb1e6` | All nine hosted jobs green: CI 50408839750, Security 50408839700 |
 | 6 Agentic AI architecture | **Accepted locally** (ADR 0012) | `22c8539` | All nine hosted jobs green: CI 50411292082, Security 50411292046 |
-| 7 Advanced multimodal intelligence | **Implemented and locally verified** for adaptive sampling and audio activity (ADR 0013); OCR and transcription **blocked** (no free local tool; paid services need authorization); pending push | - | Below |
-| 8-13 | Not started | - | `PROMPTS.md` |
+| 7 Advanced multimodal intelligence | **Accepted locally** for adaptive sampling and audio activity (ADR 0013); OCR and transcription **blocked** (owner) | `6199baf` | All nine hosted jobs green: CI 50413615504, Security 50413615554 |
+| 8 Intelligent video remediation | **Implemented and locally verified** (ADR 0014); generated images **blocked** (Nova Canvas paid and unverified); pending push | - | Below |
+| 9-13 | Not started | - | `PROMPTS.md` |
 
 ## Phase 3 - current evidence (local, 2026-12-19, after the Checkpoint B review)
 
@@ -92,6 +93,17 @@ Review items and their resolutions: `docs/DEVELOPMENT_STATE.md`.
   timeline, axe clean).
 - Not built: dedicated OCR and speech transcription (no local tool;
   Textract/Transcribe are paid). Stated in the product.
+
+## Phase 8 - evidence (local, 2026-12-19)
+
+- Backend 1531 passed (mongo, FFmpeg): edit validation and revision binding,
+  blur/mask builds verified by pixels with the source byte-identical, overlay
+  without an image refused at route and repository, preview, queue
+  regression.
+- Frontend Vitest 251; real-backend Playwright 37 incl. propose -> mask ->
+  preview -> save -> approve revision -> real worker build -> output playback
+  -> verdict (verification_failed with the scripted provider: honest).
+- Three defects found by that journey, fixed (ADR 0014).
 
 ## Outstanding blockers (all phases)
 

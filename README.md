@@ -320,8 +320,8 @@ for this walkthrough only.
 ## Tests
 
 ```bash
-# Backend  (1523 passed, 0 skipped with a disposable mongo:7 -
-#           measured 2026-12-19, upgrade Phase 7)
+# Backend  (1531 passed, 0 skipped with a disposable mongo:7 -
+#           measured 2026-12-19, upgrade Phase 8)
 cd backend && pytest
 pytest --cov=. --cov-branch --cov-report=term-missing   # 92% statements+branches
 pytest -m requires_mongodb                # needs MONGODB_TEST_URL
@@ -332,9 +332,9 @@ pytest -m requires_ffmpeg                 # 68 tests; needs ffmpeg on PATH
 ```powershell
 # Frontend  (see frontend/README.md)
 cd frontend
-npm test                        # Vitest: 244 tests
+npm test                        # Vitest: 251 tests
 npm run test:e2e                # Playwright, backend MOCKED: 56 passed, 2 skipped (device-specific)
-npm run test:e2e:integration    # Playwright vs the REAL backend: 36 tests (needs :8000, :8001, Moto, below)
+npm run test:e2e:integration    # Playwright vs the REAL backend: 37 tests (needs :8000, :8001, Moto, below)
 ```
 
 The browser suites run against a production build and fail on any console
@@ -443,7 +443,9 @@ These are current and deliberate to state plainly.
 - **Review workflows are one fixed template, planned without a model.** They
   chain NovaFlow's own tools and wait for approval before spending or creating
   records; they do not reason about content.
-- **Remediation can now build a corrected video, from an image you supply.**
+- **Remediation builds a corrected video by blurring, masking, or covering the
+  region with an image you supply** (owner-corrected region and window,
+  approval of the exact version, ADR 0014).
   Phase 9 resolved whether reconstruction is in scope
   (`docs/REMEDIATION.md` §9): an owner approves a proposal, uploads the
   replacement image, and the backend builds a **new** video with it and

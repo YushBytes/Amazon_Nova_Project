@@ -268,7 +268,7 @@ Use the venv interpreter for the backend. Frontend commands (Node
 ```bash
 npm ci
 npm run lint && npm run format:check && npm run typecheck
-npm test                        # Vitest: 244 tests (upgrade Phase 7)
+npm test                        # Vitest: 251 tests (upgrade Phase 8)
 npm run test:e2e                # Playwright, backend MOCKED: 56 passed, 2 skipped (device-specific)
 npm run test:e2e:integration    # Playwright vs the REAL backend: 32 passed - Phase 3 adds Moto, the
                                 #   fixture provider and worker processes (README walkthrough env) (API on :8000 with
@@ -287,6 +287,8 @@ uv pip sync -p .venv/Scripts/python.exe backend/requirements-dev.lock
 #   or without uv: ./.venv/Scripts/python.exe -m pip install --require-hashes -r backend/requirements-dev.lock
 
 # Backend tests — measured 2026-12-13 (upgrade Phase 1 backend corrections):
+#   UPGRADE PHASE 8 (2026-12-19): with a disposable mongo:7 AND
+#   NOVAFLOW_REQUIRE_INTEGRATION=1 1531 passed, 0 skipped.
 #   UPGRADE PHASE 7 (2026-12-19): with a disposable mongo:7 AND
 #   NOVAFLOW_REQUIRE_INTEGRATION=1 1523 passed, 0 skipped.
 #   UPGRADE PHASE 6 (2026-12-19): with a disposable mongo:7 AND
@@ -929,6 +931,16 @@ ADR 0013. `extractor.scene_frames` / `merge_samples` / `coverage` /
 publish `sampling` and `audio`. **Never** claim exhaustive detection, never
 call sound activity "audio analysis" of content, never present the vision
 model's reading of text as OCR. OCR/transcription are not built (owner).
+
+### 11.0.8 Upgrade Phase 8 (2026-12-19) - owner-corrected remediation
+
+ADR 0014. Edits (`PATCH /remediations/{id}/edit`) with `edit_revision`;
+approval names the revision; blur/mask via `reconstruction.apply_region`
+need no image (APPROVED -> RECONSTRUCTING, refused for overlay); preview
+uses the same graph; audit methods `scaled_overlay|box_blur|solid_mask`.
+**Never** merge two `$or` clauses into one query dict (use `$and`) - it
+silently dropped a state filter here. Never call a correction seamless or
+inpainting; never claim a generated image.
 
 ### 11.1 Vertical-slice development
 

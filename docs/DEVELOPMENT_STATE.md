@@ -20,13 +20,15 @@ settings or visibility, history rewrites.
   (CI 50408839750, Security 50408839700). Embedding provider: owner decision.
 - **Phase 6:** accepted locally; all nine hosted jobs green on `22c8539`
   (CI 50411292082, Security 50411292046).
-- **Phase 7:** adaptive sampling + audio activity implemented and verified
-  locally (ADR 0013); OCR/transcription blocked (owner). Committing now.
-- **Next action:** after Phase 7 CI, Phase 8 (intelligent video remediation)
-  from PROMPTS.md: build the in-app remediation experience on the existing
-  Phase 8/9 backend (proposals, approval, asset upload, overlay
-  reconstruction, verification). Image generation (Nova Canvas) is paid and
-  its schema unverified: keep the owner-supplied image path.
+- **Phase 7:** accepted locally; all nine hosted jobs green on `6199baf`
+  (CI 50413615504, Security 50413615554). OCR/transcription: owner decision.
+- **Phase 8:** implemented and verified locally (ADR 0014); committing now.
+  Known debt: remediation routes return untyped dicts (client validates at
+  runtime; add response models to get generated-type checks).
+- **Next action:** after Phase 8 CI, Phase 9 (AI verification and evaluation)
+  from PROMPTS.md: reproducible evaluation harness over labelled synthetic
+  fixtures (fixture provider locally; real Nova evaluation needs spend
+  authorization), metrics stored and shown, verification semantics reviewed.
 
 ## Phase 5 plan (RAG and document intelligence) - decided 2026-12-19
 

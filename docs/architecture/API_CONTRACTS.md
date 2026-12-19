@@ -225,3 +225,15 @@ Additive: `ResultView.sampling` (`profile`, `fixed`, `scene`,
 `max_gap_seconds`, `samples[{timestamp, reason}]`) and `ResultView.audio`
 (`silent_segments`, `silent_seconds`, `audible_seconds`, `method`). Both are
 null for results published earlier.
+
+## 11. Additions in upgrade Phase 8 (corrections, ADR 0014)
+
+| Method | Path | Purpose |
+| :-- | :-- | :-- |
+| PATCH | `/remediations/{id}/edit` | `{revision, method, bounding_box, start_seconds, end_seconds}`; only while `proposed` (409 stale revision, 422 invalid) |
+| POST | `/remediations/{id}/preview` | `{method, bounding_box}` -> `{image: data URI, note}`; writes nothing |
+
+`approve` accepts `edit_revision` and refuses any other revision (409).
+Record views gain `edit`, `edit_revision`, `needs_asset`,
+`execution_requested`; capabilities gain `correction_methods`. An approved
+blur/mask can be executed without an asset.
