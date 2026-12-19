@@ -490,6 +490,45 @@ test("upgrade Phase 7: adaptive sampling catches a brief event and coverage is s
   }
 });
 
+test("upgrade Phase 8: correct a finding with an approved mask and play the new video", async ({
+  page,
+}) => {
+  await signUp(page, uniqueEmail("p8-correct"));
+  await createProject(page, uniqueName("Corrected"));
+  await uploadVia(page, makeClip("mask-cut.mp4", 4), "Upload and analyze");
+  await waitForStatus(page, "Analysed");
+  await page
+    .getByRole("list", { name: "Findings, in time order" })
+    .getByRole("button")
+    .first()
+    .click();
+
+  await page.getByRole("button", { name: "Propose a correction" }).click();
+  const correction = page.getByRole("region", { name: "Correction" });
+  await correction.getByLabel("Solid mask").check();
+  await correction.getByRole("button", { name: "Preview on this frame" }).click();
+  await expect(
+    correction.getByAltText("After: the correction applied to this frame"),
+  ).toBeVisible();
+  await correction.getByRole("button", { name: "Save correction" }).click();
+  const approve = correction.getByRole("button", { name: "Approve this version" });
+  await expect(approve).toBeEnabled();
+  await snap(page, "p8-01-correction-editor");
+  await approve.click();
+  await correction.getByRole("button", { name: "Build corrected video" }).click();
+
+  // The real worker builds a NEW video with FFmpeg; it is then re-analysed.
+  await expect(correction.getByLabel(/Corrected video/)).toBeVisible({ timeout: 90_000 });
+  await expect(correction.getByText(/original upload is never modified/)).toBeVisible();
+  // Rendering is not proof: the verdict comes only from analysing the output.
+  // The scripted provider still reports the mark, so this one is not compliant.
+  await expect(correction.getByText(/analysed in its own right/)).toBeVisible({ timeout: 90_000 });
+  await expect(correction.getByText(/do not inpaint/)).toBeVisible();
+  await snap(page, "p8-02-output");
+  const axe = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag22aa"]).analyze();
+  expect(axe.violations).toEqual([]);
+});
+
 test.describe("mobile", () => {
   test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
 
