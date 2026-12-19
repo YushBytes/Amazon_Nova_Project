@@ -13,3 +13,12 @@ final_compliant_video.mp4
 test_frame.jpg
 .git
 .gitignore
+# Upgrade Phase 12: keep images to application code.
+tests/
+uploads/
+.pytest_cache/
+.coverage
+htmlcov/
+graphify-out/
+requirements-dev*
+loadcheck.py

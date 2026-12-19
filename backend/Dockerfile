@@ -1,25 +1,34 @@
-# Use an official Python runtime as a parent image
+# NovaFlow backend image: the API (default command) and the worker
+# (`python worker.py`) run from this same image (upgrade Phase 12, ADR 0018).
 FROM python:3.11-slim
 
-# Set the working directory in the container
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1
+
 WORKDIR /app
 
-# Install system dependencies for FFmpeg and reachability
-RUN apt-get update && apt-get install -y \
-    ffmpeg \
-    curl \
+# FFmpeg/ffprobe are runtime prerequisites of extraction and reconstruction.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends ffmpeg curl \
     && rm -rf /var/lib/apt/lists/*
 
-# Install the exact, hash-checked runtime set (ADR 0004). The lock is
-# universal, so the same file serves this Linux image and Windows development.
+# The exact, hash-checked runtime set (ADR 0004).
 COPY requirements.lock .
 RUN pip install --no-cache-dir --require-hashes -r requirements.lock
 
-# Copy the rest of the application code
+# Application code only: tests, caches and local data are excluded by
+# .dockerignore. No secret is ever copied or baked in; configuration comes from
+# the environment at run time.
 COPY . .
 
-# Expose the port the app runs on
+# Run as an unprivileged user.
+RUN useradd --create-home --uid 10001 novaflow && chown -R novaflow /app
+USER novaflow
+
 EXPOSE 8000
 
-# Command to run the application
-CMD ["uvicorn", "app:app", "--host", "0.0.0.0", "--port", "8000"]
+# Liveness touches no dependency (see app.py), so this checks the process only.
+HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
+    CMD curl -fsS http://127.0.0.1:8000/health/live || exit 1
+
+CMD ["uvicorn", "app:app", "--host", "0.0.0.0", "--port", "8000", "--proxy-headers"]

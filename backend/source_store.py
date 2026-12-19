@@ -42,11 +42,13 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Iterator
+from urllib.parse import urlsplit
 
 from botocore.exceptions import BotoCoreError, ClientError
 
 import aws_clients
 import aws_resources
+import config
 from config import get_settings
 
 logger = logging.getLogger(__name__)
@@ -262,7 +264,13 @@ def presign_upload(*, key: str, content_type: str, max_bytes: int, ttl_seconds: 
         raise SourceStoreError(
             "Uploads are temporarily unavailable. Try again shortly.", retryable=True
         ) from exc
-    return {"url": post["url"], "fields": dict(post["fields"])}
+    url = post["url"]
+    public = config.load_s3_public_endpoint_url()
+    if public:
+        # A POST policy signs the fields, not the host, so only the origin moves.
+        parts = urlsplit(url)
+        url = public + parts.path
+    return {"url": url, "fields": dict(post["fields"])}
 
 
 def head(bucket: str, key: str) -> dict | None:

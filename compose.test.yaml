@@ -1,0 +1,14 @@
+# Overrides for the real-backend browser suite only (frontend e2e/integration):
+#   docker compose -f compose.yaml -f compose.test.yaml up -d
+# The suite starts, kills and replaces its OWN worker processes (to prove crash
+# recovery), so the Compose worker is scaled to zero and MongoDB is published
+# for those host workers. Rate limits are off because it signs up many
+# accounts per minute. Never use this file for a demo.
+services:
+  api:
+    environment:
+      RATE_LIMIT_ENABLED: "false"
+  worker:
+    scale: 0
+  mongo:
+    ports: ["127.0.0.1:27019:27017"]

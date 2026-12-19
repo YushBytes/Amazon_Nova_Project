@@ -1,0 +1,98 @@
+# NovaFlow - complete LOCAL stack (upgrade Phase 12, ADR 0018).
+#
+#   docker compose up --build        then open http://localhost:3000
+#
+# LOCAL ONLY. S3 is Moto (an emulator, not AWS) and analysis uses the scripted
+# test provider, labelled "Test provider - not Amazon Nova" in the UI. Nothing
+# here reaches AWS or Bedrock, and the backend refuses both substitutes when
+# NOVAFLOW_ENV=production. Production topology: docs/operations/DEPLOYMENT.md.
+name: novaflow
+
+x-backend-env: &backend-env
+  NOVAFLOW_ENV: development
+  MONGODB_URL: mongodb://mongo:27017
+  MONGODB_DB_NAME: novaflow
+  S3_ENDPOINT_URL: http://s3:5000
+  S3_PUBLIC_ENDPOINT_URL: http://localhost:5000   # what the browser posts uploads to
+  S3_BUCKET_NAME: novaflow-local
+  AWS_ACCESS_KEY_ID: local-moto-only
+  AWS_SECRET_ACCESS_KEY: local-moto-only
+  AWS_REGION: us-east-1
+  ANALYSIS_PROVIDER: fixture
+  JOB_EXECUTION_MODE: worker
+  CORS_ALLOWED_ORIGINS: http://localhost:3000
+  API_URL: http://localhost:8000
+  RATE_LIMIT_BACKEND: mongodb
+  LOG_FORMAT: json
+  # Optional knobs for the recovery smoke test (scripts/compose_smoke.py).
+  ANALYSIS_FIXTURE_DELAY_MS: ${ANALYSIS_FIXTURE_DELAY_MS:-0}
+  JOB_LEASE_SECONDS: ${JOB_LEASE_SECONDS:-300}
+
+x-backend: &backend
+  build: ./backend
+  image: novaflow-backend:local      # one image for the API, worker and bucket init
+  environment: *backend-env
+
+services:
+  mongo:
+    image: mongo:7
+    volumes: [mongo-data:/data/db]
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
+      interval: 5s
+      retries: 20
+
+  s3:
+    image: motoserver/moto:5.2.7
+    ports: ["127.0.0.1:5000:5000"]   # the browser uploads straight to it
+
+  s3-init:
+    <<: *backend
+    depends_on: [s3]
+    restart: "no"
+    # Retries until Moto answers, creates the bucket once, then exits 0.
+    command:
+      - python
+      - -c
+      - |
+        import time, boto3
+        s3 = boto3.client("s3", endpoint_url="http://s3:5000", region_name="us-east-1")
+        for _ in range(60):
+            try:
+                s3.create_bucket(Bucket="novaflow-local")
+                print("bucket ready")
+                break
+            except Exception:
+                time.sleep(1)
+        else:
+            raise SystemExit("Moto did not answer")
+
+  api:
+    <<: *backend
+    ports: ["127.0.0.1:8000:8000"]
+    depends_on:
+      mongo: {condition: service_healthy}
+      s3-init: {condition: service_completed_successfully}
+
+  worker:
+    <<: *backend
+    command: ["python", "worker.py"]
+    # The image's HTTP check is the API's; the worker reports liveness through
+    # heartbeats, visible at GET /health/worker (live_workers).
+    healthcheck:
+      disable: true
+    depends_on:
+      mongo: {condition: service_healthy}
+      s3-init: {condition: service_completed_successfully}
+
+  frontend:
+    build:
+      context: ./frontend
+      args:
+        NEXT_PUBLIC_API_URL: http://localhost:8000
+        NEXT_PUBLIC_UPLOAD_ORIGIN: http://localhost:5000
+    ports: ["127.0.0.1:3000:3000"]
+    depends_on: [api]
+
+volumes:
+  mongo-data:

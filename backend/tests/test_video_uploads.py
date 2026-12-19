@@ -467,3 +467,24 @@ def test_the_copy_is_sent_with_the_write_once_and_source_conditions(client, alic
     assert sent["IfNoneMatch"] == "*"
     assert sent["CopySourceIfMatch"].startswith('"')
     assert sent["ServerSideEncryption"] == "AES256"
+
+
+def test_a_public_upload_endpoint_moves_only_the_origin(fake_s3, monkeypatch):
+    """Docker Compose: the API signs against http://s3:5000, the browser posts to
+    localhost. The signed fields and the path must be untouched."""
+    import source_store
+
+    monkeypatch.setenv("S3_PUBLIC_ENDPOINT_URL", "http://localhost:5000")
+    grant = source_store.presign_upload(key="incoming/vid_x/source.mp4", content_type="video/mp4",
+                                        max_bytes=10, ttl_seconds=60)
+    assert grant["url"] == "http://localhost:5000/"
+    assert grant["fields"]["x-amz-signature"] == "test-signature"
+
+
+def test_the_public_upload_endpoint_is_refused_in_production(monkeypatch):
+    import config
+
+    monkeypatch.setenv("NOVAFLOW_ENV", "production")
+    monkeypatch.setenv("S3_PUBLIC_ENDPOINT_URL", "http://localhost:5000")
+    with pytest.raises(config.ConfigurationError):
+        config.load_s3_public_endpoint_url()

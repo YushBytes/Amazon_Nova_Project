@@ -1001,19 +1001,26 @@ def load_analysis_provider() -> str:
     return raw
 
 
-def load_s3_endpoint_url() -> str | None:
+def load_s3_endpoint_url(name: str = "S3_ENDPOINT_URL") -> str | None:
     """An S3-compatible endpoint override (Moto) for development and tests.
 
     Refused in production: a production deployment talks to real S3 only.
     """
-    raw = (os.getenv("S3_ENDPOINT_URL") or "").strip()
+    raw = (os.getenv(name) or "").strip()
     if not raw:
         return None
     if is_production():
-        raise ConfigurationError("S3_ENDPOINT_URL is refused in production.")
+        raise ConfigurationError(f"{name} is refused in production.")
     if not re.match(r"^https?://[A-Za-z0-9.\-]+(:\d{1,5})?/?$", raw):
-        raise ConfigurationError("S3_ENDPOINT_URL must be an http(s) origin.")
+        raise ConfigurationError(f"{name} must be an http(s) origin.")
     return raw.rstrip("/")
+
+
+def load_s3_public_endpoint_url() -> str | None:
+    """Where the BROWSER reaches the emulator, when that differs from the API's
+    view (Docker Compose: the API sees http://s3:5000, the browser
+    http://localhost:5000). Development only, like S3_ENDPOINT_URL."""
+    return load_s3_endpoint_url("S3_PUBLIC_ENDPOINT_URL")
 
 
 def load_upload_url_ttl_seconds() -> int:
@@ -1235,6 +1242,7 @@ class Settings:
         self.frame_store_cutover = load_frame_store_cutover()
         self.analysis_provider = load_analysis_provider()
         self.s3_endpoint_url = load_s3_endpoint_url()
+        self.s3_public_endpoint_url = load_s3_public_endpoint_url()
         self.upload_url_ttl_seconds = load_upload_url_ttl_seconds()
         self.max_active_jobs_per_account = load_max_active_jobs_per_account()
         self.analysis_frame_concurrency = load_analysis_frame_concurrency()
