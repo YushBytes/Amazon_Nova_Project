@@ -220,9 +220,8 @@ describe("project detail", () => {
     // Upgrade Phase 4 built brand policies: the project names its policy instead.
     expect(screen.queryByText("Not built yet · Phase 4")).not.toBeInTheDocument();
     expect(screen.getByText("Baseline (four fixed categories)")).toBeInTheDocument();
-    for (const phase of ["Phase 8", "Phase 10"]) {
-      expect(screen.getByText(`Not built yet · ${phase}`)).toBeInTheDocument();
-    }
+    // Every planned area is built now; nothing is advertised as unbuilt.
+    expect(screen.queryByText(/Not built yet/)).not.toBeInTheDocument();
   });
 
   it("an archived project says so and offers restore, not edit", async () => {

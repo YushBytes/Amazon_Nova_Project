@@ -1,0 +1,138 @@
+import { render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { SESSION, fakeApi, project, renderApp } from "@/test-utils/app";
+import { RequireSession } from "@/features/session/require-session";
+import { AnalyticsBody, ProjectReports, known } from "./project-reports";
+import { ReportBody } from "./report-view";
+import type { Analytics, Report } from "@/lib/api/reports";
+
+const push = vi.fn();
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ push, replace: vi.fn() }),
+  useSearchParams: () => new URLSearchParams(),
+  usePathname: () => "/projects",
+}));
+afterEach(() => vi.unstubAllGlobals());
+
+const PID = "7c2b3c3e-0000-4000-8000-000000000001";
+const sev = { high: 2, medium: 1, low: 0, unreported: 1 };
+
+function analytics(over: Partial<Analytics> = {}): Analytics {
+  return {
+    start: "2026-12-15",
+    end: "2026-12-18",
+    timezone: "UTC",
+    videos_analysed: 2,
+    per_day: [
+      { date: "2026-12-15", analysed: 0, findings: 0 },
+      { date: "2026-12-18", analysed: 2, findings: 4 },
+    ],
+    findings_by_category: { competitor_branding: 3, unsafe_content: 1 },
+    findings_by_severity: sev,
+    usage: {
+      provider_calls: 4,
+      input_tokens: null,
+      output_tokens: null,
+      videos_without_token_counts: 2,
+    },
+    ...over,
+  };
+}
+
+const report: Report = {
+  report_id: "rpt_0000000000000001",
+  project_id: PID,
+  generated_at: "2026-12-19T01:00:00Z",
+  content_sha256: "f".repeat(64),
+  schema_version: "report-v1",
+  project: { project_id: PID, name: "Launch", policy: null },
+  videos: [
+    {
+      video_id: "vid_1",
+      filename: "cut.mp4",
+      status: "analysed",
+      published_attempt: 1,
+      provider: "fixture",
+      is_test_provider: true,
+      model_id: "fixture",
+      policy_version: "baseline-policy-v1",
+      frames_analyzed: 4,
+      findings: 4,
+      findings_by_category: { competitor_branding: 4 },
+      findings_by_severity: sev,
+      rule_checks: [],
+      remediations: {},
+      verified_corrections: 0,
+      usage: { provider_calls: 4, input_tokens: null, output_tokens: null },
+      cost: { basis: "unknown", estimated_usd: null },
+    },
+  ],
+  totals: {
+    videos: 1,
+    analysed: 1,
+    findings: 4,
+    provider_calls: 4,
+    input_tokens: 0,
+    output_tokens: 0,
+    verified_corrections: 0,
+    test_provider_results: 1,
+    tokens_known: false,
+    estimated_cost_usd: null,
+  },
+  findings_by_category: { competitor_branding: 4 },
+  findings_by_severity: sev,
+  truncated: false,
+  limitations: "This report is not a legal or regulatory certification.",
+};
+
+describe("analytics", () => {
+  it("shows counts as text with bars, and unknown usage as unknown", () => {
+    render(<AnalyticsBody a={analytics()} />);
+    const sevTable = screen.getByRole("table", { name: /Findings by severity/ });
+    expect(within(sevTable).getByRole("row", { name: /Not reported 1/ })).toBeInTheDocument();
+    expect(screen.getAllByText("Not reported").length).toBeGreaterThan(1);
+    expect(screen.getByText("2 analysis(es)")).toBeInTheDocument();
+  });
+
+  it("an empty range is zero analyses, not zero findings", () => {
+    render(<AnalyticsBody a={analytics({ videos_analysed: 0 })} />);
+    expect(screen.getByText(/That is zero analyses, not zero findings/)).toBeInTheDocument();
+  });
+
+  it("formats unknown values honestly", () => {
+    expect(known(null)).toBe("Not reported");
+    expect(known(0)).toBe("0");
+  });
+});
+
+describe("report", () => {
+  it("states limitations, labels test-provider rows and never invents a cost", () => {
+    render(<ReportBody report={report} />);
+    expect(screen.getByText(/not a legal or regulatory certification/)).toBeInTheDocument();
+    expect(screen.getByText("Test provider")).toBeInTheDocument();
+    expect(screen.getByText(/Unknown \(prices not set/)).toBeInTheDocument();
+    expect(screen.getByText("Not reported for every result")).toBeInTheDocument();
+    expect(screen.getByText("f".repeat(64))).toBeInTheDocument();
+  });
+
+  it("generates a snapshot and opens it", async () => {
+    const api = fakeApi({
+      "GET /auth/session": { status: 200, body: SESSION },
+      [`GET /projects/${PID}`]: { status: 200, body: project() },
+      [`GET /projects/${PID}/reports`]: { status: 200, body: { items: [] } },
+      [`POST /projects/${PID}/reports`]: { status: 201, body: report },
+      [`GET /projects/${PID}/analytics`]: { status: 200, body: analytics() },
+    });
+    renderApp(
+      <RequireSession>
+        <ProjectReports projectId={PID} />
+      </RequireSession>,
+    );
+    expect(await screen.findByText("No reports yet")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Generate report" }));
+    await waitFor(() =>
+      expect(push).toHaveBeenCalledWith(`/projects/${PID}/reports/rpt_0000000000000001`),
+    );
+    expect(api.calls.some((c) => c.method === "POST")).toBe(true);
+  });
+});

@@ -19,7 +19,7 @@ export const APP_NAV: ReadonlyArray<{ group: string; items: ReadonlyArray<AppNav
       // Knowledge tab; there is no account-wide area to link to.
       // Corrections (upgrade Phase 8) are made on a finding, in the video
       // workspace; there is no separate area to link to.
-      { label: "Reports", phase: "Phase 10" },
+      // Reports (upgrade Phase 10) live in each project's Reports tab.
     ],
   },
   {

@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import { Archive, ArchiveRestore, Settings } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { LoadingRegion, Skeleton } from "@/components/ui/skeleton";
-import { EmptyState, ErrorState, UnavailableState } from "@/components/ui/states";
+import { EmptyState, ErrorState } from "@/components/ui/states";
 import { WorkspaceHeader } from "@/components/layout/workspace-header";
 import { ApiError, describeError } from "@/lib/api/client";
 import type { Project } from "@/lib/api/projects";
@@ -16,15 +16,6 @@ import { VideoLibrary } from "@/features/videos/video-library";
 import { ProjectPolicySettings, ProjectPolicySummary } from "@/features/policies/project-policy";
 import { ArchiveDialog, EditProjectForm, LifecycleIndicator, useRestore } from "./project-dialogs";
 import { useProject } from "./queries";
-
-const PLANNED: ReadonlyArray<{ title: string; phase: string; description: string }> = [
-  {
-    title: "Findings and corrections",
-    phase: "Phase 8",
-    description: "Review findings and approve corrected versions.",
-  },
-  { title: "Reports", phase: "Phase 10", description: "Compliance reports for this project." },
-];
 
 /** Loads one project and renders `children` with it, or the right state. */
 export function WithProject({
@@ -83,12 +74,13 @@ export function ProjectNav({
   current,
 }: {
   project: Project;
-  current: "overview" | "knowledge" | "settings";
+  current: "overview" | "knowledge" | "reports" | "settings";
 }) {
   const base = `/projects/${project.project_id}`;
   const tabs = [
     { key: "overview", label: "Overview", href: base },
     { key: "knowledge", label: "Knowledge", href: `${base}/knowledge` },
+    { key: "reports", label: "Reports", href: `${base}/reports` },
     { key: "settings", label: "Settings", href: `${base}/settings` },
   ] as const;
   return (
@@ -225,21 +217,6 @@ export function ProjectOverview({ projectId }: { projectId: string }) {
           <div className="mt-12">
             <VideoLibrary project={project} />
           </div>
-          <section aria-labelledby="coming" className="mt-14 flex flex-col gap-4">
-            <h2 id="coming" className="type-h3">
-              What this project will hold
-            </h2>
-            <p className="type-body text-ink-2 max-w-prose">
-              These parts of a project are not built yet. Each names the phase that builds it.
-            </p>
-            <ul className="grid gap-4 md:grid-cols-2">
-              {PLANNED.map((item) => (
-                <li key={item.title}>
-                  <UnavailableState {...item} />
-                </li>
-              ))}
-            </ul>
-          </section>
         </>
       )}
     </WithProject>
