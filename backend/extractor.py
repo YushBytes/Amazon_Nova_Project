@@ -89,6 +89,9 @@ class MediaInfo:
     rotation: int
     has_audio: bool
     container: str | None
+    # ADR 0027: what decides whether browsers can play the file as is.
+    audio_codec: str | None = None
+    pix_fmt: str | None = None
 
     def as_fields(self) -> dict:
         return {
@@ -100,6 +103,8 @@ class MediaInfo:
             "rotation": self.rotation,
             "has_audio": self.has_audio,
             "container": self.container,
+            "audio_codec": self.audio_codec,
+            "pix_fmt": self.pix_fmt,
         }
 
 
@@ -283,6 +288,9 @@ def probe_media(path: str, *, timeout: float | None = None) -> MediaInfo:
         rotation=rotation,
         has_audio=any(s.get("codec_type") == "audio" for s in streams),
         container=(fmt.get("format_name") or None),
+        audio_codec=next((s.get("codec_name") for s in streams
+                          if s.get("codec_type") == "audio"), None),
+        pix_fmt=video.get("pix_fmt") or None,
     )
 
 

@@ -858,5 +858,7 @@ export interface VideoView {
   job: JobView;
   result?: ResultView | null;
   playback_url?: string | null;
+  playback_source?: "original" | "derivative" | "failed";
+  playback_note?: string | null;
   thumbnail_url?: string | null;
 }

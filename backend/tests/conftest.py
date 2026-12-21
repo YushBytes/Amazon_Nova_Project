@@ -177,7 +177,9 @@ class FakeS3:
         self.objects[(Bucket, Key)] = bytes(data)
         self._bump_version(Bucket, Key)
         self.puts.append({"Bucket": Bucket, "Key": Key, **kwargs})
-        return {"ETag": '"fake"'}
+        # What S3 returns for a versioned bucket: the object's real ETag and
+        # its new VersionId (a placeholder ETag made pinned reads fail).
+        return {"ETag": self.etag(Bucket, Key), "VersionId": self._versions[(Bucket, Key)]}
 
     def get_object(self, Bucket, Key, Range=None, **kwargs):
         self._maybe_fail(self.fail_get, "GetObject")

@@ -267,6 +267,11 @@ class VideoView(BaseModel):
     job: JobView
     result: ResultView | None = None
     playback_url: str | None = None
+    # ADR 0027: "original", "derivative" (a browser-compatible copy is
+    # served; the original is unchanged) or "failed" (the copy could not be
+    # made, so the original is served and may not play).
+    playback_source: Literal["original", "derivative", "failed"] = "original"
+    playback_note: str | None = None
     thumbnail_url: str | None = None
 
 
@@ -512,6 +517,8 @@ async def _view(record: dict, user: dict, *, with_thumbnail: bool = True) -> Vid
         job=_job_view(record),
         result=_result_view(record),
         playback_url=playback,
+        playback_source=(record.get("playback") or {}).get("status") or "original",
+        playback_note=(record.get("playback") or {}).get("reason"),
         thumbnail_url=thumbnail,
     )
 

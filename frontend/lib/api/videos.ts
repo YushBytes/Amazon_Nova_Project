@@ -214,6 +214,8 @@ export const videoSchema = z.object({
   job: jobViewSchema,
   result: opt(resultViewSchema),
   playback_url: opt(z.string()),
+  playback_source: z.optional(z.enum(["original", "derivative", "failed"])),
+  playback_note: opt(z.string()),
   thumbnail_url: opt(z.string()),
 });
 

@@ -593,9 +593,17 @@ async def serve_upload(
     # at local disk, so that path is kept rather than breaking old uploads.
     if source_store.has_durable_source(record):
         range_header = request.headers.get("range")
+        # ADR 0027: a verified browser-compatible copy is served instead of an
+        # original browsers cannot decode. Same video id, pinned to its ETag.
+        copy = record.get("playback") or {}
+        served = record
+        if copy.get("status") == "derivative" and copy.get("s3_key"):
+            served = {**record, "s3_bucket": copy["s3_bucket"], "s3_key": copy["s3_key"],
+                      "s3_etag": copy.get("s3_etag"), "s3_version_id": copy.get("s3_version_id"),
+                      "content_type": "video/mp4"}
         try:
             stream = await run_in_threadpool(
-                source_store.open_stream, record, range_header
+                source_store.open_stream, served, range_header
             )
         except SourceMissing:
             raise HTTPException(status_code=404, detail="Not found")
@@ -611,7 +619,7 @@ async def serve_upload(
             status_code=stream.status,
             # The type finalization recorded from the allowlisted extension
             # (never the browser's claim); nosniff is in stream.headers.
-            media_type=record.get("content_type") or "video/mp4",
+            media_type=served.get("content_type") or "video/mp4",
             headers=stream.headers,
         )
 
