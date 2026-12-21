@@ -120,7 +120,9 @@ function ProcessingPanel({ video }: { video: Video }) {
           </div>
           <p className="type-data text-ink-2">
             {progress.done} of {progress.total} sampled frames analysed
-            {job.frames_reused ? ` · ${job.frames_reused} reused from an interrupted attempt` : ""}
+            {job.frames_reused
+              ? ` · ${job.frames_reused} reused (identical frames or an interrupted attempt)`
+              : ""}
           </p>
         </div>
       ) : (
@@ -273,8 +275,11 @@ function Viewer({
             role="status"
             className="type-small text-viewer-text bg-viewer absolute inset-0 flex items-center justify-center p-6 text-center"
           >
-            This browser cannot play the file. It may be corrupt or in a format the browser does not
-            support.
+            {video.playback_source === "failed"
+              ? `This browser cannot play the file (${video.playback_note ?? "unsupported format"}), and a compatible copy could not be made. The analysis used the original.`
+              : video.playback_source === "derivative"
+                ? "This browser cannot play the compatible copy either. Try another browser."
+                : "This browser cannot play the file. It may be corrupt or in a format the browser does not support. A compatible copy is made when the video is analysed."}
           </p>
         ) : null}
         {showBox && selected ? (
@@ -288,6 +293,13 @@ function Viewer({
           />
         ) : null}
       </div>
+      {video.playback_source === "derivative" ? (
+        <p className="type-small text-muted">
+          Playing a browser-compatible copy (H.264 and AAC), because{" "}
+          {video.playback_note ?? "the original format is not playable in every browser"}. The
+          original upload is unchanged, and every time shown here comes from it.
+        </p>
+      ) : null}
       {duration && video.result ? (
         <EvidenceTimeline
           duration={duration}

@@ -47,8 +47,8 @@ FILES = {
 # Small text files: the hub publishes git (not LFS) hashes, so these are the
 # SHA-256 values measured once from the pinned revision.
 TEXT_FILES = {
-    "tokenizer/vocab.json": None,
-    "tokenizer/merges.txt": None,
+    "tokenizer/vocab.json": "e089ad92ba36837a0d31433e555c8f45fe601ab5c221d4f607ded32d9f7a4349",
+    "tokenizer/merges.txt": "9fd691f7c8039210e0fced15865466c65820d09b63988b0174bfe25de299051a",
 }
 SIZE = 512
 STEPS = 4

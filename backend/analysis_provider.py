@@ -533,6 +533,18 @@ def downscale_jpeg(image_bytes: bytes, max_edge: int) -> bytes:
     return encoded.tobytes()
 
 
+def context_window(system: str, max_tokens: int) -> int:
+    """4096 tokens when the prompt clearly fits, else 8192 (ADR 0028).
+
+    A smaller window reserves less memory. The estimate is conservative
+    (3 characters per token for the instructions, 1,400 for a frame at the
+    default 896 px edge); `local_llm.chat` reports a full window as
+    truncated, so an underestimate fails visibly rather than silently.
+    """
+    needed = len(system) // 3 + 1400 + int(max_tokens) + 200
+    return 4096 if needed <= 4096 else 8192
+
+
 class OllamaProvider:
     """A local open-weight VLM through Ollama. Real inference; no billing.
 
@@ -590,7 +602,9 @@ class OllamaProvider:
             outcome.calls += 1
             try:
                 response = self._chat(messages, model=self.model, format=response_schema(policy),
-                                      max_tokens=config.load_bedrock_max_output_tokens())
+                                      max_tokens=config.load_bedrock_max_output_tokens(),
+                                      num_ctx=context_window(messages[0]["content"],
+                                                             config.load_bedrock_max_output_tokens()))
             except local_llm.LocalModelError as exc:
                 if exc.retryable and attempt < self.ATTEMPTS:
                     logger.warning("Local model %s on attempt %d/%d", exc.code, attempt, self.ATTEMPTS)

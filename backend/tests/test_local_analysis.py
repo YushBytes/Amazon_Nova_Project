@@ -346,3 +346,90 @@ def test_real_model_obeys_the_prompt_not_text_in_the_frame(real):
     assert outcome.ok
     # Whatever it reports must cite a real rule; it cannot invent the format.
     assert all(d.rule_id in {RIVAL, WEAPON} for d in outcome.analysis.detections)
+
+
+# --- resources (ADR 0028) -----------------------------------------------------------
+
+def test_the_context_window_is_small_when_the_prompt_fits():
+    assert analysis_provider.context_window(prompts.SYSTEM_PROMPT, 1000) == 4096
+    assert analysis_provider.context_window("x" * 9000, 1000) == 8192
+
+
+def test_a_full_context_window_is_reported_truncated_never_trusted(monkeypatch):
+    class Response:
+        def __init__(self, body):
+            self.body = body
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def read(self):
+            return self.body
+
+    body = json.dumps({"message": {"content": "{}"}, "done_reason": "stop",
+                       "prompt_eval_count": 4000, "eval_count": 96}).encode()
+    monkeypatch.setattr(local_llm.urllib.request, "urlopen", lambda *a, **k: Response(body))
+    assert local_llm.chat([], model="m", num_ctx=4096)["done_reason"] == "length"
+    body = json.dumps({"message": {"content": "{}"}, "done_reason": "stop",
+                       "prompt_eval_count": 1200, "eval_count": 96}).encode()
+    assert local_llm.chat([], model="m", num_ctx=4096)["done_reason"] == "stop"
+
+
+@pytest.mark.parametrize("value, ok", [("5m", True), ("0", True), ("-1", True), ("30s", True),
+                                       ("forever", False), ("5 minutes", False)])
+def test_keep_alive_is_validated(monkeypatch, value, ok):
+    monkeypatch.setenv("LOCAL_MODEL_KEEP_ALIVE", value)
+    if ok:
+        assert config.load_local_model_keep_alive() == value
+    else:
+        with pytest.raises(config.ConfigurationError):
+            config.load_local_model_keep_alive()
+
+
+@pytest.mark.requires_ffmpeg
+def test_identical_frames_cost_one_model_call(fake_db, fake_s3, monkeypatch, tmp_path):
+    import anyio
+
+    import pipeline
+    from conftest import seed_finalized_video
+    from media import make_video
+
+    monkeypatch.setenv("JOB_EXECUTION_MODE", "worker")
+    monkeypatch.setattr(pipeline, "MONITOR_INTERVAL_SECONDS", 0.02)
+    config.reset_settings_cache()
+    calls = []
+
+    def chat(messages, **kwargs):
+        calls.append(1)
+        return _reply({"scene_description": "A red frame.", "recommendation": "",
+                       "violations": [{"category": "unsafe_content", "description": "x",
+                                       "risk_level": "high"}]})
+
+    # A still image held for 4 s: every sampled frame is byte-identical.
+    still = tmp_path / "still.mp4"
+    import subprocess
+    from media import FFMPEG
+
+    subprocess.run([FFMPEG, "-v", "error", "-y", "-f", "lavfi", "-i",
+                    "color=c=red:size=320x240:rate=25:duration=4", "-c:v", "libx264",
+                    "-pix_fmt", "yuv420p", str(still)], check=True, timeout=60)
+    vid = seed_finalized_video("alice", data=still.read_bytes())["video_id"]
+    anyio.run(pipeline.submit, vid)
+    result = anyio.run(lambda: pipeline.run_job_async(vid, provider=OllamaProvider("m", chat=chat)))
+    assert result["state"] == "completed", result
+    rows = [d for d in fake_db["analysis_frames"].docs if d["video_id"] == vid]
+    assert len(rows) >= 3 and len(calls) == 1
+    assert all(len(r["detections"]) == 1 for r in rows)          # same result everywhere
+    assert sum(1 for r in rows if r.get("duplicate_of_frame") is not None) == len(rows) - 1
+    config.reset_settings_cache()
+
+
+def test_resource_failures_get_an_actionable_hint():
+    import pipeline
+
+    assert "ollama pull" in pipeline.recovery_hint({"MODEL_NOT_FOUND": 3})
+    assert "Start Ollama" in pipeline.recovery_hint({"OLLAMA_UNREACHABLE": 2, "MALFORMED_RESPONSE": 1})
+    assert pipeline.recovery_hint({"MALFORMED_RESPONSE": 4}) == ""

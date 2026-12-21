@@ -495,10 +495,12 @@ async def _run_claimed(record, claim_id, monitor, provider, work_dir: Path) -> d
             # Audio activity is supplementary evidence: unknown, never a failure.
             logger.warning("Audio activity could not be measured for %s", video_id)
     transcript = await _transcribe(media, fetched.path, video_id)
+    playback_copy = await _ensure_playback(record, media, fetched, work_dir)
     await video_repo.record_progress(
         video_id, claim_id=claim_id, media=media.as_fields(),
         source_sha256=fetched.sha256, stage_detail="extracting",
         duration_seconds=round(media.duration_seconds, 3),
+        **({"playback": playback_copy} if playback_copy else {}),
     )
 
     # --- extract ----------------------------------------------------------
@@ -572,6 +574,13 @@ async def _run_claimed(record, claim_id, monitor, provider, work_dir: Path) -> d
     import detections
 
     semaphore = asyncio.Semaphore(config.load_analysis_frame_concurrency())
+    # ADR 0028: byte-identical frames (frozen end cards, static shots) are
+    # analysed once per job. Greedy decoding makes the result identical, so
+    # this is exact reuse, not an approximation. Not for the scripted test
+    # provider, whose output depends on the frame number, not the pixels.
+    identical: dict[str, asyncio.Future] = {}
+    dedupe = provider.name != "fixture"
+    failure_codes: dict[str, int] = {}
     tally = {"audited": 0, "failed": 0, "reused": 0, "retryable_failures": 0,
              "input_tokens": 0, "output_tokens": 0, "calls": 0, "calls_without_usage": 0,
              "usage_reported": False, "detections": 0}
@@ -610,7 +619,34 @@ async def _run_claimed(record, claim_id, monitor, provider, work_dir: Path) -> d
                 data = frame_bytes.get(number)
                 if data is None:
                     data = await asyncio.to_thread(_get_frame, row["s3_bucket"], row["s3_key"])
-                outcome = await asyncio.to_thread(provider.analyze, data, context)
+                pixels = hashlib.sha256(data).hexdigest()
+                first = identical.get(pixels) if dedupe else None
+                if first is not None:
+                    source_number, source_fields = await first
+                    if source_fields is not None and source_fields["status"] == frame_store.STATUS_AUDITED:
+                        fields = {**source_fields, "usage": None, "provider_calls": 0,
+                                  "duplicate_of_frame": source_number}
+                        written = await frame_store.record_result(video_id, attempt, number, fields)
+                        if written:
+                            async with progress_lock:
+                                tally["audited"] += 1
+                                tally["reused"] += 1
+                                tally["detections"] += len(fields.get("detections") or [])
+                        async with progress_lock:
+                            await video_repo.record_progress(
+                                video_id, claim_id=claim_id, frames_audited=tally["audited"],
+                                frames_failed=tally["failed"], frames_reused=tally["reused"])
+                        return
+                mine = None
+                if dedupe and pixels not in identical:
+                    mine = asyncio.get_running_loop().create_future()
+                    identical[pixels] = mine
+                try:
+                    outcome = await asyncio.to_thread(provider.analyze, data, context)
+                except BaseException:
+                    if mine is not None and not mine.done():
+                        mine.set_result((number, None))
+                    raise
                 text_fields = await _read_text(data, video_id, number)
                 analysis = outcome.analysis
                 fields = {
@@ -632,6 +668,8 @@ async def _run_claimed(record, claim_id, monitor, provider, work_dir: Path) -> d
                     "reused_from_attempt": None,
                     **text_fields,
                 }
+                if mine is not None and not mine.done():
+                    mine.set_result((number, fields))
                 written = await frame_store.record_result(video_id, attempt, number, fields)
                 async with progress_lock:
                     tally["calls"] += outcome.calls
@@ -646,6 +684,8 @@ async def _run_claimed(record, claim_id, monitor, provider, work_dir: Path) -> d
                             tally["detections"] += len(fields["detections"])
                         else:
                             tally["failed"] += 1
+                            code = outcome.failure_code or "UNKNOWN"
+                            failure_codes[code] = failure_codes.get(code, 0) + 1
                             if outcome.retryable:
                                 tally["retryable_failures"] += 1
             async with progress_lock:
@@ -690,7 +730,8 @@ async def _run_claimed(record, claim_id, monitor, provider, work_dir: Path) -> d
     # --- decide -------------------------------------------------------------
     counts = await frame_store.attempt_counts(video_id, attempt)
     if counts["failed"]:
-        summary = (f"{counts['failed']} of {counts['total']} frames could not be analysed.")
+        summary = (f"{counts['failed']} of {counts['total']} frames could not be analysed."
+                   + recovery_hint(failure_codes))
         if counts["failed"] == tally["retryable_failures"] and attempt < MAX_ATTEMPTS:
             await video_repo.record_progress(video_id, claim_id=claim_id, **usage_fields)
             return await _retry_or_fail(record, claim_id, attempt, summary, stage="analysis")
@@ -775,6 +816,68 @@ async def _run_claimed(record, claim_id, monitor, provider, work_dir: Path) -> d
     logger.info("Published attempt %d of %s (previous %s): %d frame(s), %d reused",
                 attempt, video_id, previous, len(frames), tally["reused"])
     return {"video_id": video_id, "state": JobState.COMPLETED.value, **usage_fields}
+
+
+RECOVERY_HINTS = {
+    "OLLAMA_UNREACHABLE": "The local model runtime (Ollama) was not reachable. Start Ollama, then retry.",
+    "MODEL_NOT_FOUND": "The local model is not installed. Run `ollama pull qwen3.5:4b`, then retry.",
+    "LOCAL_MODEL_TIMEOUT": ("The local model took too long; the machine may be busy or short of "
+                            "memory. Close other heavy applications, then retry."),
+    "OLLAMA_HTTP_500": ("The local model runtime failed, often for lack of memory. Close other "
+                        "heavy applications, then retry."),
+}
+
+
+def recovery_hint(codes: dict[str, int]) -> str:
+    """One actionable sentence for the most common resource failure (ADR 0028)."""
+    known = [c for c in sorted(codes, key=codes.get, reverse=True) if c in RECOVERY_HINTS]
+    return f" {RECOVERY_HINTS[known[0]]}" if known else ""
+
+
+async def _ensure_playback(record: dict, media, fetched, work_dir) -> dict | None:
+    """A browser-compatible copy when the original is not one (ADR 0027).
+
+    Returns the `playback` field to store, or None when nothing changes (the
+    original plays, or a verified copy of this exact source already exists).
+    Never fails the analysis: a failed copy is recorded as such.
+    """
+    import aws_resources
+    import playback
+    import source_store
+
+    reason = playback.incompatibility(record.get("extension"), media.as_fields())
+    if reason is None:
+        return None if not record.get("playback") else {"status": "original"}
+    existing = record.get("playback") or {}
+    if existing.get("status") == "derivative" and existing.get("source_sha256") == fetched.sha256:
+        return None
+    out = work_dir / playback.PLAYBACK_NAME
+    try:
+        await asyncio.to_thread(playback.transcode, fetched.path, str(out),
+                                has_audio=media.has_audio,
+                                timeout=max(120.0, media.duration_seconds * 4))
+        fields = await asyncio.to_thread(playback.verify, str(out), media.duration_seconds,
+                                         has_audio=media.has_audio)
+        key = f"{source_store.expected_key_prefix(record['video_id'])}{playback.PLAYBACK_NAME}"
+        bucket = aws_resources.media_bucket()
+
+        def _upload():
+            with out.open("rb") as handle:
+                put = source_store.s3_client().put_object(
+                    Bucket=bucket, Key=key, Body=handle, ContentType="video/mp4",
+                    ServerSideEncryption="AES256")
+            return put
+
+        put = await asyncio.to_thread(_upload)
+    except Exception as exc:  # noqa: BLE001 - supplementary; never fails analysis
+        logger.warning("No playback copy for %s (%s)", record["video_id"], type(exc).__name__)
+        return {"status": "failed", "reason": reason}
+    finally:
+        out.unlink(missing_ok=True)
+    return {"status": "derivative", "reason": reason, "s3_bucket": bucket, "s3_key": key,
+            "s3_etag": put.get("ETag"), "s3_version_id": put.get("VersionId"),
+            "source_sha256": fetched.sha256, "codec": "h264/aac",
+            "duration_seconds": fields["duration_seconds"]}
 
 
 async def _transcribe(media, path, video_id: str) -> dict:

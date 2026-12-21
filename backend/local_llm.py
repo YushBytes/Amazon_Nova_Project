@@ -94,7 +94,7 @@ def reset() -> None:
 
 def chat(messages: list[dict], *, model: str, format: dict | str | None = None,
          tools: list[dict] | None = None, max_tokens: int = 1000,
-         timeout: float | None = None) -> dict:
+         timeout: float | None = None, num_ctx: int = 8192) -> dict:
     """One non-streaming chat call with greedy decoding and thinking off.
 
     Thinking is off because the reasoning trace is not shown to anyone and
@@ -106,7 +106,10 @@ def chat(messages: list[dict], *, model: str, format: dict | str | None = None,
         "messages": messages,
         "stream": False,
         "think": False,
-        "options": {"temperature": 0, "num_predict": int(max_tokens), "num_ctx": 8192},
+        "options": {"temperature": 0, "num_predict": int(max_tokens), "num_ctx": int(num_ctx)},
+        # Unload after this idle period (ADR 0028): a resident 3+ GB model must
+        # not crowd out image generation, FFmpeg or the rest of the host.
+        "keep_alive": config.load_local_model_keep_alive(),
     }
     if format is not None:
         body["format"] = format
@@ -120,7 +123,20 @@ def chat(messages: list[dict], *, model: str, format: dict | str | None = None,
                 response.get("prompt_eval_count"), response.get("eval_count"))
     if not isinstance(response.get("message"), dict):
         raise LocalModelError("OLLAMA_BAD_RESPONSE")
+    used = int(response.get("prompt_eval_count") or 0) + int(response.get("eval_count") or 0)
+    if used >= int(num_ctx):
+        # Ollama drops the START of an over-long prompt (the instructions),
+        # so a full window is never trusted as a complete answer.
+        response["done_reason"] = "length"
     return response
+
+
+def unload(model: str, *, timeout: float = 10.0) -> None:
+    """Ask the runtime to free a model's memory now (keep_alive 0)."""
+    try:
+        _request("/api/generate", {"model": model, "keep_alive": 0}, timeout=timeout)
+    except LocalModelError:
+        pass
 
 
 def status(*, timeout: float = 3.0) -> dict:
@@ -144,4 +160,4 @@ def status(*, timeout: float = 3.0) -> dict:
     return {"reachable": True, "error": None, "version": version, "models": models}
 
 
-__all__ = ("LocalModelError", "chat", "model_identity", "reset", "status")
+__all__ = ("LocalModelError", "chat", "model_identity", "reset", "status", "unload")

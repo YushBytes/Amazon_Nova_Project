@@ -1061,6 +1061,14 @@ def load_local_model_timeout_seconds() -> int:
     return min(_int_env("LOCAL_MODEL_TIMEOUT_SECONDS", 600), 3600)
 
 
+def load_local_model_keep_alive() -> str:
+    """How long Ollama keeps a model loaded after a request (e.g. 5m, 0)."""
+    raw = (os.getenv("LOCAL_MODEL_KEEP_ALIVE") or "5m").strip()
+    if not re.fullmatch(r"-1|0|\d{1,4}(s|m|h)", raw):
+        raise ConfigurationError("LOCAL_MODEL_KEEP_ALIVE must look like 30s, 5m, 1h, 0 or -1.")
+    return raw
+
+
 def load_local_vision_max_edge() -> int:
     """Longest edge sent to the local model; image tokens grow with area."""
     return max(256, min(_int_env("LOCAL_VISION_MAX_EDGE", 896), 2048))
