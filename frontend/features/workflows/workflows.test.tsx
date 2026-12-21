@@ -85,6 +85,87 @@ function render(routes: Routes, canAct = true) {
 afterEach(() => vi.unstubAllGlobals());
 
 describe("review workflow", () => {
+  it("shows which planner chose each step, refusals and fallbacks", async () => {
+    render({
+      [`GET /videos/${VID}/workflows`]: {
+        status: 200,
+        body: {
+          items: [
+            run({
+              planner_mode: "local",
+              steps: [
+                step({
+                  index: 0,
+                  tool: "inspect_video",
+                  label: "Inspect the video",
+                  status: "completed",
+                  planned_by: "workflow",
+                  output: { analysed: true, findings: 2, policy: "Baseline" },
+                }),
+                step({
+                  index: 1,
+                  tool: "retrieve_guidance",
+                  label: "Retrieve guideline evidence",
+                  status: "completed",
+                  planned_by: "model",
+                  planner_model: "qwen3.5:4b@d8b0f5e9760c",
+                  rationale: "Two findings may be covered by the guidelines.",
+                  output: { queries: 2, citations: [] },
+                  rejected_proposals: [
+                    {
+                      tool: "start_analysis",
+                      reason: "start_analysis: the video already has a result",
+                    },
+                  ],
+                }),
+                step({
+                  index: 2,
+                  tool: "plan_verification",
+                  label: "Plan verification",
+                  planned_by: "rules",
+                  fallback_reason: "The planning model was unavailable (OLLAMA_UNREACHABLE).",
+                }),
+              ],
+            }),
+          ],
+        },
+      },
+    });
+    expect(await screen.findByText(/A language model on your own hardware/)).toBeInTheDocument();
+    expect(screen.getByText("Fixed first step")).toBeInTheDocument();
+    expect(screen.getByText("Chosen by the local model")).toBeInTheDocument();
+    expect(screen.getByText("Chosen by the rules (fallback)")).toBeInTheDocument();
+    expect(screen.getByText(/Reason given: Two findings/)).toBeInTheDocument();
+    expect(screen.getByText("Model: qwen3.5:4b@d8b0f5e9760c")).toBeInTheDocument();
+    expect(screen.getByText("1 proposal refused by validation")).toBeInTheDocument();
+    expect(screen.getByText(/OLLAMA_UNREACHABLE/)).toBeInTheDocument();
+  });
+
+  it("says when the planner is choosing the next step", async () => {
+    render({
+      [`GET /videos/${VID}/workflows`]: {
+        status: 200,
+        body: {
+          items: [
+            run({
+              planner_mode: "local",
+              state: "running",
+              steps: [
+                step({
+                  index: 0,
+                  tool: "inspect_video",
+                  status: "completed",
+                  planned_by: "workflow",
+                }),
+              ],
+            }),
+          ],
+        },
+      },
+    });
+    expect(await screen.findByText("Choosing the next step…")).toBeInTheDocument();
+  });
+
   it("starts a review when there is none", async () => {
     let started = false;
     const api = render({

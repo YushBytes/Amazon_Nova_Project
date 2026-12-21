@@ -59,6 +59,9 @@ os.environ.setdefault("EMBEDDING_PROVIDER", "none")
 # test_media_text.py opt in.
 os.environ.setdefault("OCR_PROVIDER", "none")
 os.environ.setdefault("TRANSCRIPTION_PROVIDER", "none")
+# ADR 0022: the model planner needs a local LLM; workflow tests default to the
+# rule planner and the model planner is tested with a scripted model.
+os.environ.setdefault("AGENT_PLANNER", "rules")
 
 import pytest  # noqa: E402  (import after sys.path/env setup, intentionally)
 

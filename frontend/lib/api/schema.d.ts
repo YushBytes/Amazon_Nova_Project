@@ -488,6 +488,11 @@ export interface ProposalCreate {
   detection_index: number;
 }
 
+export interface RejectedProposalView {
+  tool: string;
+  reason: string;
+}
+
 export interface ReportList {
   items: Array<ReportSummary>;
 }
@@ -653,6 +658,7 @@ export interface RunView {
   video_id: string;
   workflow: string;
   state: "queued" | "running" | "awaiting_approval" | "completed" | "failed" | "cancelled";
+  planner_mode?: "local" | "rules" | "bedrock";
   steps: Array<StepView>;
   usage: Record<string, number>;
   budget: Record<string, number>;
@@ -721,6 +727,10 @@ export interface StepView {
   attempts: number;
   started_at?: string | null;
   ended_at?: string | null;
+  planned_by?: "workflow" | "model" | "rules";
+  planner_model?: string | null;
+  rejected_proposals?: Array<RejectedProposalView>;
+  fallback_reason?: string | null;
 }
 
 export interface SuggestionView {

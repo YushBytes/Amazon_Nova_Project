@@ -1065,6 +1065,20 @@ def load_local_vision_max_edge() -> int:
     return max(256, min(_int_env("LOCAL_VISION_MAX_EDGE", 896), 2048))
 
 
+AGENT_PLANNERS = frozenset({"local", "rules", "bedrock"})
+
+
+def load_agent_planner() -> str:
+    """Who chooses workflow steps (ADR 0022). 'local' (default): the local
+    language model proposes each step and deterministic validation decides;
+    'rules': the fixed ADR 0012 plan; 'bedrock': Amazon Nova proposes
+    (BILLED per call, opt in by name). Every mode falls back to the rules."""
+    raw = (os.getenv("AGENT_PLANNER") or "local").strip().lower()
+    if raw not in AGENT_PLANNERS:
+        raise ConfigurationError("AGENT_PLANNER must be 'local', 'rules' or 'bedrock'.")
+    return raw
+
+
 EMBEDDING_PROVIDERS = frozenset({"none", "local"})
 
 

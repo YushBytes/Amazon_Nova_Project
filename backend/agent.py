@@ -7,9 +7,13 @@ A workflow is a persisted run of typed TOOL STEPS over one video:
     inspect_video -> [start_analysis* -> await_analysis] -> retrieve_guidance
                   -> propose_remediations* -> plan_verification
 
-(* needs human approval). The PLAN is computed deterministically from the
-video's real state - no model chooses tools - so planning never spends and
-cannot be steered by injected text. Each step runs through an ALLOWLISTED
+(* needs human approval). Two planners (ADR 0022, `AGENT_PLANNER`):
+`rules` computes the whole plan deterministically from the video's state;
+`local` (default) or `bedrock` lets a language model choose each next step
+from structured facts only, and `agent_planner.validate` accepts or rejects
+every proposal deterministically, falling back to the rule planner. Either
+way the model never approves, never sees untrusted text, and only reaches
+allowlisted tools. Each step runs through an ALLOWLISTED
 registry with validated arguments; there is no shell, network, browser or
 free-form tool. Every step records its input, output, timing, attempts and a
 one-line rationale; private model reasoning is never stored or shown (there
@@ -108,8 +112,14 @@ TOOLS: dict[str, dict] = {
 }
 
 
+def _step(index: int, tool: str, args: dict, why: str, **provenance) -> dict:
+    return {"index": index, "tool": tool, "args": args, "rationale": why, "status": "pending",
+            "output": None, "error": None, "approval": None, "pending_hash": None,
+            "attempts": 0, "started_at": None, "ended_at": None, **provenance}
+
+
 def plan(record: dict) -> list[dict]:
-    """The deterministic plan for a video in its current state."""
+    """The deterministic (rule) plan for a video in its current state."""
     analysed = record.get("published_attempt") is not None
     steps = [("inspect_video", {}, "Read the video's current state and result.")]
     if not analysed:
@@ -126,10 +136,7 @@ def plan(record: dict) -> list[dict]:
          "review; nothing is changed in the video. Needs your approval."),
         ("plan_verification", {}, "List what a re-analysis would have to show after a correction."),
     ]
-    return [{"index": i, "tool": tool, "args": args, "rationale": why, "status": "pending",
-             "output": None, "error": None, "approval": None, "pending_hash": None,
-             "attempts": 0, "started_at": None, "ended_at": None}
-            for i, (tool, args, why) in enumerate(steps)]
+    return [_step(i, tool, args, why, planned_by="rules") for i, (tool, args, why) in enumerate(steps)]
 
 
 def _validated(step: dict) -> BaseModel:
@@ -363,10 +370,17 @@ def _aware(value):
 
 
 async def create_run(owner: str, record: dict) -> dict:
+    import agent_planner
+
     now = _now()
+    mode = agent_planner.planner_mode()
+    steps = plan(record) if mode == "rules" else [_step(
+        0, "inspect_video", {}, "Every review starts by reading the video's current state.",
+        planned_by="workflow")]
     run = {"run_id": "run_" + uuid.uuid4().hex[:16], "owner": owner, "video_id": record["video_id"],
            "project_id": record.get("project_id"), "workflow": WORKFLOW, "state": "queued",
-           "steps": plan(record), "usage": {"analysis_starts": 0, "proposals_created": 0, "steps_run": 0},
+           "planner": {"mode": mode},
+           "steps": steps, "usage": {"analysis_starts": 0, "proposals_created": 0, "steps_run": 0},
            "budget": {"max_steps": MAX_STEPS, "max_analysis_starts": 1, "max_proposals": MAX_PROPOSALS,
                       "analysis_wait_minutes": int(ANALYSIS_WAIT.total_seconds() // 60)},
            "claim_id": None, "lease_until": None, "not_before": None, "wait_deadline": None,
@@ -437,9 +451,26 @@ async def advance(run_id: str | None = None) -> dict | None:
     if run is None:
         return None
     release = {"claim_id": None, "lease_until": None}
-    for step in run["steps"]:
-        if step["status"] in ("completed", "skipped"):
-            continue
+    while True:
+        step = next((s for s in run["steps"] if s["status"] not in ("completed", "skipped")), None)
+        if step is None:
+            if (run.get("planner") or {}).get("mode", "rules") == "rules":
+                break
+            try:
+                step = await _plan_next(run)
+            except _ClaimLost:
+                logger.warning("Lost the claim on workflow %s while planning", run["run_id"])
+                return run
+            except AgentError as exc:
+                await _save(run, state="failed", error=str(exc), ended_at=_now(), **release)
+                return run
+            except Exception:
+                logger.exception("Planning workflow %s failed", run["run_id"])
+                await _save(run, state="failed", error="Planning the next step failed. You can retry.",
+                            ended_at=_now(), **release)
+                return run
+            if step is None:
+                break
         if await _cancel_requested(run):
             for s in run["steps"]:
                 if s["status"] in ("pending", "awaiting_approval", "running"):
@@ -506,6 +537,37 @@ async def advance(run_id: str | None = None) -> dict | None:
     await _save(run, state="completed", ended_at=_now(), **release)
     run["state"] = "completed"
     return run
+
+
+class _ClaimLost(Exception):
+    pass
+
+
+async def _plan_next(run: dict) -> dict | None:
+    """Ask the planner for the next step and append it, or None to finish."""
+    import asyncio
+
+    import agent_planner
+
+    if run["usage"]["steps_run"] >= MAX_STEPS or len(run["steps"]) >= MAX_STEPS:
+        return None
+    record = await _video(run)
+    findings = await _findings(run, record)
+    # The model call can take a while on a CPU; hold the lease through it.
+    hold = LEASE + timedelta(seconds=agent_planner.PLAN_TIMEOUT_SECONDS * (agent_planner.REPLANS + 1))
+    if not await _save(run, lease_until=_now() + hold):
+        raise _ClaimLost()
+    decided = await asyncio.to_thread(agent_planner.next_step, run, record, findings)
+    if decided is None:
+        return None
+    step = _step(len(run["steps"]), decided["tool"], decided["args"], decided["rationale"],
+                 planned_by=decided["planned_by"], planner_model=decided.get("planner_model"),
+                 rejected_proposals=decided.get("rejected_proposals") or [],
+                 fallback_reason=decided.get("fallback_reason"))
+    run["steps"].append(step)
+    if not await _save(run, lease_until=_now() + LEASE):
+        raise _ClaimLost()
+    return step
 
 
 async def _step_update(run: dict, index: int, mutate, run_fields: dict) -> dict | None:

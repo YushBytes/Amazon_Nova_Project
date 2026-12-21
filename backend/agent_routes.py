@@ -31,6 +31,11 @@ logger = logging.getLogger(__name__)
 router = APIRouter(tags=["workflows"])
 
 
+class RejectedProposalView(BaseModel):
+    tool: str
+    reason: str
+
+
 class StepView(BaseModel):
     index: int
     tool: str
@@ -49,6 +54,13 @@ class StepView(BaseModel):
     attempts: int
     started_at: datetime | None = None
     ended_at: datetime | None = None
+    # ADR 0022 provenance: who chose this step. "workflow" = the fixed first
+    # step, "model" = proposed by the planning model and accepted by
+    # validation, "rules" = the deterministic planner (or its fallback).
+    planned_by: Literal["workflow", "model", "rules"] = "rules"
+    planner_model: str | None = None
+    rejected_proposals: list[RejectedProposalView] = []
+    fallback_reason: str | None = None
 
 
 class RunView(BaseModel):
@@ -56,6 +68,7 @@ class RunView(BaseModel):
     video_id: str
     workflow: str
     state: Literal["queued", "running", "awaiting_approval", "completed", "failed", "cancelled"]
+    planner_mode: Literal["local", "rules", "bedrock"] = "rules"
     steps: list[StepView]
     usage: dict[str, int]
     budget: dict[str, int]
@@ -90,10 +103,14 @@ def _view(run: dict) -> RunView:
             approved_at=projects._utc((s.get("approval") or {}).get("approved_at")),
             output=s.get("output"), error=s.get("error"), attempts=int(s.get("attempts") or 0),
             started_at=projects._utc(s.get("started_at")), ended_at=projects._utc(s.get("ended_at")),
+            planned_by=s.get("planned_by") or "rules", planner_model=s.get("planner_model"),
+            rejected_proposals=[RejectedProposalView(**r) for r in s.get("rejected_proposals") or []],
+            fallback_reason=s.get("fallback_reason"),
         ))
     return RunView(
         run_id=run["run_id"], video_id=run["video_id"], workflow=run["workflow"],
-        state=run["state"], steps=steps, usage=run["usage"], budget=run["budget"],
+        state=run["state"], planner_mode=(run.get("planner") or {}).get("mode", "rules"),
+        steps=steps, usage=run["usage"], budget=run["budget"],
         cancel_requested=bool(run.get("cancel_requested")), error=run.get("error"),
         retry_available=run["state"] == "failed" and int(run.get("attempt") or 0) + 1 < agent.MAX_RUN_ATTEMPTS,
         created_at=projects._utc(run["created_at"]), updated_at=projects._utc(run["updated_at"]),

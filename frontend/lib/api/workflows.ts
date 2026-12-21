@@ -32,6 +32,10 @@ export const stepSchema = z.object({
   attempts: count,
   started_at: opt(z.string()),
   ended_at: opt(z.string()),
+  planned_by: z.optional(z.enum(["workflow", "model", "rules"])),
+  planner_model: opt(z.string()),
+  rejected_proposals: z.optional(z.array(z.object({ tool: z.string(), reason: z.string() }))),
+  fallback_reason: opt(z.string()),
 });
 
 export const runSchema = z.object({
@@ -39,6 +43,7 @@ export const runSchema = z.object({
   video_id: z.string(),
   workflow: z.string(),
   state: z.enum(["queued", "running", "awaiting_approval", "completed", "failed", "cancelled"]),
+  planner_mode: z.optional(z.enum(["local", "rules", "bedrock"])),
   steps: z.array(stepSchema),
   usage: z.record(z.string(), z.number()),
   budget: z.record(z.string(), z.number()),

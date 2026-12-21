@@ -139,10 +139,62 @@ function Approval({
   );
 }
 
+const PLANNER_INTRO = {
+  rules:
+    "A fixed sequence of NovaFlow’s own tools. Anything that spends or creates records waits for your approval; each step shows what it did.",
+  local:
+    "A language model on your own hardware chooses each next step from NovaFlow’s own tools. It sees only counts and states, never text from your media or documents. Fixed rules check every choice, and anything that spends or creates records waits for your approval.",
+  bedrock:
+    "Amazon Nova chooses each next step from NovaFlow’s own tools. It sees only counts and states, never text from your media or documents. Fixed rules check every choice, and anything that spends or creates records waits for your approval.",
+} as const;
+
+function planner(step: WorkflowStep, mode: keyof typeof PLANNER_INTRO): string | null {
+  if (step.planned_by === "workflow") return "Fixed first step";
+  if (step.planned_by === "model")
+    return mode === "bedrock" ? "Chosen by Amazon Nova" : "Chosen by the local model";
+  return mode === "rules" ? null : "Chosen by the rules (fallback)";
+}
+
+function Provenance({ step, mode }: { step: WorkflowStep; mode: keyof typeof PLANNER_INTRO }) {
+  const rejected = step.rejected_proposals ?? [];
+  return (
+    <>
+      {step.planned_by === "model" && summarize(step) ? (
+        <span className="type-small text-muted">Reason given: {step.rationale}</span>
+      ) : null}
+      {step.fallback_reason ? (
+        <span className="type-small text-muted">{step.fallback_reason}</span>
+      ) : null}
+      {rejected.length ? (
+        <details className="type-small text-muted">
+          <summary className="cursor-pointer">
+            {rejected.length} proposal{rejected.length === 1 ? "" : "s"} refused by validation
+          </summary>
+          <ul className="mt-1 flex flex-col gap-1 pl-4">
+            {rejected.map((r, i) => (
+              <li key={i}>
+                <span className="type-data">{r.tool}</span>: {r.reason}
+              </li>
+            ))}
+          </ul>
+        </details>
+      ) : null}
+      {mode !== "rules" && step.planner_model ? (
+        <span className="type-small text-muted">Model: {step.planner_model}</span>
+      ) : null}
+    </>
+  );
+}
+
 export function ReviewWorkflow({ videoId, canAct }: { videoId: string; canAct: boolean }) {
   const runs = useRuns(videoId);
   const act = useAct(videoId);
   const run = runs.data?.items[0];
+  const mode = run?.planner_mode ?? "rules";
+  const planning =
+    run?.state === "running" &&
+    mode !== "rules" &&
+    run.steps.every((s) => s.status === "completed" || s.status === "skipped");
   const conflict = act.error instanceof ApiError && act.error.status === 409;
 
   return (
@@ -151,10 +203,7 @@ export function ReviewWorkflow({ videoId, canAct }: { videoId: string; canAct: b
         <h2 id="workflow-heading" className="type-h3">
           Review workflow
         </h2>
-        <p className="type-small text-ink-2">
-          A fixed sequence of NovaFlow’s own tools. Anything that spends or creates records waits
-          for your approval; each step shows what it did.
-        </p>
+        <p className="type-small text-ink-2">{PLANNER_INTRO[mode]}</p>
       </div>
       {runs.isPending ? (
         <Skeleton className="h-24 w-full" />
@@ -191,6 +240,7 @@ export function ReviewWorkflow({ videoId, canAct }: { videoId: string; canAct: b
             {run.steps.map((step) => {
               const state = STEP_STATE[step.status];
               const summary = summarize(step);
+              const chosenBy = planner(step, mode);
               return (
                 <li key={step.index} className="border-rule flex flex-col gap-2 border-b py-3">
                   <span className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
@@ -207,8 +257,10 @@ export function ReviewWorkflow({ videoId, canAct }: { videoId: string; canAct: b
                       {EFFECT[step.effect]}
                     </Badge>
                     {step.approved_at ? <Badge tone="info">Approved by you</Badge> : null}
+                    {chosenBy ? <Badge tone="neutral">{chosenBy}</Badge> : null}
                   </span>
                   <span className="type-small text-ink-2">{summary ?? step.rationale}</span>
+                  <Provenance step={step} mode={mode} />
                   {step.status === "failed" && step.error ? (
                     <span className="type-small text-danger">{step.error}</span>
                   ) : null}
@@ -219,6 +271,11 @@ export function ReviewWorkflow({ videoId, canAct }: { videoId: string; canAct: b
               );
             })}
           </ol>
+          {planning ? (
+            <p role="status" className="type-small text-muted">
+              Choosing the next step…
+            </p>
+          ) : null}
           {run.error && run.state === "failed" ? (
             <p role="alert" className="type-small text-danger">
               {run.error}
