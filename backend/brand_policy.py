@@ -426,6 +426,16 @@ def _media_outcome(rule: Rule, media: dict | None) -> tuple[str, str]:
     return ("passed" if ok else "failed", f"The file {state}; audio is {value}.")
 
 
+def _said(segment: dict) -> str:
+    """The transcript words as heard, so a match made through normalization
+    ("twelve" = "12", media_text.normalize_words) is visible as evidence."""
+    text = " ".join(str(segment.get("text") or "").split())
+    if not text:
+        return ""
+    shown = text[:80] + ("…" if len(text) > 80 else "")
+    return f" (“{shown}”)"
+
+
 def _audio_outcome(rule: Rule, transcript: dict | None) -> tuple[str, str]:
     import media_text
 
@@ -440,10 +450,10 @@ def _audio_outcome(rule: Rule, transcript: dict | None) -> tuple[str, str]:
     if rule.phrase_mode == "required":
         if heard:
             phrase, seg = heard[0]
-            return "observed", f"Heard \u201c{phrase}\u201d at {seg['start']:.1f} s."
+            return "observed", f"Heard \u201c{phrase}\u201d at {seg['start']:.1f} s{_said(seg)}."
         return "not_observed", f"None of the phrases is in the transcript. {caveat}"
     if heard:
-        parts = [f"\u201c{p}\u201d at {s['start']:.1f} s" for p, s in heard]
+        parts = [f"\u201c{p}\u201d at {s['start']:.1f} s{_said(s)}" for p, s in heard]
         return "findings", f"Heard {', '.join(parts)}."
     return "no_findings", f"None of the phrases is in the transcript. {caveat}"
 

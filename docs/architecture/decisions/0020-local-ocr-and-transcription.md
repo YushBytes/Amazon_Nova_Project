@@ -110,3 +110,30 @@ real-world OCR or transcription accuracy**, which this ADR does not claim.
   them, which is an owner decision with a cost.
 - Non-English speech is not transcribed. Multilingual Whisper models exist
   but are larger and untested here.
+
+## Addendum (2026-12-21): phrase normalization `phrase-norm-v1`
+
+Measured: Whisper writes "twelve" as "12" and "flavour" as "flavor", so
+exact words missed equivalent speech. `media_text.normalize_words` now
+applies the **same** deterministic rules to the policy phrase and the
+transcript, which are then compared as exact whole-word sequences:
+
+- Unicode NFKC and case-folding.
+- Curly apostrophes become `'`. `&` becomes "and" and `%` becomes
+  "percent". Hyphens, dashes and slashes split words. Thousands separators
+  are removed ("1,000" becomes "1000").
+- Number words become digits: "twenty-one" is "21", "one hundred and five"
+  is "105", "a hundred" is "100". Ordinals up to the twentieth become
+  "12th" and so on. Spoken digit strings stay separate ("one two three" is
+  "1 2 3").
+- A curated British-to-American list covers only words with one meaning
+  ("flavour", "colour", "centre", "licence" and so on; not "tyre" or
+  "cheque").
+
+Not done, on purpose: stemming, synonyms and fuzzy or edit-distance
+matching. "colas" does not match "cola", "cooler" does not match "colour",
+and "twenty" does not match "21". Spoken years ("nineteen ninety nine")
+become "19 99", not "1999". The original transcript is stored unchanged,
+and each finding quotes the heard segment, so a normalized match is visible
+as evidence. 12 positive and 7 negative cases are in
+`tests/test_media_text.py`.

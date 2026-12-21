@@ -369,3 +369,49 @@ def test_concurrent_frames_never_run_the_ocr_engine_at_the_same_time(monkeypatch
     for t in threads:
         t.join()
     assert peak[0] == 1
+
+
+# --- phrase normalization (ADR 0020 addendum, phrase-norm-v1) -----------------
+
+def _seg(text):
+    return [{"start": 1.0, "end": 3.0, "text": text}]
+
+
+@pytest.mark.parametrize("phrase, said", [
+    ("under twelve years", "Not for children under 12 years old."),
+    ("under 12 years", "Not for children under twelve years old."),
+    ("twenty-one", "You must be 21 to enter."),
+    ("one hundred and five", "It costs 105 dollars."),
+    ("a hundred bottles", "We sold 100 bottles."),
+    ("one thousand", "Over 1,000 people agree."),
+    ("fifty percent off", "Everything is 50% off today."),
+    ("new flavour", "Try the new flavor now."),
+    ("don't drink", "Please don’t drink and drive."),
+    ("northwind cola", "ＮＯＲＴＨＷＩＮＤ COLA tastes great"),
+    ("the twelfth day", "On the 12th day of sales"),
+    ("R&D", "Our R and D team built it."),
+])
+def test_equivalent_spoken_forms_match(phrase, said):
+    assert media_text.find_phrase(phrase, _seg(said)) is not None, media_text.normalize_words(said)
+
+
+@pytest.mark.parametrize("phrase, said", [
+    ("twelve", "It weighs 120 grams."),           # a different number
+    ("twenty", "You must be 21 to enter."),        # 21 is not 20
+    ("colour", "Keep the drinks cooler."),         # no fuzzy matching
+    ("cola", "Two colas please."),                 # no stemming
+    ("one", "Someone left early."),                # whole words only
+    ("guaranteed", "This is not a guarantee."),
+    ("free beer", "Free drinks and beer later."),   # the sequence must be contiguous
+])
+def test_near_misses_do_not_match(phrase, said):
+    assert media_text.find_phrase(phrase, _seg(said)) is None
+
+
+def test_the_matched_words_are_shown_as_evidence():
+    rule = brand_policy.Rule(rule_id="r_00000000d4", kind="audio_content", title="Age claim",
+                             category="claims", severity="high", phrases=["twelve years"])
+    status, detail = brand_policy._audio_outcome(
+        rule, {"status": "transcribed", "segments": _seg("For ages under 12 years.")})
+    assert status == "findings"
+    assert "“twelve years” at 1.0 s" in detail and "“For ages under 12 years.”" in detail

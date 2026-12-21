@@ -336,18 +336,113 @@ def transcribe(path: str, *, timeout: float) -> dict:
 # Phrase matching (deterministic; used by brand_policy for audio rules)
 # ------------------------------------------------------------------------------
 
+# Normalization (version recorded with each check). Applied IDENTICALLY to
+# the policy phrase and to the transcript, then compared as exact whole-word
+# sequences, so "twelve years" matches "12 years" and "flavour" matches
+# "flavor" - and nothing fuzzier. No stemming, synonyms or edit distance:
+# every match stays reproducible from the transcript text and these rules.
+NORMALIZATION_VERSION = "phrase-norm-v1"
+
 _WORD = re.compile(r"[a-z0-9']+")
+_UNITS = {w: i for i, w in enumerate(
+    "zero one two three four five six seven eight nine ten eleven twelve thirteen "
+    "fourteen fifteen sixteen seventeen eighteen nineteen".split())}
+_TENS = {w: 10 * (i + 2) for i, w in enumerate(
+    "twenty thirty forty fifty sixty seventy eighty ninety".split())}
+_SCALES = {"hundred": 100, "thousand": 1000, "million": 1_000_000}
+_ORDINALS = {w: f"{i + 1}{'st' if i == 0 else 'nd' if i == 1 else 'rd' if i == 2 else 'th'}"
+             for i, w in enumerate(
+    "first second third fourth fifth sixth seventh eighth ninth tenth eleventh "
+    "twelfth thirteenth fourteenth fifteenth sixteenth seventeenth eighteenth "
+    "nineteenth twentieth".split())}
+# British -> American, only where the word has ONE meaning (e.g. not
+# "tyre"/"tire" or "cheque"/"check"). Plurals and common inflections listed.
+_SPELLING = {
+    "colour": "color", "colours": "colors", "coloured": "colored", "flavour": "flavor",
+    "flavours": "flavors", "flavoured": "flavored", "favour": "favor", "favourite": "favorite",
+    "favourites": "favorites", "honour": "honor", "humour": "humor", "labour": "labor",
+    "neighbour": "neighbor", "neighbours": "neighbors", "rumour": "rumor", "behaviour": "behavior",
+    "centre": "center", "centres": "centers", "metre": "meter", "metres": "meters",
+    "litre": "liter", "litres": "liters", "theatre": "theater", "fibre": "fiber",
+    "organise": "organize", "organised": "organized", "realise": "realize",
+    "recognise": "recognize", "apologise": "apologize", "analyse": "analyze",
+    "licence": "license", "defence": "defense", "offence": "offense", "catalogue": "catalog",
+    "travelled": "traveled", "cancelled": "canceled", "jewellery": "jewelry",
+    "aluminium": "aluminum", "grey": "gray", "programme": "program", "programmes": "programs",
+}
+
+
+def _numbers(tokens: list[str]) -> list[str]:
+    """Number words to digits: "twenty one" -> "21", "one hundred and five"
+    -> "105". Consecutive unit words stay separate ("one two" -> "1 2")."""
+    out: list[str] = []
+    total = current = 0
+    active = False
+    last = None  # "unit" | "teen" | "tens" | "scale"
+
+    def flush():
+        nonlocal total, current, active, last
+        if active:
+            out.append(str(total + current))
+        total = current = 0
+        active = False
+        last = None
+
+    for i, tok in enumerate(tokens):
+        if tok in _UNITS:
+            value = _UNITS[tok]
+            kind = "teen" if value >= 10 else "unit"
+            if active and (last in ("unit", "teen") or (last == "tens" and kind == "teen")):
+                flush()
+            current += value
+            active, last = True, kind
+        elif tok in _TENS:
+            if active and last in ("unit", "teen", "tens"):
+                flush()
+            current += _TENS[tok]
+            active, last = True, "tens"
+        elif tok == "a" and not active and i + 1 < len(tokens) and tokens[i + 1] in _SCALES:
+            current, active, last = 1, True, "unit"            # "a hundred" -> 100
+        elif tok in _SCALES and active:
+            scale = _SCALES[tok]
+            if scale == 100:
+                current = (current or 1) * 100
+            else:
+                total += (current or 1) * scale
+                current = 0
+            last = "scale"
+        elif tok == "and" and active and last == "scale" and i + 1 < len(tokens) and (
+                tokens[i + 1] in _UNITS or tokens[i + 1] in _TENS):
+            continue
+        else:
+            flush()
+            out.append(_ORDINALS.get(tok, tok))
+    flush()
+    return out
+
+
+def normalize_words(text: str) -> list[str]:
+    """The normalized word sequence used for phrase matching."""
+    import unicodedata
+
+    text = unicodedata.normalize("NFKC", text).casefold()
+    text = re.sub(r"[\u2018\u2019\u02bc`]", "'", text)
+    text = re.sub(r"(?<=\d),(?=\d{3}\b)", "", text)          # 1,000 -> 1000
+    text = text.replace("&", " and ").replace("%", " percent ")
+    text = re.sub(r"[-\u2010-\u2015/]", " ", text)             # hyphens and dashes
+    tokens = [_SPELLING.get(t, t) for t in _WORD.findall(text)]
+    return _numbers([t.strip("'") for t in tokens if t.strip("'")])
 
 
 def _words(text: str) -> list[str]:
-    return _WORD.findall(text.lower().replace("’", "'"))
+    return normalize_words(text)
 
 
 def find_phrase(phrase: str, segments: list[dict]) -> dict | None:
-    """The first segment containing `phrase` as whole words, case-insensitive.
-
-    Exact word sequence only: no stemming, no synonyms, no fuzzy matching, so
-    a match is always reproducible from the transcript text alone.
+    """The first segment containing `phrase` as whole words after the
+    `normalize_words` rules (case, Unicode, punctuation, number words,
+    British/American spelling). Exact sequence only: no stemming, synonyms or
+    fuzzy matching, so a match is always reproducible.
     """
     target = _words(phrase)
     if not target:
@@ -362,7 +457,7 @@ def find_phrase(phrase: str, segments: list[dict]) -> dict | None:
 
 __all__ = (
     "ASR_FILES", "ASR_MODEL_ID", "ASR_REVISION", "MediaTextError", "MediaTextUnavailable",
-    "OCR_ENGINE_ID", "decode_audio", "fetch_asr_model", "find_phrase", "ocr_enabled",
+    "NORMALIZATION_VERSION", "OCR_ENGINE_ID", "decode_audio", "fetch_asr_model", "find_phrase", "normalize_words", "ocr_enabled",
     "recognize_text", "reset", "summarize_text", "transcribe", "transcription_enabled",
     "verify_asr_dir",
 )
