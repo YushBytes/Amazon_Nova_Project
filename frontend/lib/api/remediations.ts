@@ -81,6 +81,10 @@ export const remediationSchema = z.object({
   needs_asset: z.boolean(),
   execution_requested: z.optional(z.boolean()),
   has_asset: z.boolean(),
+  asset_source: opt(z.string()),
+  asset_generation: opt(
+    z.object({ provider: z.string(), model_id: opt(z.string()), instruction: z.string() }),
+  ),
   output_video_id: opt(z.string()),
   reconstruction: opt(
     z.object({ method: opt(z.string()), window_seconds: opt(z.array(z.number())) }),
@@ -172,6 +176,24 @@ export function uploadReplacement(id: string, file: File) {
     timeoutMs: 60_000,
   }).then((r) => r.data);
 }
+
+export const capabilitySchema = z.object({
+  generation_available: z.boolean(),
+  generation_provider: z.string(),
+  generation_unavailable_reason: opt(z.string()),
+});
+
+export const remediationCapabilities = (signal?: AbortSignal) =>
+  request("/remediations/capabilities", { schema: capabilitySchema, signal }).then((r) => r.data);
+
+/** Local text-to-image (ADR 0026); minutes on a CPU, so a long timeout. */
+export const generateReplacement = (id: string, instruction: string) =>
+  request(`/remediations/${enc(id)}/generate`, {
+    schema: remediationSchema,
+    method: "POST",
+    body: { instruction },
+    timeoutMs: 300_000,
+  }).then((r) => r.data);
 
 export const buildCorrection = (id: string) =>
   request(`/remediations/${enc(id)}/execute`, {

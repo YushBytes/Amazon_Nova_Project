@@ -373,12 +373,13 @@ def load_bedrock_max_attempts() -> int:
 
 REMEDIATION_PROVIDER_NONE = "none"
 REMEDIATION_PROVIDER_NOVA_CANVAS = "nova-canvas"
+REMEDIATION_PROVIDER_LOCAL = "local"   # ADR 0026: local LCM text-to-image
 # Mirrors image_provider.KNOWN_PROVIDERS. Duplicated as a literal rather than
 # imported because config must not import an application module: config is
 # resolved at import time by app.py, and a cycle here would break startup.
 # A test asserts the two sets stay identical.
 REMEDIATION_IMAGE_PROVIDERS = frozenset(
-    {REMEDIATION_PROVIDER_NONE, REMEDIATION_PROVIDER_NOVA_CANVAS}
+    {REMEDIATION_PROVIDER_NONE, REMEDIATION_PROVIDER_NOVA_CANVAS, REMEDIATION_PROVIDER_LOCAL}
 )
 
 
@@ -1098,6 +1099,19 @@ def load_embedding_provider() -> str:
 def load_embedding_model_dir() -> str | None:
     """A directory already holding the pinned model files (no download)."""
     return (os.getenv("EMBEDDING_MODEL_DIR") or "").strip() or None
+
+
+def load_image_model_dir() -> str | None:
+    """A directory holding the pinned image-model files (ADR 0026)."""
+    return (os.getenv("IMAGE_MODEL_DIR") or "").strip() or None
+
+
+def load_image_model_keep_loaded() -> bool:
+    return _bool_env("IMAGE_MODEL_KEEP_LOADED", False)
+
+
+def load_image_cache_dir() -> str | None:
+    return (os.getenv("IMAGE_CACHE_DIR") or "").strip() or None
 
 
 def load_embedding_cache_dir() -> str | None:

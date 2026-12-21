@@ -267,3 +267,67 @@ describe("correction panel after a reload", () => {
     expect(screen.getByRole("button", { name: "Approve this version" })).toBeEnabled();
   });
 });
+
+describe("generating a replacement image", () => {
+  const caps = (available: boolean) => ({
+    status: 200,
+    body: {
+      generation_available: available,
+      generation_provider: "local",
+      generation_unavailable_reason: available
+        ? null
+        : "The local image model has not been downloaded.",
+    },
+  });
+
+  it("generates from the owner's description and shows its provenance", async () => {
+    const generated = rec({
+      state: "asset_ready",
+      has_asset: true,
+      asset_source: "generated",
+      asset_generation: {
+        provider: "local",
+        model_id: "lcm-dreamshaper-v7-onnx@4029a21",
+        instruction: "a plain blue soda can",
+      },
+    });
+    const api = render({
+      [`GET /remediations`]: list([rec({ state: "approved" })]),
+      "GET /remediations/capabilities": caps(true),
+      [`POST /remediations/${RID}/generate`]: { status: 200, body: generated },
+    });
+    const field = await screen.findByLabelText("Or describe a replacement to generate");
+    await userEvent.type(field, "a plain blue soda can");
+    await userEvent.click(screen.getByRole("button", { name: "Generate image" }));
+    await waitFor(() =>
+      expect(api.calls.find((c) => c.path.endsWith("/generate"))?.body).toEqual({
+        instruction: "a plain blue soda can",
+      }),
+    );
+  });
+
+  it("says why generation is unavailable instead of offering it", async () => {
+    render({
+      [`GET /remediations`]: list([rec({ state: "approved" })]),
+      "GET /remediations/capabilities": caps(false),
+    });
+    expect(await screen.findByText(/has not been downloaded/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Generate image" })).not.toBeInTheDocument();
+  });
+
+  it("a generated asset names its model and the words it came from", async () => {
+    render({
+      [`GET /remediations`]: list([
+        rec({
+          state: "asset_ready",
+          has_asset: true,
+          asset_generation: { provider: "local", model_id: "lcm@x", instruction: "a blue can" },
+        }),
+      ]),
+    });
+    expect(
+      await screen.findByText(/Generated on this machine by lcm@x from: “a blue can”/),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/not an inpainting/)).toBeInTheDocument();
+  });
+});

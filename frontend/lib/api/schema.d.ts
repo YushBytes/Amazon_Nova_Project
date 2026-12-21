@@ -245,6 +245,10 @@ export interface FindingView {
   frame_url?: string | null;
 }
 
+export interface GenerateRequest {
+  instruction: string;
+}
+
 export interface HTTPValidationError {
   detail?: Array<ValidationError>;
 }

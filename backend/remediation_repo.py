@@ -862,6 +862,7 @@ def view(record: dict) -> dict:
         "asset_bytes": record.get("asset_bytes"),
         "asset_content_type": record.get("asset_content_type"),
         "asset_source": record.get("asset_source"),
+        "asset_generation": record.get("asset_generation"),
         "asset_supplied_by": record.get("asset_supplied_by"),
         "asset_supplied_at": iso(record.get("asset_supplied_at")),
         # The output video's ID is safe to publish: it is how the client asks

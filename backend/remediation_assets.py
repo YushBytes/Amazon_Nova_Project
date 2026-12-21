@@ -50,6 +50,7 @@ logger = logging.getLogger(__name__)
 
 # Source labels recorded on the record. "upload" is the only one reachable.
 SOURCE_UPLOAD = "upload"
+SOURCE_GENERATED = "generated"   # ADR 0026: local model output
 
 # Pixel bounds on a replacement image (Phase 9.1). The floor matches
 # `reconstruction.MIN_REGION_PIXELS`: an image smaller than the smallest
@@ -325,6 +326,7 @@ def delete_asset(key: str | None) -> None:
 __all__ = (
     "MAX_ASSET_PIXELS",
     "MIN_ASSET_PIXELS",
+    "SOURCE_GENERATED",
     "SOURCE_UPLOAD",
     "AssetError",
     "AssetRejected",

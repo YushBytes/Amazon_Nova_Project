@@ -256,7 +256,8 @@ class ImageProvider(Protocol):
 # to be told which part.
 PROVIDER_NONE = "none"
 PROVIDER_NOVA_CANVAS = "nova-canvas"
-KNOWN_PROVIDERS = frozenset({PROVIDER_NONE, PROVIDER_NOVA_CANVAS})
+PROVIDER_LOCAL = "local"
+KNOWN_PROVIDERS = frozenset({PROVIDER_NONE, PROVIDER_NOVA_CANVAS, PROVIDER_LOCAL})
 
 NOVA_CANVAS_NOT_IMPLEMENTED = (
     "The nova-canvas image provider is not implemented. Its request and "
@@ -300,6 +301,68 @@ class NullImageProvider:
         raise ProviderUnavailable(self._reason)
 
 
+class LocalImageProvider:
+    """Text-to-image on this host (ADR 0026): a pinned, SHA-256-verified LCM
+    model through onnxruntime. Generates a REPLACEMENT image from the owner's
+    instruction; it does not inpaint and never sees the frame's pixels."""
+
+    name = PROVIDER_LOCAL
+
+    def __init__(self, generate=None) -> None:
+        self._generate = generate
+
+    @property
+    def model_id(self) -> str:
+        import local_image
+
+        return local_image.MODEL_ID
+
+    def is_available(self) -> bool:
+        return self.unavailable_reason() is None
+
+    def unavailable_reason(self) -> str | None:
+        # A local file check only (no network, no hashing): the full SHA-256
+        # verification runs when the model is loaded.
+        import local_image
+
+        if self._generate is not None:
+            return None
+        try:
+            directory = local_image.model_dir()
+        except local_image.ImageModelUnavailable:
+            return ("The local image model has not been downloaded. Run "
+                    "`python backend/local_image.py --fetch` (about 4.1 GB).")
+        missing = [n for n in [*local_image.FILES, *local_image.TEXT_FILES]
+                   if not (directory / n).is_file()]
+        return "The local image model is incomplete; fetch it again." if missing else None
+
+    def generate(self, request: GenerationRequest) -> GenerationResult:
+        import secrets
+
+        import local_image
+
+        instruction = (request.instruction or "").strip()
+        if not instruction:
+            raise ProviderError("Describe the replacement image to generate.")
+        import config
+
+        run = self._generate or local_image.generate
+        try:
+            data, info = run(instruction, seed=secrets.randbelow(2**31))
+        except local_image.ImageModelUnavailable as exc:
+            raise ProviderUnavailable(str(exc)) from None
+        except InterruptedError:
+            raise ProviderError("Generation was cancelled.") from None
+        finally:
+            # About 4 GB resident: released after each use unless the operator
+            # has memory to spare (IMAGE_MODEL_KEEP_LOADED=true).
+            if not config.load_image_model_keep_loaded():
+                local_image.reset()
+        content_type = validate_image_bytes(data)
+        return GenerationResult(image_bytes=data, content_type=content_type,
+                                provider=self.name, model_id=info.get("model_id"))
+
+
 # ---------------------------------------------------------------------------
 # Resolution
 # ---------------------------------------------------------------------------
@@ -316,6 +379,8 @@ def resolve_provider(name: str) -> ImageProvider:
     here; this function is given an already-validated value.
     """
     normalized = (name or PROVIDER_NONE).strip().lower()
+    if normalized == PROVIDER_LOCAL:
+        return LocalImageProvider()
     if normalized == PROVIDER_NOVA_CANVAS:
         logger.warning(
             "Image provider %r is configured but not implemented; "
@@ -367,6 +432,7 @@ __all__ = (
     "ImageProvider",
     "InvalidProviderOutput",
     "KNOWN_PROVIDERS",
+    "LocalImageProvider",
     "MAX_IMAGE_BYTES",
     "MIN_IMAGE_BYTES",
     "NOVA_CANVAS_NOT_IMPLEMENTED",

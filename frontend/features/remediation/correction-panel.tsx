@@ -4,6 +4,7 @@ import { useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
 import { Skeleton } from "@/components/ui/skeleton";
 import { StatusIndicator } from "@/components/ui/status-indicator";
 import type { Tone } from "@/components/ui/tone";
@@ -16,7 +17,9 @@ import {
   editRemediation,
   listRemediations,
   previewRemediation,
+  generateReplacement,
   proposeRemediation,
+  remediationCapabilities,
   remediationStatus,
   uploadReplacement,
   type CorrectionMethod,
@@ -314,6 +317,68 @@ function TrackSummary({
   );
 }
 
+function GenerateReplacement({
+  onGenerate,
+  generating,
+  disabled,
+}: {
+  onGenerate: (instruction: string) => void;
+  generating: boolean;
+  disabled: boolean;
+}) {
+  const caps = useQuery({
+    queryKey: ["remediation-capabilities"],
+    queryFn: ({ signal }) => remediationCapabilities(signal),
+    staleTime: 60_000,
+  });
+  const [instruction, setInstruction] = useState("");
+  if (!caps.data) return null;
+  if (!caps.data.generation_available) {
+    return (
+      <p className="type-small text-muted">
+        Generating a replacement is not available here
+        {caps.data.generation_unavailable_reason
+          ? `: ${caps.data.generation_unavailable_reason}`
+          : "."}
+      </p>
+    );
+  }
+  const valid = instruction.trim().length >= 3;
+  return (
+    <form
+      className="flex flex-col gap-2"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (valid) onGenerate(instruction.trim());
+      }}
+    >
+      <Textarea
+        label="Or describe a replacement to generate"
+        help="Generated on this machine by an open model (about a minute on a CPU). It replaces the region with a new picture; it does not repair the frame."
+        maxLength={300}
+        rows={2}
+        value={instruction}
+        onChange={(e) => setInstruction(e.target.value)}
+      />
+      <Button
+        type="submit"
+        size="sm"
+        variant="secondary"
+        className="self-start"
+        disabled={!valid || disabled}
+        loading={generating}
+      >
+        Generate image
+      </Button>
+      {generating ? (
+        <p role="status" className="type-small text-muted">
+          Generating… this can take a minute.
+        </p>
+      ) : null}
+    </form>
+  );
+}
+
 export function CorrectionPanel({
   videoId,
   finding,
@@ -591,17 +656,46 @@ export function CorrectionPanel({
       ) : null}
 
       {canAct && current.state === "approved" && current.needs_asset ? (
-        <label className="type-small flex flex-col gap-2">
-          <span className="type-label">Replacement image (PNG or JPEG)</span>
-          <input
-            type="file"
-            accept="image/png,image/jpeg"
-            onChange={(e) => {
-              const file = e.target.files?.[0];
-              if (file) act.mutate(() => uploadReplacement(current.remediation_id, file));
-            }}
+        <div className="flex flex-col gap-4">
+          <label className="type-small flex flex-col gap-2">
+            <span className="type-label">Replacement image (PNG or JPEG)</span>
+            <input
+              type="file"
+              accept="image/png,image/jpeg"
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                if (file) act.mutate(() => uploadReplacement(current.remediation_id, file));
+              }}
+            />
+          </label>
+          <GenerateReplacement
+            disabled={act.isPending}
+            onGenerate={(instruction) =>
+              act.mutate(() => generateReplacement(current.remediation_id, instruction))
+            }
+            generating={act.isPending}
           />
-        </label>
+        </div>
+      ) : null}
+      {current.state === "asset_ready" && current.asset_generation ? (
+        <div className="flex flex-col gap-2">
+          <p className="type-small text-ink-2">
+            Generated on this machine by {current.asset_generation.model_id ?? "the local model"}{" "}
+            from: “{current.asset_generation.instruction}”. It is a new image scaled over the
+            region, not an inpainting of the frame. Preview it before building.
+          </p>
+          {canAct ? (
+            <Button
+              variant="secondary"
+              size="sm"
+              className="self-start"
+              loading={previewing.isPending}
+              onClick={() => previewing.mutate()}
+            >
+              Preview on this frame
+            </Button>
+          ) : null}
+        </div>
       ) : null}
       {current.execution_requested &&
       (current.state === "approved" || current.state === "asset_ready") ? (
