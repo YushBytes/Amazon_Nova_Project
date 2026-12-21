@@ -157,3 +157,18 @@ Review items and their resolutions: `docs/DEVELOPMENT_STATE.md`.
   checks remain undone.
 - The consolidated owner list is docs/COMPLETION_MATRIX.md §4; costed
   deployment options are in docs/operations/DEPLOYMENT_OPTIONS.md.
+
+## Hybrid local-AI program (2026-12-21)
+
+Owner directive: local-first hybrid AI, $0 additional spend, AWS mode
+preserved. Commits from `badb2f5` to `83b2299`, all pushed.
+
+| Milestone | ADR | Evidence |
+| :-- | :-- | :-- |
+| Local vision-language analysis (default provider) | 0021 | real-model tests; CI green on `7aa7ba9` |
+| Model-driven workflow planning | 0022 | 26 tests (3 real); planner-v1 14/14 final |
+| Persistent local storage (SeaweedFS) | 0023 | conformance probe; compose smoke PASS with the real model |
+| Real-model evaluation | 0024 | docs/evaluation/*.json |
+| Automatic region tracking | 0025 | 11 tests; IoU 0.996 |
+| Local replacement-image generation | 0026 | **implemented; real-model verification pending** (download) |
+| End-to-end on the stack | - | scripts/local_ai_journey.py PASS twice; docs/screenshots/local-ai/ |

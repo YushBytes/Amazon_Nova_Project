@@ -1,4 +1,4 @@
-# NovaFlow completion matrix (2026-12-21)
+# NovaFlow completion matrix (2026-12-21, updated after the hybrid local-AI program)
 
 This compares every phase of PROMPTS.md (upgrade Phases 0-13) with the code
 and evidence at `main`. **NovaFlow is not fully complete.** Every
@@ -26,15 +26,15 @@ journey asserts real OCR, transcription and hybrid retrieval output.
 
 | # | Capability | Category | Evidence and gap |
 | :-- | :-- | :-- | :-- |
-| 1 | Real Amazon Nova multimodal analysis | **B, then E** | Bedrock Converse adapter, strict parsing, usage and cost accounting, policy prompts and reuse fingerprints are built and tested with the scripted provider. The request shape is checked against botocore only. **No real Nova call has ever been made**, so accuracy and real token counts are unmeasured. Needs: CLOUD_VALIDATION_PLAN.md, at most $0.07 against a $1 ceiling. |
-| 2 | Real AWS S3 integration | **B, then E** | Presigned POST, finalize, versioned reads, SSE, lifecycle and the CloudFormation template are built and tested against Moto. Moto enforces neither POST policies nor copy conditions, so the S3 security behaviour is **unverified**. Needs: the same validation run. |
+| 1 | Multimodal video analysis | **A (local mode); B then E (Amazon Nova)** | **Local:** `qwen3.5:4b` via Ollama is the default provider (ADR 0021), measured on dataset-v2: P/R/F1 0.79 on 43 frames, no false positive on distractors (ADR 0024), and run end to end on the Compose stack (`scripts/local_ai_journey.py`). **Nova:** the adapter is unchanged and contract-tested; no real call has been made (CLOUD_VALIDATION_PLAN.md, $1 ceiling). |
+| 2 | Object storage | **A (local SeaweedFS); B then E (Amazon S3)** | SeaweedFS replaces Moto in Compose (ADR 0023). Measured: it enforces POST policies, conditional reads and copies, SigV4 and SSE-S3, and data survives restarts (compose smoke PASS). Amazon S3 is unchanged and not live-verified. |
 | 3 | Advanced RAG, embeddings and semantic retrieval | **A** (new, ADR 0019) | Local bge-small-en-v1.5 embeddings at a pinned revision with every file SHA-256-verified, hybrid BM25 plus cosine with reciprocal-rank fusion, tenant filter in the query, abstention, sentence-level citations. Measured: paraphrase recall@1 went from 0/6 (keyword) to 6/6 (hybrid). The real-backend browser journey asserts hybrid ranking. Not built: a vector database (not needed at the current caps), and a paid provider (optional). |
 | 4 | OCR and speech transcription | **A** (new, ADR 0020) | Local RapidOCR on every analysed frame, local Whisper base.en transcript, audio rules with phrase checks, and a workspace panel with seek. Real-engine tests on synthetic clips, plus an end-to-end pipeline test. Limits: transcription is **English only**, OCR is not exhaustive, and accuracy on real footage is unmeasured. |
-| 5 | AI-generated replacement images | **D, then E** | Owner-supplied overlay, blur and mask corrections are **A** (real FFmpeg pixels). **No generator exists.** Nova Canvas, the planned provider, **reached end of life on 2026-09-30**. Candidates are in §3. Each is paid, or needs a GPU, and needs a schema verified against official docs. |
-| 6 | Real-model accuracy evaluation | **C, then E** | The harness, dataset-v1 (8 synthetic clips), IoU and temporal matching, precision/recall/F1 and the dashboard are built. Only the scripted provider has been run, and its numbers are **not** model accuracy. Needs: about 37 Nova frames of spend (well under $1) and an owner decision on a licensed or real annotated dataset. |
-| 7 | Complete agentic AI workflows | **A for the bounded design; C against the literal prompt** | A durable, leased, approval-gated multi-step workflow over real tools: inspect, analyse, retrieve guidelines, propose, plan verification. Action-hash approvals and budgets. The planner is **deterministic** by decision (ADR 0012). PROMPTS.md expects model-proposed tool calls validated at the boundary, and **no model chooses tools**. A Nova tool-use planner is paid; a local LLM planner needs a model choice. Both are owner decisions. |
-| 8 | Video remediation and verification | **A (corrections); B (verification)** | Proposals, edits, approval of an exact revision, real FFmpeg overlay, blur and mask output as a separate video with the source unchanged, and re-analysis of the output with the pinned policy. Verification verdicts use the scripted provider until item 1 runs. Tracking across frames is a fixed window. Automatic motion tracking is **D**. |
-| 9 | Production deployment | **C (local), then E** | Hardened images, Compose stack, smoke test with `docker kill` recovery, and the real-backend browser suite against containers. **No live deployment.** Three costed options are in DEPLOYMENT_OPTIONS.md. Free engineering left: a production Compose override with TLS (Option B) and infrastructure-as-code for ECS (Option C). Neither can be verified without a host. |
+| 5 | AI-generated replacement images | **C (implemented; real-model verification pending)** | Local LCM Dreamshaper v7 ONNX provider, `/generate` route, provenance and UI (ADR 0026), with contract tests. The 4.1 GB pinned model had not finished downloading on this host (Hugging Face throughput 30-650 KB/s), so the real-model tests have not run and generation is **not claimed as supported**. Overlay, blur and mask remain **A**. |
+| 6 | Real-model accuracy evaluation | **A (local model, synthetic data); E (Nova)** | dataset-v2 rendered scenes with a policy and distractors; planner-v1 tool selection (13/14 first, 14/14 final); OCR CER 0.0; ASR WER 3%; tracking IoU 0.92-0.996 (ADR 0024, docs/evaluation/). Synthetic inputs only, so not real-world accuracy and not Nova's. A licensed real-footage set is an owner decision. |
+| 7 | Complete agentic AI workflows | **A** | The local model proposes each tool call; deterministic validation (allowlist, typed arguments, preconditions) decides, with up to 2 replans and a rule fallback; approval gates are unchanged (ADR 0022). Verified with the real model: tests, the planner-v1 evaluation, and the end-to-end journey (3 of 3 steps planned by the model). |
+| 8 | Video remediation and verification | **A** | Overlay, blur and mask, now also **tracked** (Median Flow, ADR 0025: IoU 0.996, stops at a cut or a lost track, refuses an uncovered window). Verification re-analyses the output with the real local model; the journey result was `verified`, with other findings outside the window reported separately. |
+| 9 | Production deployment | **A (local zero-cost deployment); E (public or AWS)** | Compose with real local AI, persistent storage, generated secrets, backup and restore guide (LOCAL_DEPLOYMENT.md). Free public hosting was assessed and is infeasible without spend risk (LOCAL_DEPLOYMENT.md §7). AWS options are in DEPLOYMENT_OPTIONS.md. |
 | 10 | Final portfolio release | **C, then E** | Release audit, README, draft notes and CI evidence exist. Waiting on the owner: walkthrough approval, licence, version/tag/release, manual assistive-technology checks. |
 
 ## 2. Phase by phase against PROMPTS.md
@@ -77,16 +77,18 @@ journey asserts real OCR, transcription and hybrid retrieval output.
    with Nova access in us-east-1, a least-privilege principal, an AWS
    Budget alert, and approval of CLOUD_VALIDATION_PLAN.md with its **$1
    ceiling**. Worst case $0.07.
-3. **Evaluation spend:** about 37 Nova frames on dataset-v1, under $1. Say
+3. **Evaluation spend:** 43 Nova frames on dataset-v2 (the same set the local
+   model was scored on, ADR 0024), well under $1. Say
    whether a licensed real-footage dataset should be sourced.
 4. **Default model (§9 q6):** choose between Nova Pro v1, Nova Lite v1 and
    Nova 2 Lite after step 3.
 5. **Deployment choice:** Option A ($0/month), B (about $45 to $78/month
    plus inference) or C (about $198 to $219/month plus inference), with a
    monthly ceiling.
-6. **Generated replacement images:** whether to pursue a paid
-   inpainting-capable provider now that Nova Canvas is retired.
-7. **Agent planning:** keep the deterministic planner, or fund a
-   model-driven planner.
+6. **Generated replacement images:** no spend needed any more. A local
+   provider exists (ADR 0026); it needs the 4.1 GB model download to finish
+   and its real-model tests to pass on a host with adequate bandwidth.
+7. ~~Agent planning~~ resolved: the local model plans, validated by fixed
+   rules (ADR 0022). Funding Nova planning stays optional.
 8. **Release:** walkthrough approval, licence choice, version/tag/GitHub
    release, and manual screen-reader, High Contrast and zoom checks.

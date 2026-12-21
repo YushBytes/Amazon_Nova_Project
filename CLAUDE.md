@@ -1010,6 +1010,19 @@ assistive-technology checks. **Never** tag, release or add a LICENSE without
 explicit owner approval; never relabel a Mock-tested capability (Bedrock
 analysis) as verified.
 
+### 11.0.14 Hybrid local-AI program (2026-12-21)
+
+ADRs 0021-0026. `ANALYSIS_PROVIDER` defaults to `ollama` (local
+`qwen3.5:4b`, `local_llm.py`); `bedrock` is billed and opt-in; `fixture` is
+test-only. `AGENT_PLANNER=local` lets the model propose steps that
+`agent_planner.validate` accepts or rejects. Never send it untrusted text.
+Compose uses SeaweedFS, not Moto; secrets come from
+`scripts/init_local_env.py` and are never printed. Tracking
+(`tracking.py`) never extrapolates. Image generation (`local_image.py`) is
+NOT verified until its real-model tests pass. Real-model tests are marked
+`requires_local_model` and deselected in CI. **Never** price local tokens at
+Bedrock rates, and never present local-model results as Nova's.
+
 ### 11.1 Vertical-slice development
 
 Every phase from upgrade Phase 1 onward delivers **integrated, tested
