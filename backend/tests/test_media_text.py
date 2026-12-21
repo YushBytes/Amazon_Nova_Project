@@ -340,3 +340,32 @@ def test_spoken_text_is_never_sent_to_the_vision_model():
     rules, _ = brand_policy.validate_rules([_audio_rule(phrases=["guaranteed"])])
     assert "guaranteed" not in brand_policy.compile_instructions(rules)
     assert SPOKEN not in brand_policy.compile_instructions(rules)
+
+
+def test_concurrent_frames_never_run_the_ocr_engine_at_the_same_time(monkeypatch):
+    import threading
+    import time
+    from types import SimpleNamespace
+
+    from conftest import real_png
+
+    active, peak = [0], [0]
+    guard = threading.Lock()
+
+    def engine(_image):
+        with guard:
+            active[0] += 1
+            peak[0] = max(peak[0], active[0])
+        time.sleep(0.05)
+        with guard:
+            active[0] -= 1
+        return SimpleNamespace(txts=(), scores=(), boxes=None)
+
+    monkeypatch.setattr(media_text, "_ocr", lambda: engine)
+    threads = [threading.Thread(target=media_text.recognize_text, args=(real_png(),))
+               for _ in range(4)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert peak[0] == 1

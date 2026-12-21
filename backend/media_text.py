@@ -83,6 +83,10 @@ def _clean(text: str, limit: int) -> str:
 # ------------------------------------------------------------------------------
 
 _ocr_lock = threading.Lock()
+# One recognition at a time: the pipeline analyses frames concurrently, and
+# the RapidOCR wrapper is not documented as thread-safe. OCR is CPU-bound, so
+# serialising costs nothing a second thread would have gained.
+_ocr_call = threading.Lock()
 _ocr_engine = None
 
 
@@ -138,7 +142,9 @@ def recognize_text(image_bytes: bytes) -> list[dict]:
         raise MediaTextError("The frame could not be decoded for text recognition.")
     height, width = image.shape[:2]
     try:
-        result = _ocr()(image)
+        engine = _ocr()
+        with _ocr_call:
+            result = engine(image)
     except MediaTextUnavailable:
         raise
     except Exception as exc:
@@ -199,6 +205,7 @@ def summarize_text(frames: list[dict]) -> dict:
 # ------------------------------------------------------------------------------
 
 _asr_lock = threading.Lock()
+_asr_call = threading.Lock()      # one transcription at a time (inline mode can overlap jobs)
 _asr_model = None
 _asr_failure: str | None = None
 
@@ -303,8 +310,10 @@ def transcribe(path: str, *, timeout: float) -> dict:
     samples = np.frombuffer(decode_audio(path, timeout=timeout), dtype="<f4")
     model = _asr()
     try:
-        segments, _info = model.transcribe(samples, language=ASR_LANGUAGE, beam_size=5,
-                                           vad_filter=True, condition_on_previous_text=False)
+        with _asr_call:
+            segments, _info = model.transcribe(samples, language=ASR_LANGUAGE, beam_size=5,
+                                               vad_filter=True, condition_on_previous_text=False)
+            segments = list(segments)    # decoding is lazy: finish it inside the lock
         out = []
         truncated = False
         for seg in segments:
