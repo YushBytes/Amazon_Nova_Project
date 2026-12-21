@@ -22,7 +22,9 @@ import {
   type CorrectionMethod,
   type CorrectionPreview,
   type Remediation,
+  type Track,
 } from "@/lib/api/remediations";
+import { cn } from "@/lib/utils/cn";
 import type { Finding } from "@/lib/api/videos";
 import { useAccount, userKey } from "@/features/session/session";
 import { InlineError } from "@/features/projects/project-dialogs";
@@ -244,6 +246,74 @@ export function VerdictEvidence({ record }: { record: Remediation }) {
   );
 }
 
+const MOTIONS = [
+  {
+    value: "static" as const,
+    label: "Fixed position",
+    help: "The region stays where you placed it for the whole window.",
+  },
+  {
+    value: "tracked" as const,
+    label: "Follow the object",
+    help: "Saving tracks the region through the window on the real video (optical flow). Tracking stops at a scene change or when it loses the object; it is never extended past that.",
+  },
+];
+
+const STOP_REASON = { lost: "lost the object", scene_cut: "a scene change" } as const;
+
+function TrackSummary({
+  track,
+  covers,
+  onUseSpan,
+}: {
+  track: Track;
+  covers: boolean;
+  onUseSpan?: () => void;
+}) {
+  const stops = [
+    track.stopped_before
+      ? `before ${track.start_t.toFixed(2)} s: ${STOP_REASON[track.stopped_before]}`
+      : null,
+    track.stopped_after
+      ? `after ${track.end_t.toFixed(2)} s: ${STOP_REASON[track.stopped_after]}`
+      : null,
+  ].filter(Boolean);
+  return (
+    <div
+      role="group"
+      aria-label="Tracking result"
+      className={cn(
+        "flex flex-col gap-2 border-l-2 p-3",
+        covers ? "border-success" : "border-warning",
+      )}
+    >
+      <p className="type-small">
+        Tracked from {track.start_t.toFixed(2)} s to {track.end_t.toFixed(2)} s (
+        {track.points.length} positions).
+        {stops.length ? ` Stopped ${stops.join("; ")}.` : " Held through the whole window."}
+      </p>
+      {covers ? (
+        <p className="type-small text-muted">
+          The correction moves along this path; its size is the largest tracked box. Check the
+          result after it is built — tracking can drift on low-texture or blurred objects.
+        </p>
+      ) : (
+        <>
+          <p className="type-small text-warning">
+            The region’s position is unknown for part of the window, so this version cannot be
+            built. Use the tracked span, or switch to a fixed position.
+          </p>
+          {onUseSpan ? (
+            <Button size="sm" variant="secondary" className="self-start" onClick={onUseSpan}>
+              Use the tracked span ({track.start_t.toFixed(2)}–{track.end_t.toFixed(2)} s)
+            </Button>
+          ) : null}
+        </>
+      )}
+    </div>
+  );
+}
+
 export function CorrectionPanel({
   videoId,
   finding,
@@ -281,6 +351,22 @@ export function CorrectionPanel({
     current?.edit?.end_seconds ??
       Math.min(duration ?? finding.timestamp + 1, finding.timestamp + 1),
   );
+  const [motion, setMotion] = useState<"static" | "tracked">(current?.edit?.motion ?? "static");
+  // The form state starts while the records are still loading; when the
+  // loaded (or newly saved) revision arrives, take its values. React's
+  // "adjust state during render" pattern - no effect, no extra paint.
+  const loadedKey = current ? `${current.remediation_id}:${current.edit_revision}` : null;
+  const [syncedKey, setSyncedKey] = useState(loadedKey);
+  if (loadedKey !== syncedKey) {
+    setSyncedKey(loadedKey);
+    if (current?.edit) {
+      setBox(current.edit.bounding_box.map(Math.round) as Box);
+      setMethod(current.edit.method);
+      if (current.edit.start_seconds != null) setStart(current.edit.start_seconds);
+      if (current.edit.end_seconds != null) setEnd(current.edit.end_seconds);
+      setMotion(current.edit.motion ?? "static");
+    }
+  }
   const [preview, setPreview] = useState<CorrectionPreview | null>(null);
   const act = useMutation({
     mutationFn: (fn: () => Promise<unknown>) => fn(),
@@ -326,7 +412,21 @@ export function CorrectionPanel({
     current.edit.method === method &&
     JSON.stringify(current.edit.bounding_box.map(Math.round)) === JSON.stringify(box) &&
     current.edit.start_seconds === Number(start.toFixed(3)) &&
-    current.edit.end_seconds === Number(end.toFixed(3));
+    current.edit.end_seconds === Number(end.toFixed(3)) &&
+    (current.edit.motion ?? "static") === motion;
+  const trackIncomplete =
+    savedMatches && motion === "tracked" && current.edit?.track_covers_window === false;
+  const save = (from = start, to = end) =>
+    act.mutate(() =>
+      editRemediation(current.remediation_id, {
+        revision: current.edit_revision,
+        method,
+        bounding_box: box,
+        start_seconds: Number(from.toFixed(3)),
+        end_seconds: Number(to.toFixed(3)),
+        motion,
+      }),
+    );
 
   return (
     <section aria-labelledby="correction-heading" className="flex flex-col gap-4">
@@ -389,6 +489,42 @@ export function CorrectionPanel({
               onChange={(e) => setEnd(Number(e.target.value))}
             />
           </div>
+          <div role="radiogroup" aria-label="Region over time" className="flex flex-wrap gap-2">
+            {MOTIONS.map((m) => (
+              <label
+                key={m.value}
+                className="type-small border-control flex cursor-pointer items-center gap-2 rounded-sm border px-3 py-2 has-[:checked]:border-ink"
+              >
+                <input
+                  type="radio"
+                  name={`motion-${current.remediation_id}`}
+                  value={m.value}
+                  checked={motion === m.value}
+                  disabled={!editable}
+                  onChange={() => setMotion(m.value)}
+                />
+                {m.label}
+              </label>
+            ))}
+          </div>
+          <p className="type-small text-muted">{MOTIONS.find((m) => m.value === motion)?.help}</p>
+          {current.edit?.motion === "tracked" && current.edit.track ? (
+            <TrackSummary
+              track={current.edit.track}
+              covers={current.edit.track_covers_window !== false}
+              onUseSpan={
+                editable && current.edit.track_covers_window === false
+                  ? () => {
+                      const span = current.edit?.track;
+                      if (!span) return;
+                      setStart(span.start_t);
+                      setEnd(span.end_t);
+                      save(span.start_t, span.end_t);
+                    }
+                  : undefined
+              }
+            />
+          ) : null}
         </>
       ) : null}
 
@@ -408,23 +544,13 @@ export function CorrectionPanel({
             variant="secondary"
             loading={act.isPending}
             disabled={savedMatches}
-            onClick={() =>
-              act.mutate(() =>
-                editRemediation(current.remediation_id, {
-                  revision: current.edit_revision,
-                  method,
-                  bounding_box: box,
-                  start_seconds: Number(start.toFixed(3)),
-                  end_seconds: Number(end.toFixed(3)),
-                }),
-              )
-            }
+            onClick={() => save()}
           >
-            Save correction
+            {motion === "tracked" ? "Save and track" : "Save correction"}
           </Button>
           <Button
             size="sm"
-            disabled={!savedMatches}
+            disabled={!savedMatches || trackIncomplete}
             loading={act.isPending}
             onClick={() =>
               act.mutate(() => approveRemediation(current.remediation_id, current.edit_revision))

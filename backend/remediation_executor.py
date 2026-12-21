@@ -388,6 +388,8 @@ async def _run_claimed(record: dict, owner: str, claim_id: str, attempt: int) ->
                         bounding_box=box,
                         method=method,
                         window=window,
+                        track=((edit.get("track") or {}).get("points")
+                               if edit.get("motion") == "tracked" else None),
                         timestamp_seconds=(record.get("finding") or {}).get(
                             "timestamp_seconds"
                         ),

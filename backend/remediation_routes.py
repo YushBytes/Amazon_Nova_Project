@@ -121,6 +121,9 @@ class EditRequest(BaseModel):
     bounding_box: list[float] = Field(min_length=4, max_length=4)
     start_seconds: float = Field(ge=0)
     end_seconds: float = Field(gt=0)
+    # ADR 0025: "tracked" follows the object through the window, computed
+    # here from the real video and frozen into this revision for approval.
+    motion: Literal["static", "tracked"] = "static"
 
 
 class PreviewRequest(BaseModel):
@@ -826,6 +829,13 @@ async def execute_remediation(
     owner = user["sub"]
     record = await _load_owned(remediation_id, owner)
     current = coerce(record.get("state"))
+    edit = record.get("edit") or {}
+    if edit.get("motion") == "tracked" and not edit.get("track_covers_window") and current in {
+            RemediationState.APPROVED, RemediationState.ASSET_READY}:
+        raise _conflict(
+            "Tracking did not hold for the whole correction window, so the region's position "
+            "is unknown for part of it. Shorten the window to the tracked span or use a "
+            "fixed region.")
 
     # Already past this point: return where it actually is. A client that
     # retries a dropped response must not start a second reconstruction.
@@ -1051,6 +1061,33 @@ async def _validated_edit(record: dict, method: str, bounding_box: list[float],
     return edit
 
 
+async def _track(record: dict, owner: str, edit: dict) -> dict:
+    """Track the edited region through the window on the real source video."""
+    from fastapi.concurrency import run_in_threadpool
+
+    import source_store
+    import tracking
+    import video_repo
+
+    video = await video_repo.get_video(record["video_id"])
+    if video.get("owner") != owner:
+        raise HTTPException(status_code=404, detail="Not found")
+    anchor = float((record.get("finding") or {}).get("timestamp_seconds") or edit["start_seconds"])
+
+    def _run() -> dict:
+        with source_store.materialise(video) as path:
+            return tracking.track(path, edit["bounding_box"], anchor,
+                                  edit["start_seconds"], edit["end_seconds"]).as_dict()
+
+    try:
+        return await run_in_threadpool(_run)
+    except tracking.TrackingError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+    except Exception:
+        logger.exception("Tracking failed")
+        raise HTTPException(status_code=502, detail="The region could not be tracked.")
+
+
 @router.patch("/{remediation_id}/edit")
 async def edit_proposal(
     remediation_id: str, body: EditRequest, user: dict = Depends(get_current_user)
@@ -1068,6 +1105,12 @@ async def edit_proposal(
         raise _conflict("Only a proposal that has not been decided can be edited.")
     edit = await _validated_edit(record, body.method, body.bounding_box,
                                  body.start_seconds, body.end_seconds)
+    edit["motion"] = body.motion
+    if body.motion == "tracked":
+        edit["track"] = await _track(record, owner, edit)
+        edit["track_covers_window"] = (
+            edit["track"]["start_t"] <= edit["start_seconds"] + 0.15
+            and edit["track"]["end_t"] >= edit["end_seconds"] - 0.15)
     edit.update(edited_by=owner, edited_at=datetime.now(timezone.utc).isoformat())
     updated = await remediation_repo.set_edit(remediation_id, owner, edit, body.revision)
     if updated is None:

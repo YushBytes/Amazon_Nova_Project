@@ -27,12 +27,29 @@ export const REMEDIATION_STATES = [
   "verification_failed",
 ] as const;
 
+export const trackSchema = z.object({
+  engine: z.string(),
+  anchor_t: z.number(),
+  start_t: z.number(),
+  end_t: z.number(),
+  stopped_before: opt(z.enum(["lost", "scene_cut"])),
+  stopped_after: opt(z.enum(["lost", "scene_cut"])),
+  min_confidence: opt(z.number()),
+  mean_confidence: opt(z.number()),
+  points: z.array(z.object({ t: z.number(), box: z.array(z.number()), confidence: z.number() })),
+});
+
 export const editSchema = z.object({
   method: z.enum(["overlay", "blur", "mask"]),
   bounding_box: z.array(z.number()),
   start_seconds: opt(z.number()),
   end_seconds: opt(z.number()),
+  motion: opt(z.enum(["static", "tracked"])),
+  track: opt(trackSchema),
+  track_covers_window: opt(z.boolean()),
 });
+
+export type Track = z.infer<typeof trackSchema>;
 
 export const remediationSchema = z.object({
   remediation_id: z.string(),
@@ -99,6 +116,7 @@ export interface EditBody {
   bounding_box: number[];
   start_seconds: number;
   end_seconds: number;
+  motion: "static" | "tracked";
 }
 
 const enc = encodeURIComponent;

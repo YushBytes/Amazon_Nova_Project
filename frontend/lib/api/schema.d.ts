@@ -164,6 +164,7 @@ export interface EditRequest {
   bounding_box: Array<number>;
   start_seconds: number;
   end_seconds: number;
+  motion?: "static" | "tracked";
 }
 
 export interface EvalUsage {

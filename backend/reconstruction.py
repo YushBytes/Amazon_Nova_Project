@@ -504,27 +504,41 @@ def blur_radius(region: PixelRegion) -> int:
     return max(1, min(20, min(region.width, region.height) // 2 - 1))
 
 
-def apply_region(video, region: PixelRegion, method: str, *, asset=None, enable: str | None = None):
+def apply_region(video, region: PixelRegion, method: str, *, asset=None, enable: str | None = None,
+                 path: tuple[str, str] | None = None):
     """The one filter graph for a correction, shared by the video pass and the
     single-frame preview so a preview cannot differ from what is built.
 
     overlay: the owner's image scaled onto the region (hard edges);
     blur:    the region box-blurred in place;
     mask:    the region filled with solid black.
+
+    `path` (ADR 0025) replaces the fixed position with FFmpeg expressions
+    x(t), y(t) that follow a tracked object; the size stays `region`'s.
     """
     extra = {"enable": enable} if enable else {}
+    x, y = path if path else (region.x, region.y)
+    if method == "mask" and path:
+        # drawbox evaluates x/y ONCE at setup (measured: a tracked mask stayed
+        # at its last position), so a moving mask is a filled patch overlaid
+        # per frame - overlay and crop do evaluate x/y on every frame.
+        split = video.split()
+        patch = (split[1].filter("crop", region.width, region.height, x, y)
+                 .filter("drawbox", x=0, y=0, w=region.width, h=region.height,
+                         color="black", t="fill"))
+        return ffmpeg.overlay(split[0], patch, x=x, y=y, **extra)
     if method == "mask":
-        return video.filter("drawbox", x=region.x, y=region.y, w=region.width, h=region.height,
+        return video.filter("drawbox", x=x, y=y, w=region.width, h=region.height,
                             color="black", t="fill", **extra)
     if method == "blur":
         split = video.split()
-        patch = (split[1].filter("crop", region.width, region.height, region.x, region.y)
+        patch = (split[1].filter("crop", region.width, region.height, x, y)
                  .filter("boxblur", luma_radius=blur_radius(region), luma_power=2))
-        return ffmpeg.overlay(split[0], patch, x=region.x, y=region.y, **extra)
+        return ffmpeg.overlay(split[0], patch, x=x, y=y, **extra)
     if asset is None:
         raise ReconstructionError("An overlay needs a replacement image.")
     scaled = asset.filter("scale", region.width, region.height)
-    return ffmpeg.overlay(video, scaled, x=region.x, y=region.y, **extra)
+    return ffmpeg.overlay(video, scaled, x=x, y=y, **extra)
 
 
 def resolve_explicit_window(start, end, probe: SourceProbe) -> tuple[float, float]:
@@ -570,6 +584,7 @@ def reconstruct(
     timeout_seconds: int = DEFAULT_TIMEOUT_SECONDS,
     method: str = "overlay",
     window: tuple[float, float] | None = None,
+    track: list[dict] | None = None,
 ) -> ReconstructionResult:
     """Produce a new video with the asset drawn over the approved region.
 
@@ -602,12 +617,27 @@ def reconstruct(
         start, end = resolve_window(timestamp_seconds, probe, window_seconds)
 
     warnings: list[str] = []
+    path = None
+    if track:
+        # ADR 0025: follow the approved track. Its span must cover the window
+        # (checked again here, not only by the caller): a moving region is
+        # never extrapolated beyond frames the tracker actually followed.
+        import tracking
+
+        times = [float(p["t"]) for p in track]
+        if min(times) > start + 0.15 or max(times) < end - 0.15:
+            raise UnsafeRegion("The tracked span does not cover the correction window.")
+        x_expr, y_expr, width, height = tracking.path_expressions(track, probe.width, probe.height)
+        region = PixelRegion(x=region.x, y=region.y, width=max(width, MIN_REGION_PIXELS),
+                             height=max(height, MIN_REGION_PIXELS))
+        path = (x_expr, y_expr)
+        warnings.append("The region follows a tracked path; its size is the largest tracked box.")
     source_input = ffmpeg.input(str(source))
     enable = f"between(t,{start:.3f},{end:.3f})"
     if method in ASSET_FREE_METHODS:
-        video = apply_region(source_input.video, region, method, enable=enable)
+        video = apply_region(source_input.video, region, method, enable=enable, path=path)
         return _encode(source, output, probe, source_input, video, region, start, end,
-                       warnings, timeout_seconds, AUDIT_METHOD[method])
+                       warnings, timeout_seconds, AUDIT_METHOD[method] + ("+tracked" if path else ""))
 
     if not asset_path:
         raise ReconstructionError("An overlay needs a replacement image.")
@@ -631,9 +661,10 @@ def reconstruct(
     # extend the output's duration. Enabled only inside the approved window:
     # every other instant is the source's own frame.
     asset_input = ffmpeg.input(str(asset), loop=1, t=max(end - start, 0.1))
-    video = apply_region(source_input.video, region, "overlay", asset=asset_input, enable=enable)
+    video = apply_region(source_input.video, region, "overlay", asset=asset_input, enable=enable,
+                         path=path)
     return _encode(source, output, probe, source_input, video, region, start, end,
-                   warnings, timeout_seconds, AUDIT_METHOD["overlay"])
+                   warnings, timeout_seconds, AUDIT_METHOD["overlay"] + ("+tracked" if path else ""))
 
 
 def _encode(source, output, probe, source_input, video, region, start, end, warnings,

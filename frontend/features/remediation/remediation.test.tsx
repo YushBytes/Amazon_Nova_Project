@@ -121,6 +121,69 @@ describe("correction panel", () => {
     );
   });
 
+  it("saves a tracked edit and shows where tracking held", async () => {
+    const track = {
+      engine: "median-flow-lk/opencv-5.1.0",
+      anchor_t: 1,
+      start_t: 0.5,
+      end_t: 2,
+      stopped_before: null,
+      stopped_after: null,
+      min_confidence: 0.8,
+      mean_confidence: 0.93,
+      points: [
+        { t: 0.5, box: [120, 560, 420, 900], confidence: 1 },
+        { t: 2, box: [120, 600, 420, 940], confidence: 0.9 },
+      ],
+    };
+    const api = render({
+      [`GET /remediations`]: list([rec()]),
+      [`PATCH /remediations/${RID}/edit`]: {
+        status: 200,
+        body: rec({
+          edit: { ...saved, motion: "tracked", track, track_covers_window: true },
+          edit_revision: 1,
+          needs_asset: false,
+        }),
+      },
+    });
+    await userEvent.click(await screen.findByRole("radio", { name: "Follow the object" }));
+    await userEvent.click(screen.getByRole("button", { name: "Save and track" }));
+    await waitFor(() => expect(api.calls.some((c) => c.method === "PATCH")).toBe(true));
+    expect(api.calls.find((c) => c.method === "PATCH")?.body).toMatchObject({ motion: "tracked" });
+  });
+
+  it("an incomplete track blocks approval and offers the tracked span", async () => {
+    const track = {
+      engine: "median-flow-lk/opencv-5.1.0",
+      anchor_t: 1,
+      start_t: 0,
+      end_t: 1.56,
+      stopped_before: null,
+      stopped_after: "scene_cut",
+      min_confidence: 0.7,
+      mean_confidence: 0.9,
+      points: [{ t: 1, box: [120, 560, 420, 900], confidence: 1 }],
+    };
+    const edit = { ...saved, motion: "tracked", track, track_covers_window: false };
+    const api = render({
+      [`GET /remediations`]: list([rec({ edit, edit_revision: 1, needs_asset: false })]),
+      [`PATCH /remediations/${RID}/edit`]: { status: 200, body: rec({ edit, edit_revision: 2 }) },
+    });
+    const result = await screen.findByRole("group", { name: "Tracking result" });
+    expect(result).toHaveTextContent("Tracked from 0.00 s to 1.56 s");
+    expect(result).toHaveTextContent("after 1.56 s: a scene change");
+    expect(screen.getByRole("button", { name: "Approve this version" })).toBeDisabled();
+    await userEvent.click(screen.getByRole("button", { name: /Use the tracked span/ }));
+    await waitFor(() =>
+      expect(api.calls.find((c) => c.method === "PATCH")?.body).toMatchObject({
+        start_seconds: 0,
+        end_seconds: 1.56,
+        motion: "tracked",
+      }),
+    );
+  });
+
   it("shows a before/after preview of the correction", async () => {
     render({
       [`GET /remediations`]: list([rec()]),
@@ -185,5 +248,22 @@ describe("correction panel", () => {
     expect(await screen.findByText("Correction")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Approve this version" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Propose a correction" })).not.toBeInTheDocument();
+  });
+});
+
+describe("correction panel after a reload", () => {
+  it("shows the saved revision, not the defaults, and can approve it", async () => {
+    const mask = {
+      method: "mask",
+      bounding_box: [100, 500, 400, 800],
+      start_seconds: 0.5,
+      end_seconds: 3,
+    };
+    render({
+      [`GET /remediations`]: list([rec({ edit: mask, edit_revision: 2, needs_asset: false })]),
+    });
+    await waitFor(() => expect(screen.getByRole("radio", { name: "Solid mask" })).toBeChecked());
+    expect(screen.getByLabelText("From (seconds)")).toHaveValue(0.5);
+    expect(screen.getByRole("button", { name: "Approve this version" })).toBeEnabled();
   });
 });
