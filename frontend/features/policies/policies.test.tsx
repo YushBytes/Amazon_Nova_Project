@@ -452,17 +452,31 @@ describe("policy editor - rule editing", () => {
     expect(screen.getByText(/Nothing published yet/)).toBeInTheDocument();
   });
 
-  it("an audio rule says it is not checked", async () => {
+  it("an audio rule takes phrases matched in the transcript, and says how it is decided", async () => {
     open(
       {},
       policy({
         draft_rules: [
-          { ...RULES[0], rule_id: "r_00000000cc", kind: "audio_content", title: "No swearing" },
+          {
+            ...RULES[0],
+            rule_id: "r_00000000cc",
+            kind: "audio_content",
+            title: "No guarantees",
+            phrases: ["guaranteed"],
+            phrase_mode: "prohibited",
+          },
         ],
       }),
     );
-    expect(await screen.findByText("Not checked: audio is not analysed yet")).toBeInTheDocument();
-    expect(screen.getByLabelText("What to listen for")).toBeInTheDocument();
+    expect(
+      await screen.findByText("Exact phrases, matched in the English transcript"),
+    ).toBeInTheDocument();
+    const phrases = screen.getByLabelText("Phrases, one per line");
+    expect(phrases).toHaveValue("guaranteed");
+    await userEvent.type(phrases, "{enter}risk free");
+    expect(phrases).toHaveValue("guaranteed\nrisk free");
+    expect(screen.getByText(/never as passed/)).toBeInTheDocument();
+    expect(screen.getByText("Unsaved changes")).toBeInTheDocument();
   });
 
   it("opens a published version's exact rules", async () => {

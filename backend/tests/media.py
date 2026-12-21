@@ -132,3 +132,46 @@ def make_flash_clip(path: Path, *, seconds: float = 4, fps: int = 25) -> Path:
     ]
     subprocess.run(command, check=True, timeout=120)
     return path
+
+
+# ADR 0020: a clip with known on-screen text and known speech.
+SPOKEN = "Try Northwind Cola today. It is the best drink in the world, guaranteed."
+ON_SCREEN = "NORTHWIND COLA"
+
+
+def speech_wav(path: Path, text: str = SPOKEN) -> Path:
+    """Synthesised speech: espeak-ng (Linux, CI) or the Windows SAPI voice.
+
+    Skips locally without either; FAILS under NOVAFLOW_REQUIRE_INTEGRATION=1.
+    """
+    espeak = shutil.which("espeak-ng") or shutil.which("espeak")
+    if espeak:
+        subprocess.run([espeak, "-v", "en-us", "-s", "150", "-w", str(path), text],
+                       check=True, timeout=60)
+        return path
+    if os.name == "nt":
+        script = ("Add-Type -AssemblyName System.Speech; "
+                  "$s = New-Object System.Speech.Synthesis.SpeechSynthesizer; "
+                  f"$s.SetOutputToWaveFile('{path}'); $s.Speak('{text}'); $s.Dispose()")
+        subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", script],
+                       check=True, timeout=60)
+        return path
+    if REQUIRED:
+        pytest.fail("A speech synthesiser (espeak-ng) is required but not installed")
+    pytest.skip("no speech synthesiser (espeak-ng) available")
+
+
+def make_text_speech_clip(path: Path, *, seconds: float = 6, with_text: bool = True) -> Path:
+    """White video showing ON_SCREEN in large black letters from 1 s, with
+    SPOKEN as its audio track. The ground truth for OCR and transcription."""
+    ffmpeg_or_skip()
+    wav = speech_wav(path.with_suffix(".wav"))
+    draw = (f"drawtext=text='{ON_SCREEN}':fontsize=64:fontcolor=black:x=(w-tw)/2:y=(h-th)/2"
+            ":enable='gte(t,1)'") if with_text else "null"
+    subprocess.run([
+        FFMPEG, "-v", "error", "-y",
+        "-f", "lavfi", "-i", f"color=c=white:size=1280x720:rate=25:duration={seconds}",
+        "-i", str(wav), "-vf", draw, "-c:v", "libx264", "-pix_fmt", "yuv420p",
+        "-c:a", "aac", "-af", "apad", "-t", str(seconds), str(path),
+    ], check=True, timeout=120)
+    return path

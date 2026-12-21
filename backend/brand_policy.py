@@ -14,9 +14,11 @@ required_visual     Something that must appear in at least one sampled frame.
 media               A constraint on the file itself - maximum duration, minimum
                     height, orientation, audio required/forbidden. CHECKED
                     DETERMINISTICALLY from the FFprobe result; no model.
-audio_content       What is said or heard. NOT CHECKED: NovaFlow does not
-                    analyse audio yet (Phase 7). Stored, shown as "not
-                    checked", and never counted as passed.
+audio_content       What is said. With `phrases`, CHECKED DETERMINISTICALLY
+                    against the local English transcript (ADR 0020): exact
+                    whole-word sequences, prohibited or required. Without
+                    phrases, or without a transcript, "not checked" - never
+                    counted as passed.
 
 TRUST
 -----
@@ -61,12 +63,24 @@ Kind = Literal["prohibited_visual", "required_visual", "media", "audio_content"]
 Severity = Literal["high", "medium", "low"]
 MediaCheck = Literal["max_duration_seconds", "min_height", "orientation", "audio"]
 
+PhraseMode = Literal["prohibited", "required"]
+
 MODEL_KINDS = ("prohibited_visual", "required_visual")
 DETERMINISTIC_KINDS = ("media",)
-UNSUPPORTED_KINDS = ("audio_content",)
-UNSUPPORTED_REASON = {
-    "audio_content": "NovaFlow does not analyse audio yet, so this rule is not checked.",
+MAX_PHRASES = 10
+PHRASE_MAX = 80
+NO_PHRASES_REASON = ("This audio rule lists no phrases, so there is nothing to check "
+                     "against the transcript.")
+NO_TRANSCRIPT_REASON = {
+    "no_audio": "The file has no audio track, so there is no speech to check.",
+    "disabled": "Speech transcription is not enabled on this deployment.",
+    "failed": "The speech could not be transcribed, so this rule is not checked.",
+    None: "No transcript was produced for this result.",
 }
+
+
+def checks_deterministically(rule: "Rule") -> bool:
+    return rule.kind in DETERMINISTIC_KINDS or (rule.kind == "audio_content" and bool(rule.phrases))
 
 
 def new_rule_id() -> str:
@@ -102,6 +116,40 @@ class Rule(BaseModel):
     # Media rules only.
     check: MediaCheck | None = None
     value: float | str | None = None
+    # Audio rules only (ADR 0020): exact phrases to listen for, and whether
+    # hearing one is a finding (prohibited) or the requirement (required).
+    phrases: list[str] | None = None
+    phrase_mode: PhraseMode | None = None
+
+    def stored(self) -> dict:
+        """The persisted form. Audio-only fields are omitted when unset, so a
+        rule saved before ADR 0020 keeps its exact content hash."""
+        data = self.model_dump()
+        for key in ("phrases", "phrase_mode"):
+            if data[key] is None:
+                del data[key]
+        return data
+
+    @field_validator("phrases", mode="before")
+    @classmethod
+    def _phrases(cls, value: Any) -> list[str] | None:
+        if value is None:
+            return None
+        if not isinstance(value, list):
+            raise ValueError("phrases must be a list")
+        cleaned = []
+        for item in value:
+            # Blank entries are skipped (the editor takes one phrase per line).
+            text = _clean_text(item, field="each phrase", maximum=PHRASE_MAX, required=False)
+            if not text:
+                continue
+            if len(text) < 2:
+                raise ValueError("each phrase needs at least 2 characters")
+            if text.lower() not in (c.lower() for c in cleaned):
+                cleaned.append(text)
+        if len(cleaned) > MAX_PHRASES:
+            raise ValueError(f"an audio rule can list at most {MAX_PHRASES} phrases")
+        return cleaned or None
 
     @field_validator("rule_id")
     @classmethod
@@ -142,6 +190,13 @@ class Rule(BaseModel):
                 raise ValueError("only media rules take a check and a value")
             if self.kind in MODEL_KINDS and not self.description:
                 raise ValueError("describe what the model should look for")
+        if self.kind == "audio_content":
+            if self.phrases and self.phrase_mode is None:
+                self.phrase_mode = "prohibited"
+            if not self.phrases:
+                self.phrase_mode = None
+        elif self.phrases is not None or self.phrase_mode is not None:
+            raise ValueError("only audio rules take phrases")
         return self
 
 
@@ -212,7 +267,7 @@ def validate_rules(raw: Any) -> tuple[list[Rule], list[Issue]]:
 
 def content_sha256(rules: list[dict] | list[Rule], name: str = "", description: str = "") -> str:
     """Identity of a policy's content, for provenance and reuse."""
-    dumped = [r.model_dump() if isinstance(r, Rule) else r for r in rules]
+    dumped = [r.stored() if isinstance(r, Rule) else r for r in rules]
     payload = json.dumps({"name": name, "description": description, "rules": dumped},
                          sort_keys=True, separators=(",", ":"))
     return hashlib.sha256(payload.encode()).hexdigest()
@@ -331,8 +386,9 @@ def classify(rules: list[dict] | list[Rule]) -> dict[str, int]:
     parsed = _rules(rules)
     return {
         "model_judged": sum(1 for r in parsed if r.kind in MODEL_KINDS),
-        "deterministic": sum(1 for r in parsed if r.kind in DETERMINISTIC_KINDS),
-        "not_checked": sum(1 for r in parsed if r.kind in UNSUPPORTED_KINDS),
+        "deterministic": sum(1 for r in parsed if checks_deterministically(r)),
+        "not_checked": sum(1 for r in parsed
+                           if r.kind not in MODEL_KINDS and not checks_deterministically(r)),
     }
 
 
@@ -370,7 +426,30 @@ def _media_outcome(rule: Rule, media: dict | None) -> tuple[str, str]:
     return ("passed" if ok else "failed", f"The file {state}; audio is {value}.")
 
 
-def evaluate(rules: list[dict], media: dict | None, frames: list[dict]) -> list[dict]:
+def _audio_outcome(rule: Rule, transcript: dict | None) -> tuple[str, str]:
+    import media_text
+
+    if not rule.phrases:
+        return "not_checked", NO_PHRASES_REASON
+    status = (transcript or {}).get("status")
+    if status != "transcribed":
+        return "not_checked", NO_TRANSCRIPT_REASON.get(status, NO_TRANSCRIPT_REASON[None])
+    segments = transcript.get("segments") or []
+    heard = [(p, seg) for p in rule.phrases if (seg := media_text.find_phrase(p, segments))]
+    caveat = "Transcription can miss or mishear words."
+    if rule.phrase_mode == "required":
+        if heard:
+            phrase, seg = heard[0]
+            return "observed", f"Heard \u201c{phrase}\u201d at {seg['start']:.1f} s."
+        return "not_observed", f"None of the phrases is in the transcript. {caveat}"
+    if heard:
+        parts = [f"\u201c{p}\u201d at {s['start']:.1f} s" for p, s in heard]
+        return "findings", f"Heard {', '.join(parts)}."
+    return "no_findings", f"None of the phrases is in the transcript. {caveat}"
+
+
+def evaluate(rules: list[dict], media: dict | None, frames: list[dict],
+             transcript: dict | None = None) -> list[dict]:
     """One outcome per rule for a COMPLETED analysis of every sampled frame.
 
     Statuses never claim more than was checked:
@@ -380,7 +459,9 @@ def evaluate(rules: list[dict], media: dict | None, frames: list[dict]) -> list[
       observed / not_observed    required rule: seen in at least one sampled
                                  frame, or in none of them
       passed / failed            media rule, measured deterministically
-      not_checked                unsupported, or the input was not measured
+      findings / no_findings     audio rule (prohibited phrases), from the
+      observed / not_observed    transcript (required phrases) - exact words
+      not_checked                no phrases, or the input was not measured
     """
     found: dict[str, int] = {}
     observed: dict[str, float] = {}
@@ -407,7 +488,7 @@ def evaluate(rules: list[dict], media: dict | None, frames: list[dict]) -> list[
         elif rule.kind == "media":
             status, detail = _media_outcome(rule, media)
         else:
-            status, detail = "not_checked", UNSUPPORTED_REASON[rule.kind]
+            status, detail = _audio_outcome(rule, transcript)
         outcomes.append({"rule_id": rid, "kind": rule.kind, "status": status, "detail": detail})
     return outcomes
 

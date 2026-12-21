@@ -55,6 +55,10 @@ os.environ.setdefault("NOVAFLOW_ENV", "development")
 # (test_embeddings_model.py) enable it explicitly, so no other test downloads
 # or loads the embedding model.
 os.environ.setdefault("EMBEDDING_PROVIDER", "none")
+# Likewise OCR and transcription (ADR 0020): the real-engine tests in
+# test_media_text.py opt in.
+os.environ.setdefault("OCR_PROVIDER", "none")
+os.environ.setdefault("TRANSCRIPTION_PROVIDER", "none")
 
 import pytest  # noqa: E402  (import after sys.path/env setup, intentionally)
 

@@ -93,3 +93,12 @@ fastembed==0.10.0
 huggingface-hub==2.8.0
 # 2.4.x is the newest line with wheels for BOTH 3.11 and 3.14 (2.5 needs >=3.12).
 numpy==2.4.6
+
+# --- on-screen text and speech, on this host (ADR 0020) ---
+# rapidocr (Apache-2.0) reads text in sampled frames with PaddleOCR PP-OCRv6
+# models bundled IN the wheel (so the lock's hash pins the model too); it runs
+# on onnxruntime, already above. faster-whisper (MIT, CTranslate2) transcribes
+# English speech with Whisper base.en (MIT) fetched at a pinned revision and
+# SHA-256-verified by media_text.py. Audio is decoded by FFmpeg, not PyAV.
+rapidocr==3.10.1
+faster-whisper==1.2.1

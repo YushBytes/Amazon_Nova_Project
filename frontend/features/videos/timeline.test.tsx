@@ -63,8 +63,35 @@ describe("coverage summary", () => {
       /6 frames analysed: 4 on the regular grid, 2 at detected scene changes/,
     );
     expect(lines[0]).toMatch(/longest stretch with no analysed frame is 1.0 s/);
-    expect(lines[1]).toMatch(/speech is not transcribed/);
-    expect(lines[2]).toMatch(/no dedicated OCR/);
+    expect(lines[1]).toMatch(/Sound for 2.0 s, silence for 2.0 s/);
+    expect(lines[2]).toMatch(/Speech was not transcribed for this result/);
+    expect(lines[3]).toMatch(/dedicated text recognition did not run/);
+  });
+
+  it("describes a transcript and recognised text without claiming completeness", () => {
+    const lines = coverageSummary(
+      sampling,
+      null,
+      true,
+      {
+        status: "transcribed",
+        segments: [{ start: 0, end: 2, text: "Try Northwind Cola." }],
+      },
+      { engine: "rapidocr", frames_read: 6, frames_failed: 1, items: [] },
+    );
+    expect(lines).toContain(
+      "Speech transcribed in English on this server (1 segment). Transcription can miss or mishear words.",
+    );
+    expect(lines.at(-1)).toMatch(/read 6 analysed frame\(s\) and found 0 distinct lines/);
+    expect(lines.at(-1)).toMatch(/failed on 1 frame/);
+    expect(
+      coverageSummary(sampling, null, true, { status: "transcribed", segments: [] }),
+    ).toContain(
+      "No speech was recognised. Quiet, overlapping or non-English speech can be missed.",
+    );
+    expect(coverageSummary(sampling, null, true, { status: "disabled" })).toContain(
+      "Speech is not transcribed on this deployment.",
+    );
   });
 
   it("is honest when nothing was recorded", () => {

@@ -130,6 +130,8 @@ class PolicyRuleView(BaseModel):
     severity: Literal["high", "medium", "low"]
     check: str | None = None
     value: float | str | None = None
+    phrases: list[str] | None = None
+    phrase_mode: Literal["prohibited", "required"] | None = None
 
 
 class CitationView(BaseModel):
@@ -190,6 +192,43 @@ class AudioView(BaseModel):
     method: str
 
 
+class TranscriptSegmentView(BaseModel):
+    start: float
+    end: float
+    text: str
+    avg_logprob: float | None = None
+    no_speech_prob: float | None = None
+
+
+class TranscriptView(BaseModel):
+    """Local English speech-to-text (ADR 0020). Not exhaustive; may mishear."""
+    status: Literal["transcribed", "no_audio", "disabled", "failed"]
+    model: str | None = None
+    language: str | None = None
+    segments: list[TranscriptSegmentView] = []
+    truncated: bool = False
+
+
+class TextItemView(BaseModel):
+    text: str
+    first_seen: float
+    last_seen: float
+    frames: int
+    # The engine's score, not a calibrated probability.
+    confidence: float | None = None
+    box: list[float] | None = None
+    frame_number: int | None = None
+
+
+class OnScreenTextView(BaseModel):
+    """Distinct text lines recognised in analysed frames (ADR 0020)."""
+    engine: str
+    frames_read: int
+    frames_failed: int
+    items: list[TextItemView] = []
+    truncated: bool = False
+
+
 class ResultView(BaseModel):
     attempt: int
     published_at: datetime | None = None
@@ -209,6 +248,9 @@ class ResultView(BaseModel):
     # None for results published before upgrade Phase 7.
     sampling: SamplingView | None = None
     audio: AudioView | None = None
+    # None for results published before ADR 0020, or with OCR off.
+    transcript: TranscriptView | None = None
+    on_screen_text: OnScreenTextView | None = None
 
 
 class VideoView(BaseModel):
@@ -417,6 +459,10 @@ def _result_view(record: dict) -> ResultView | None:
         policy=ResultPolicyView(**published["policy"]) if published.get("policy") else None,
         sampling=SamplingView(**published["sampling"]) if published.get("sampling") else None,
         audio=AudioView(**published["audio"]) if published.get("audio") else None,
+        transcript=(TranscriptView(**published["transcript"])
+                    if published.get("transcript") else None),
+        on_screen_text=(OnScreenTextView(**published["on_screen_text"])
+                        if published.get("on_screen_text") else None),
     )
 
 

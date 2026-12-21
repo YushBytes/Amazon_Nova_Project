@@ -1027,6 +1027,36 @@ def load_embedding_cache_dir() -> str | None:
     return (os.getenv("EMBEDDING_CACHE_DIR") or "").strip() or None
 
 
+LOCAL_ENGINE_CHOICES = frozenset({"none", "local"})
+
+
+def _local_engine(name: str) -> str:
+    raw = (os.getenv(name) or "local").strip().lower()
+    if raw not in LOCAL_ENGINE_CHOICES:
+        raise ConfigurationError(f"{name} must be 'local' or 'none'.")
+    return raw
+
+
+def load_ocr_provider() -> str:
+    """On-screen text recognition in analysed frames (ADR 0020): 'local' or 'none'."""
+    return _local_engine("OCR_PROVIDER")
+
+
+def load_transcription_provider() -> str:
+    """English speech transcription (ADR 0020): 'local' or 'none'."""
+    return _local_engine("TRANSCRIPTION_PROVIDER")
+
+
+def load_transcription_model_dir() -> str | None:
+    """A directory already holding the pinned Whisper files (no download)."""
+    return (os.getenv("TRANSCRIPTION_MODEL_DIR") or "").strip() or None
+
+
+def load_transcription_cache_dir() -> str | None:
+    """Where a fetched transcription model is cached (default: Hugging Face cache)."""
+    return (os.getenv("TRANSCRIPTION_CACHE_DIR") or "").strip() or None
+
+
 def load_s3_endpoint_url(name: str = "S3_ENDPOINT_URL") -> str | None:
     """An S3-compatible endpoint override (Moto) for development and tests.
 

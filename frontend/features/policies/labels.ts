@@ -6,7 +6,10 @@ export const KIND_LABELS: Record<RuleKind, { label: string; decidedBy: string }>
   prohibited_visual: { label: "Must not appear", decidedBy: "Model judgment, per sampled frame" },
   required_visual: { label: "Must appear", decidedBy: "Model judgment, across sampled frames" },
   media: { label: "File property", decidedBy: "Measured exactly from the file" },
-  audio_content: { label: "Audio content", decidedBy: "Not checked: audio is not analysed yet" },
+  audio_content: {
+    label: "Spoken words",
+    decidedBy: "Exact phrases, matched in the English transcript",
+  },
 };
 
 export const CHECK_LABELS: Record<string, string> = {

@@ -105,6 +105,8 @@ class RuleView(BaseModel):
     severity: brand_policy.Severity
     check: brand_policy.MediaCheck | None = None
     value: float | str | None = None
+    phrases: list[str] | None = None
+    phrase_mode: brand_policy.PhraseMode | None = None
 
 
 class RuleCounts(BaseModel):
@@ -321,7 +323,7 @@ async def update_policy(policy_id: str, body: PolicyUpdate,
         rules, issues = brand_policy.validate_rules(body.rules)
         if issues:
             raise _invalid(issues)
-        changes["draft_rules"] = [r.model_dump() for r in rules]
+        changes["draft_rules"] = [r.stored() for r in rules]
     if not changes:
         raise ApiError(422, "nothing_to_update", "Provide a name, description or rules to change.")
     try:

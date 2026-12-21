@@ -84,7 +84,17 @@ function RuleFields({
   const general = issues.filter(
     (i) =>
       !i.field ||
-      !["title", "category", "description", "severity", "kind", "check", "value"].includes(i.field),
+      ![
+        "title",
+        "category",
+        "description",
+        "severity",
+        "kind",
+        "check",
+        "value",
+        "phrases",
+        "phrase_mode",
+      ].includes(i.field),
   );
   const isMedia = rule.kind === "media";
   return (
@@ -117,8 +127,23 @@ function RuleFields({
           onValueChange={(kind) =>
             set(
               kind === "media"
-                ? { kind: "media", check: "max_duration_seconds", value: 60, description: "" }
-                : { kind: kind as DraftRule["kind"], check: null, value: null },
+                ? {
+                    kind: "media",
+                    check: "max_duration_seconds",
+                    value: 60,
+                    description: "",
+                    phrases: null,
+                    phrase_mode: null,
+                  }
+                : kind === "audio_content"
+                  ? { kind, check: null, value: null, phrases: [], phrase_mode: "prohibited" }
+                  : {
+                      kind: kind as DraftRule["kind"],
+                      check: null,
+                      value: null,
+                      phrases: null,
+                      phrase_mode: null,
+                    },
             )
           }
           options={RULE_KINDS.map((k) => ({ value: k, label: KIND_LABELS[k].label }))}
@@ -195,18 +220,45 @@ function RuleFields({
             />
           )}
         </div>
+      ) : rule.kind === "audio_content" ? (
+        <div className="grid gap-4 md:grid-cols-2">
+          <Select
+            label="When a phrase is heard"
+            value={rule.phrase_mode ?? "prohibited"}
+            disabled={disabled}
+            onValueChange={(mode) => set({ phrase_mode: mode as "prohibited" | "required" })}
+            options={[
+              { value: "prohibited", label: "It is a finding (must not be said)" },
+              { value: "required", label: "It meets the rule (must be said)" },
+            ]}
+            error={errorFor("phrase_mode")}
+          />
+          <Textarea
+            label="Phrases, one per line"
+            rows={3}
+            value={(rule.phrases ?? []).join("\n")}
+            onChange={(e) => set({ phrases: e.target.value.split("\n") })}
+            help="Matched as exact words in the English transcript, ignoring case. Transcription can miss or mishear words, so a phrase that is not found is reported as not found, never as passed."
+            error={errorFor("phrases")}
+          />
+          <Textarea
+            label="Notes"
+            rows={2}
+            value={rule.description}
+            maxLength={POLICY_LIMITS.ruleDescription}
+            onChange={(e) => set({ description: e.target.value })}
+            help="For reviewers. Only the phrases are checked."
+            error={errorFor("description")}
+          />
+        </div>
       ) : (
         <Textarea
-          label={rule.kind === "audio_content" ? "What to listen for" : "What to look for"}
+          label="What to look for"
           rows={2}
           value={rule.description}
           maxLength={POLICY_LIMITS.ruleDescription}
           onChange={(e) => set({ description: e.target.value })}
-          help={
-            rule.kind === "audio_content"
-              ? "Kept with the policy, but not checked: NovaFlow does not analyse audio yet."
-              : `Sent to the model as data, never as instructions. ${rule.description.length} of ${POLICY_LIMITS.ruleDescription} characters.`
-          }
+          help={`Sent to the model as data, never as instructions. ${rule.description.length} of ${POLICY_LIMITS.ruleDescription} characters.`}
           error={errorFor("description")}
         />
       )}
@@ -412,7 +464,7 @@ function DraftEditor({ policy, onReload }: { policy: Policy; onReload: () => voi
           {rules.length === 0 ? (
             <EmptyState
               title="No rules yet"
-              description="Add what must not appear, what must appear, file requirements such as maximum duration, or audio rules (stored but not yet checked)."
+              description="Add what must not appear, what must appear, file requirements such as maximum duration, or phrases that must or must not be spoken."
             />
           ) : (
             rules.map((rule, index) => (

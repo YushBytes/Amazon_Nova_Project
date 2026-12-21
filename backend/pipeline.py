@@ -277,6 +277,7 @@ def frame_fingerprint(*, record: dict, source_sha256: str, frame_sha256: str,
     """
     import config
     import detections
+    import media_text
     import prompts
 
     identity = {
@@ -302,6 +303,9 @@ def frame_fingerprint(*, record: dict, source_sha256: str, frame_sha256: str,
         "max_tokens": config.load_bedrock_max_output_tokens(),
         "temperature": 0.0,
         "schema_version": detections.SCHEMA_VERSION,
+        # ADR 0020: a reused frame carries its recognised text, so the engine
+        # (or its absence) is part of what the result describes.
+        "ocr": media_text.OCR_ENGINE_ID if media_text.ocr_enabled() else None,
     }
     return hashlib.sha256(json.dumps(identity, sort_keys=True).encode()).hexdigest()
 
@@ -487,6 +491,7 @@ async def _run_claimed(record, claim_id, monitor, provider, work_dir: Path) -> d
         except extractor.ExtractionError:
             # Audio activity is supplementary evidence: unknown, never a failure.
             logger.warning("Audio activity could not be measured for %s", video_id)
+    transcript = await _transcribe(media, fetched.path, video_id)
     await video_repo.record_progress(
         video_id, claim_id=claim_id, media=media.as_fields(),
         source_sha256=fetched.sha256, stage_detail="extracting",
@@ -583,7 +588,7 @@ async def _run_claimed(record, claim_id, monitor, provider, work_dir: Path) -> d
                     "status", "detections", "scene_description", "recommendation",
                     "discarded_entries", "stop_reason", "provider", "model_id",
                     "prompt_version", "schema_version", "policy_version",
-                    "required_observed")}
+                    "required_observed", "ocr_status", "ocr_text", "ocr_engine")}
                 fields.update(reused_from_attempt=int(reused["attempt"]), usage=None,
                               provider_calls=0)
                 written = await frame_store.record_result(video_id, attempt, number, fields)
@@ -603,6 +608,7 @@ async def _run_claimed(record, claim_id, monitor, provider, work_dir: Path) -> d
                 if data is None:
                     data = await asyncio.to_thread(_get_frame, row["s3_bucket"], row["s3_key"])
                 outcome = await asyncio.to_thread(provider.analyze, data, context)
+                text_fields = await _read_text(data, video_id, number)
                 analysis = outcome.analysis
                 fields = {
                     "status": frame_store.STATUS_AUDITED if outcome.ok else frame_store.STATUS_FAILED,
@@ -621,6 +627,7 @@ async def _run_claimed(record, claim_id, monitor, provider, work_dir: Path) -> d
                     "policy_version": policy_version,
                     "schema_version": detections.SCHEMA_VERSION,
                     "reused_from_attempt": None,
+                    **text_fields,
                 }
                 written = await frame_store.record_result(video_id, attempt, number, fields)
                 async with progress_lock:
@@ -693,16 +700,22 @@ async def _run_claimed(record, claim_id, monitor, provider, work_dir: Path) -> d
         return {**failed, **usage_fields}
 
     # --- per-rule outcomes of the pinned policy ---------------------------
+    import media_text
+
+    rows = await frame_store.attempt_frames(video_id, attempt)
+    on_screen_text = (media_text.summarize_text(rows) if media_text.ocr_enabled()
+                      else None)
     policy_summary = None
     if policy is not None:
-        rows = await frame_store.attempt_frames(video_id, attempt)
         policy_summary = {
             "policy_id": policy.policy_id, "version": policy.version, "name": policy.name,
             "content_sha256": policy.content_sha256,
             "rules": [{k: r.get(k) for k in ("rule_id", "kind", "title", "category",
-                                            "severity", "check", "value", "description")}
+                                            "severity", "check", "value", "description",
+                                            "phrases", "phrase_mode")}
                       for r in version_doc["rules"]],
-            "rule_checks": brand_policy.evaluate(version_doc["rules"], media.as_fields(), rows),
+            "rule_checks": brand_policy.evaluate(version_doc["rules"], media.as_fields(), rows,
+                                                 transcript),
         }
         await _attach_guidance(policy_summary, owner, record.get("project_id"))
 
@@ -741,6 +754,8 @@ async def _run_claimed(record, claim_id, monitor, provider, work_dir: Path) -> d
                                  "samples": [{"timestamp": f.timestamp, "reason": f.reason}
                                              for f in frames]},
                     "audio": audio,
+                    "transcript": transcript,
+                    "on_screen_text": on_screen_text,
                 },
             },
         )
@@ -757,6 +772,43 @@ async def _run_claimed(record, claim_id, monitor, provider, work_dir: Path) -> d
     logger.info("Published attempt %d of %s (previous %s): %d frame(s), %d reused",
                 attempt, video_id, previous, len(frames), tally["reused"])
     return {"video_id": video_id, "state": JobState.COMPLETED.value, **usage_fields}
+
+
+async def _transcribe(media, path, video_id: str) -> dict:
+    """The local English transcript (ADR 0020) - supplementary, never a failure.
+
+    Always returns a status, so "no speech recognised", "no audio track",
+    "transcription off" and "transcription failed" stay distinguishable.
+    """
+    import media_text
+
+    empty = {"model": None, "language": None, "segments": [], "truncated": False}
+    if not media.has_audio:
+        return {"status": "no_audio", **empty}
+    if not media_text.transcription_enabled():
+        return {"status": "disabled", **empty}
+    try:
+        result = await asyncio.to_thread(
+            media_text.transcribe, path,
+            timeout=config_module().load_ffprobe_timeout_seconds() * 4)
+    except (media_text.MediaTextError, media_text.MediaTextUnavailable):
+        logger.warning("Speech could not be transcribed for %s", video_id)
+        return {"status": "failed", **empty}
+    return {"status": "transcribed", **result}
+
+
+async def _read_text(data: bytes, video_id: str, frame_number: int) -> dict:
+    """Recognised on-screen text for one frame (ADR 0020); never fails the frame."""
+    import media_text
+
+    if not media_text.ocr_enabled():
+        return {"ocr_status": "disabled", "ocr_text": [], "ocr_engine": None}
+    try:
+        lines = await asyncio.to_thread(media_text.recognize_text, data)
+    except (media_text.MediaTextError, media_text.MediaTextUnavailable):
+        logger.warning("Text recognition failed on frame %d of %s", frame_number, video_id)
+        return {"ocr_status": "failed", "ocr_text": [], "ocr_engine": media_text.OCR_ENGINE_ID}
+    return {"ocr_status": "read", "ocr_text": lines, "ocr_engine": media_text.OCR_ENGINE_ID}
 
 
 GUIDANCE_PER_RULE = 2

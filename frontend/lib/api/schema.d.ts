@@ -314,6 +314,14 @@ export interface Miss {
   box?: Array<number> | null;
 }
 
+export interface OnScreenTextView {
+  engine: string;
+  frames_read: number;
+  frames_failed: number;
+  items?: Array<TextItemView>;
+  truncated?: boolean;
+}
+
 export interface OverallMetrics {
   tp: number;
   fp: number;
@@ -376,6 +384,8 @@ export interface PolicyRuleView {
   severity: "high" | "medium" | "low";
   check?: string | null;
   value?: number | string | null;
+  phrases?: Array<string> | null;
+  phrase_mode?: "prohibited" | "required" | null;
 }
 
 export interface PolicySummaryView {
@@ -595,6 +605,8 @@ export interface ResultView {
   policy?: ResultPolicyView | null;
   sampling?: SamplingView | null;
   audio?: AudioView | null;
+  transcript?: TranscriptView | null;
+  on_screen_text?: OnScreenTextView | null;
 }
 
 export interface RevisionBody {
@@ -624,6 +636,8 @@ export interface RuleView {
   severity: "high" | "medium" | "low";
   check?: "max_duration_seconds" | "min_height" | "orientation" | "audio" | null;
   value?: number | string | null;
+  phrases?: Array<string> | null;
+  phrase_mode?: "prohibited" | "required" | null;
 }
 
 export interface RulesBody {
@@ -713,6 +727,32 @@ export interface SuggestionView {
   kind: "prohibited_visual" | "required_visual";
   text: string;
   page: number;
+}
+
+export interface TextItemView {
+  text: string;
+  first_seen: number;
+  last_seen: number;
+  frames: number;
+  confidence?: number | null;
+  box?: Array<number> | null;
+  frame_number?: number | null;
+}
+
+export interface TranscriptSegmentView {
+  start: number;
+  end: number;
+  text: string;
+  avg_logprob?: number | null;
+  no_speech_prob?: number | null;
+}
+
+export interface TranscriptView {
+  status: "transcribed" | "no_audio" | "disabled" | "failed";
+  model?: string | null;
+  language?: string | null;
+  segments?: Array<TranscriptSegmentView>;
+  truncated?: boolean;
 }
 
 export interface UploadComplete {

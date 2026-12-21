@@ -15,6 +15,7 @@ import { KIND_LABELS, STATUS_LABELS } from "@/features/policies/labels";
 import { CitationQuote } from "@/features/knowledge/knowledge";
 import { ReviewWorkflow } from "@/features/workflows/review-workflow";
 import { EvidenceTimeline, coverageSummary } from "./timeline";
+import { SpokenAndOnScreenText } from "./spoken-text";
 import { CorrectionPanel } from "@/features/remediation/correction-panel";
 import { cn } from "@/lib/utils/cn";
 import { formatDateTime } from "@/features/projects/format";
@@ -636,9 +637,11 @@ function Metadata({ video }: { video: Video }) {
       "Audio",
       media
         ? media.has_audio
-          ? video.result?.audio
-            ? "Present (sound and silence measured; speech not transcribed)"
-            : "Present (not analysed)"
+          ? video.result?.transcript?.status === "transcribed"
+            ? "Present (sound measured; English speech transcribed)"
+            : video.result?.audio
+              ? "Present (sound and silence measured; speech not transcribed)"
+              : "Present (not analysed)"
           : "None"
         : "Not known",
     ],
@@ -785,13 +788,16 @@ export function VideoWorkspace({ projectId, videoId }: { projectId: string; vide
   const readOnly = project.data?.lifecycle !== "active" || project.data?.access !== "owner";
   const name = video.original_filename || video.video_id;
 
-  const select = (finding: Finding) => {
-    setSelected(finding);
+  const seek = (seconds: number) => {
     const element = player.current;
     if (element) {
       element.pause();
-      element.currentTime = finding.timestamp;
+      element.currentTime = seconds;
     }
+  };
+  const select = (finding: Finding) => {
+    setSelected(finding);
+    seek(finding.timestamp);
   };
 
   return (
@@ -847,11 +853,20 @@ export function VideoWorkspace({ projectId, videoId }: { projectId: string; vide
                   video.result.sampling,
                   video.result.audio,
                   video.media?.has_audio,
+                  video.result.transcript,
+                  video.result.on_screen_text,
                 ).map((line) => (
                   <li key={line}>{line}</li>
                 ))}
               </ul>
             </section>
+          ) : null}
+          {video.result ? (
+            <SpokenAndOnScreenText
+              transcript={video.result.transcript}
+              onScreenText={video.result.on_screen_text}
+              onSeek={seek}
+            />
           ) : null}
         </div>
         <div className="flex min-w-0 flex-col gap-8 lg:col-start-2 lg:row-span-2 lg:row-start-1">

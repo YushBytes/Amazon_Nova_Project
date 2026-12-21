@@ -7,6 +7,29 @@ import { categoryLabel, formatTimecode } from "./format";
 
 type Sampling = NonNullable<ResultView["sampling"]>;
 type Audio = NonNullable<ResultView["audio"]>;
+type Transcript = NonNullable<ResultView["transcript"]>;
+type OnScreenText = NonNullable<ResultView["on_screen_text"]>;
+
+/** What the transcript does and does not establish (ADR 0020). */
+export function transcriptLine(transcript: Transcript | null | undefined): string {
+  if (!transcript) return "Speech was not transcribed for this result.";
+  if (transcript.status === "disabled") return "Speech is not transcribed on this deployment.";
+  if (transcript.status === "failed") return "Speech could not be transcribed for this result.";
+  if (transcript.status === "no_audio") return "No audio track, so no speech to transcribe.";
+  const n = transcript.segments?.length ?? 0;
+  return n
+    ? `Speech transcribed in English on this server (${n} segment${n === 1 ? "" : "s"}). Transcription can miss or mishear words.`
+    : "No speech was recognised. Quiet, overlapping or non-English speech can be missed.";
+}
+
+/** What text recognition covered (ADR 0020). */
+export function onScreenTextLine(text: OnScreenText | null | undefined): string {
+  if (!text)
+    return "On-screen text was read only by the vision model within each analysed frame; dedicated text recognition did not run for this result.";
+  const n = text.items?.length ?? 0;
+  const failed = text.frames_failed ? ` It failed on ${text.frames_failed} frame(s).` : "";
+  return `Text recognition read ${text.frames_read} analysed frame(s) and found ${n} distinct line${n === 1 ? "" : "s"}. Small, stylised, blurred or moving text can be missed, and only analysed frames are read.${failed}`;
+}
 
 const pct = (t: number, duration: number) => `${Math.max(0, Math.min(100, (t / duration) * 100))}%`;
 
@@ -15,6 +38,8 @@ export function coverageSummary(
   sampling: Sampling | null | undefined,
   audio: Audio | null | undefined,
   hasAudio: boolean | undefined,
+  transcript?: Transcript | null,
+  onScreenText?: OnScreenText | null,
 ): string[] {
   const lines: string[] = [];
   if (sampling) {
@@ -28,14 +53,15 @@ export function coverageSummary(
     lines.push("Coverage details were not recorded for this result.");
   }
   if (hasAudio === false) lines.push("No audio track.");
-  else if (audio)
+  else {
     lines.push(
-      `Sound for ${audio.audible_seconds.toFixed(1)} s, silence for ${audio.silent_seconds.toFixed(1)} s. Sound is detected, not understood: speech is not transcribed.`,
+      audio
+        ? `Sound for ${audio.audible_seconds.toFixed(1)} s, silence for ${audio.silent_seconds.toFixed(1)} s.`
+        : "Audio was not measured.",
     );
-  else lines.push("Audio was not measured. Speech is not transcribed.");
-  lines.push(
-    "On-screen text is read only by the vision model within each analysed frame; there is no dedicated OCR.",
-  );
+    lines.push(transcriptLine(transcript));
+  }
+  lines.push(onScreenTextLine(onScreenText));
   return lines;
 }
 

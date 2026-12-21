@@ -20,9 +20,15 @@ RUN pip install --no-cache-dir --require-hashes -r requirements.lock
 # SHA-256-verified at BUILD time, so the running container never downloads
 # anything: HF_HUB_OFFLINE makes a missing or altered model fail closed
 # (keyword retrieval only) instead of reaching the network.
-COPY embeddings.py .
-RUN python -c "import embeddings; embeddings.fetch_model('/opt/hf-cache')"     && chmod -R a+rX /opt/hf-cache
-ENV EMBEDDING_CACHE_DIR=/opt/hf-cache     HF_HUB_OFFLINE=1     HF_HUB_DISABLE_TELEMETRY=1
+# The transcription model (ADR 0020) is fetched and verified the same way; the
+# OCR models ship inside the hash-locked rapidocr wheel.
+COPY embeddings.py media_text.py ./
+RUN python -c "import embeddings, media_text; embeddings.fetch_model('/opt/hf-cache'); media_text.fetch_asr_model('/opt/hf-cache')" \
+    && chmod -R a+rX /opt/hf-cache
+ENV EMBEDDING_CACHE_DIR=/opt/hf-cache \
+    TRANSCRIPTION_CACHE_DIR=/opt/hf-cache \
+    HF_HUB_OFFLINE=1 \
+    HF_HUB_DISABLE_TELEMETRY=1
 
 # Application code only: tests, caches and local data are excluded by
 # .dockerignore. No secret is ever copied or baked in; configuration comes from

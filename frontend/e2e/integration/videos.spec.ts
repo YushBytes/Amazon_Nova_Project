@@ -480,7 +480,12 @@ test("upgrade Phase 7: adaptive sampling catches a brief event and coverage is s
       coverage.getByText(/6 frames analysed: 4 on the regular grid, 2 at detected scene changes/),
     ).toBeVisible();
     await expect(coverage.getByText(/Sound for 2\.\d s, silence for 2\.\d s/)).toBeVisible();
-    await expect(coverage.getByText(/no dedicated OCR/)).toBeVisible();
+    // The real worker ran local OCR and transcription (ADR 0020) on a clip
+    // with a tone and no text: both report reading it and finding nothing.
+    await expect(
+      coverage.getByText(/Text recognition read 6 analysed frame\(s\) and found 0 distinct lines/),
+    ).toBeVisible();
+    await expect(coverage.getByText(/No speech was recognised/)).toBeVisible();
     await expect(page.getByText("Evidence timeline")).toBeVisible();
     await expect(page.getByText(/1 frame per second plus scene changes/)).toBeVisible();
     await snap(page, "p7-01-coverage");

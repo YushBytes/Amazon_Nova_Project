@@ -29,6 +29,8 @@ export const ruleSchema = z.object({
   severity,
   check: opt(z.enum(MEDIA_CHECKS)),
   value: opt(z.union([z.number(), z.string()])),
+  phrases: opt(z.array(z.string())),
+  phrase_mode: opt(z.enum(["prohibited", "required"])),
 });
 
 const countsSchema = z.object({

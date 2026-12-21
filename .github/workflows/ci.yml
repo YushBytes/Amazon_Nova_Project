@@ -80,9 +80,11 @@ jobs:
         # 46 tests are marked `requires_ffmpeg` and SKIP without the binary.
         # Installing it here is what makes the real-media reconstruction and
         # extraction tests run in CI rather than silently skipping.
+        # espeak-ng and a font synthesise the known speech and on-screen text
+        # that the OCR/transcription tests (ADR 0020) must recover.
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends ffmpeg
+          sudo apt-get install -y --no-install-recommends ffmpeg espeak-ng fonts-dejavu-core
           ffmpeg -version | head -1
           ffprobe -version | head -1
 
@@ -111,8 +113,9 @@ jobs:
           # integration tests instead of skipping them (backend/tests/media.py,
           # test_integration_phase3.py, test_worker_processes.py). The worker
           # process tests also start Moto (moto_server, from the dev lock).
-          # It also makes the real embedding-model tests (ADR 0019) fail if
-          # the pinned model (~65 MB, SHA-256 verified) cannot be fetched.
+          # It also makes the real embedding (ADR 0019) and OCR/transcription
+          # (ADR 0020) tests fail if a pinned model, espeak-ng or a font is
+          # missing, instead of skipping.
           NOVAFLOW_REQUIRE_INTEGRATION: "1"
           HF_HUB_DISABLE_TELEMETRY: "1"
         run: |
@@ -270,14 +273,15 @@ jobs:
           sudo apt-get install -y --no-install-recommends ffmpeg
           ffmpeg -version | head -1
 
-      - name: Fetch the embedding model
-        # The pinned local model (ADR 0019), SHA-256-verified, fetched once so
+      - name: Fetch the local models
+        # The pinned embedding (ADR 0019) and transcription (ADR 0020)
+        # models, SHA-256-verified, fetched once so
         # the API and the worker load it from the cache instead of racing to
         # download it inside a journey's timeout.
         working-directory: backend
         env:
           HF_HUB_DISABLE_TELEMETRY: "1"
-        run: python -c "import embeddings; print(embeddings.fetch_model())"
+        run: python -c "import embeddings, media_text; print(embeddings.fetch_model(), media_text.fetch_asr_model())"
 
       - name: Start the S3 stand-in (Moto)
         run: |

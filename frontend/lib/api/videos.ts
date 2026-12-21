@@ -86,6 +86,8 @@ export const resultPolicySchema = z.object({
       severity: z.enum(["high", "medium", "low"]),
       check: opt(z.string()),
       value: opt(z.union([z.number(), z.string()])),
+      phrases: opt(z.array(z.string())),
+      phrase_mode: opt(z.enum(["prohibited", "required"])),
     }),
   ),
   rule_checks: z.array(
@@ -154,6 +156,47 @@ export const resultViewSchema = z.object({
       silent_seconds: z.number(),
       audible_seconds: z.number(),
       method: z.string(),
+    }),
+  ),
+  // ADR 0020: local English transcription and on-screen text recognition.
+  transcript: opt(
+    z.object({
+      status: z.enum(["transcribed", "no_audio", "disabled", "failed"]),
+      model: opt(z.string()),
+      language: opt(z.string()),
+      segments: z.optional(
+        z.array(
+          z.object({
+            start: z.number(),
+            end: z.number(),
+            text: z.string(),
+            avg_logprob: opt(z.number()),
+            no_speech_prob: opt(z.number()),
+          }),
+        ),
+      ),
+      truncated: z.optional(z.boolean()),
+    }),
+  ),
+  on_screen_text: opt(
+    z.object({
+      engine: z.string(),
+      frames_read: count,
+      frames_failed: count,
+      items: z.optional(
+        z.array(
+          z.object({
+            text: z.string(),
+            first_seen: z.number(),
+            last_seen: z.number(),
+            frames: count,
+            confidence: opt(z.number()),
+            box: opt(z.array(z.number())),
+            frame_number: opt(z.int()),
+          }),
+        ),
+      ),
+      truncated: z.optional(z.boolean()),
     }),
   ),
 });
