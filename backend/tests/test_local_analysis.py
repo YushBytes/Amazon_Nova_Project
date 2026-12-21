@@ -433,3 +433,16 @@ def test_resource_failures_get_an_actionable_hint():
     assert "ollama pull" in pipeline.recovery_hint({"MODEL_NOT_FOUND": 3})
     assert "Start Ollama" in pipeline.recovery_hint({"OLLAMA_UNREACHABLE": 2, "MALFORMED_RESPONSE": 1})
     assert pipeline.recovery_hint({"MALFORMED_RESPONSE": 4}) == ""
+
+
+def test_the_local_prompt_revision_is_part_of_the_reuse_identity(monkeypatch):
+    import pipeline
+
+    provider = OllamaProvider("m", chat=ScriptedChat())
+    kwargs = dict(record={"video_id": "v", "s3_version_id": None}, source_sha256="s",
+                  frame_sha256="f", frame_number=1, timestamp=0.0, provider=provider)
+    first = pipeline.frame_fingerprint(**kwargs)
+    monkeypatch.setattr(analysis_provider, "LOCAL_PROMPT_REVISION", "local-box-vX")
+    assert pipeline.frame_fingerprint(**kwargs) != first
+    assert "WHOLE object" in native_box_prompt(prompts.SYSTEM_PROMPT)
+    assert "legible" in native_box_prompt(prompts.SYSTEM_PROMPT)

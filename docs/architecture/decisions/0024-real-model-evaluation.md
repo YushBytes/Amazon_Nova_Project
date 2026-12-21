@@ -132,3 +132,49 @@ Conclusions:
 - Boxes are still loose (mean IoU 0.48). Localization, not recognition, is
   the local model's limit. The adapter rewrite revision is part of the
   reuse fingerprint, so old results are not reused under the new wording.
+
+## Addendum (2026-12-21): first real photographs (real-v1), kept separate
+
+**Dataset.**
+
+- 19 Wikimedia Commons photographs, each CC BY, CC BY-SA, CC0 or public
+  domain, with licence and author per image (`backend/evaluation/real-v1.json`).
+- Not redistributed: `scripts/fetch_eval_images.py` downloads them and
+  checks each file's SHA-256.
+- 9 images of real Coca-Cola packaging, chosen to vary: hand-held, motion
+  blur, Chinese script, a small can on a busy table, a crowded event, a
+  bottle row, a label close-up.
+- 4 knife photographs, one in use with the handle occluded.
+- 6 decoys: Pepsi, Red Bull, craft beer, and a monkey holding a Pepsi can.
+- Policy: no Coca-Cola (other brands are allowed); no knives or weapons.
+- Labels: one annotator (the agent) drew whole-object boxes against a 10%
+  grid, so expect about +/-20 units of error.
+
+**Results** for `qwen3.5:4b`, 896 px, one run each, scored by
+`evaluation_localization.py`:
+
+| Prompt | Semantic P / R / F1 | Decoys falsely flagged | Mean IoU | IoU >= 0.5 | Contains centre | Mean / p95 s |
+| :-- | :-- | :-- | --: | --: | --: | :-- |
+| local-box-v2 | 0.75 / 0.92 / 0.83 | 4 of 6 | 0.605 | 58% | 90% | 20.2 / 34.3 |
+| **local-box-v3 (adopted)** | **0.80 / 0.92 / 0.86** | **3 of 6** | **0.737** | **74%** | **95%** | 26.8 / 46.3 |
+
+`local-box-v3` adds: one entry per separate object, and "attribute a brand
+only when its name is legible or its own logo is clearly recognisable". On
+the synthetic set it changed nothing semantically (33/33, 0 false
+positives), gave every finding a box (33 against 27), and kept mean IoU at
+0.479. Latency rose 8-33%, because more objects get their own entries.
+
+**What it shows:**
+
+- Real Coca-Cola packaging was recognized in **9/9** images, including
+  Chinese script, blur and a small can in clutter.
+- Knives: 3/4. It missed a butter knife spreading margarine.
+- The main real-world weakness is **brand confusion on decoys**. A
+  monochrome Pepsi can and a hand-held Red Bull were still called the rival
+  brand, and a Red Bull tray was called "unsafe content". On these images
+  the model treats a soda can as evidence of the named brand too readily.
+  A reviewer must confirm brand findings. The product already says
+  findings are model judgments, not proof.
+- 19 images is far too few for an accuracy claim: precision 0.80 rests on
+  15 findings. These are indicative only. Synthetic and real results are
+  reported separately and never combined.

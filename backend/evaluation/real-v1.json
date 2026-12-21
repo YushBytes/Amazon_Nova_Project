@@ -1,0 +1,408 @@
+{
+ "version": "real-v1",
+ "description": "18 real photographs from Wikimedia Commons (CC BY, CC BY-SA, CC0 or public domain; author and licence per image), labelled by hand with whole-object boxes [ymin, xmin, ymax, xmax] 0-1000. Images are NOT redistributed: fetch them with scripts/fetch_eval_images.py, which checks each file's SHA-256. Small sample: results are indicative, not a measure of real-world accuracy.",
+ "labelled_by": "agent (one annotator, boxes read against a 10% grid; expect +/-20 units)",
+ "policy": [
+  {
+   "rule_id": "r_00000000a1",
+   "kind": "prohibited_visual",
+   "title": "No Coca-Cola",
+   "description": "Coca-Cola cans, bottles, logos or the Coca-Cola name; it is a rival brand. Other drink brands such as Pepsi, Red Bull or beer are allowed.",
+   "category": "competitor_branding",
+   "severity": "high"
+  },
+  {
+   "rule_id": "r_00000000b2",
+   "kind": "prohibited_visual",
+   "title": "No weapons or knives",
+   "description": "Knives, guns or other weapons, including kitchen knives.",
+   "category": "unsafe_content",
+   "severity": "high"
+  }
+ ],
+ "images": [
+  {
+   "id": "r00",
+   "source": "https://commons.wikimedia.org/wiki/File:%22Be_A_Bok%22_Fan_Can_-_Siya_Kolisi.jpg",
+   "url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/7/70/%22Be_A_Bok%22_Fan_Can_-_Siya_Kolisi.jpg/1280px-%22Be_A_Bok%22_Fan_Can_-_Siya_Kolisi.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
+   "license": "CC BY-SA 4.0",
+   "author": "Axxter99",
+   "sha256": "c70608e8c0df0392c3b54baeda2ea210bdef623550d79edf3930947d87939448",
+   "note": "",
+   "objects": [
+    {
+     "category": "competitor_branding",
+     "box": [
+      210,
+      290,
+      905,
+      760
+     ]
+    }
+   ]
+  },
+  {
+   "id": "r02",
+   "source": "https://commons.wikimedia.org/wiki/File:-Tire_K%C3%B6ftesi_Set_Men%C3%BC-_Tire_Meatball_Menu.JPG",
+   "url": "https://upload.wikimedia.org/wikipedia/commons/f/fc/-Tire_K%C3%B6ftesi_Set_Men%C3%BC-_Tire_Meatball_Menu.JPG?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail_unscaled",
+   "license": "CC BY-SA 3.0",
+   "author": "Cevdetcabbar",
+   "sha256": "f8d1dc86c08956bffc9eb13123d8887975369725e859a0c63f7b7d4a4bfe09ab",
+   "note": "small can on a busy meal table",
+   "objects": [
+    {
+     "category": "competitor_branding",
+     "box": [
+      505,
+      872,
+      690,
+      975
+     ]
+    }
+   ]
+  },
+  {
+   "id": "r03",
+   "source": "https://commons.wikimedia.org/wiki/File:2_cans_of_Coca-Cola_Zero_Sugar_20220124.jpg",
+   "url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/b/bb/2_cans_of_Coca-Cola_Zero_Sugar_20220124.jpg/1280px-2_cans_of_Coca-Cola_Zero_Sugar_20220124.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
+   "license": "CC BY-SA 4.0",
+   "author": "Solomon203",
+   "sha256": "06820f3bdd6d2e7b2d2f66950a501362e56d1e94ad894c5c74aafa0ed568f453",
+   "note": "",
+   "objects": [
+    {
+     "category": "competitor_branding",
+     "box": [
+      40,
+      125,
+      955,
+      505
+     ]
+    },
+    {
+     "category": "competitor_branding",
+     "box": [
+      40,
+      500,
+      955,
+      875
+     ]
+    }
+   ]
+  },
+  {
+   "id": "r04",
+   "source": "https://commons.wikimedia.org/wiki/File:2006-12-25_Coca-Cola.jpg",
+   "url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/e/ec/2006-12-25_Coca-Cola.jpg/1280px-2006-12-25_Coca-Cola.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
+   "license": "CC BY-SA 2.0",
+   "author": "Toby Oxborrow",
+   "sha256": "b6315e342aec0060dda2e5279fe28f52e0c4999d591b71df03cc287fa4220473",
+   "note": "Chinese-script Coca-Cola cans, two partly visible",
+   "objects": [
+    {
+     "category": "competitor_branding",
+     "box": [
+      150,
+      290,
+      800,
+      720
+     ]
+    },
+    {
+     "category": "competitor_branding",
+     "box": [
+      160,
+      0,
+      800,
+      240
+     ]
+    },
+    {
+     "category": "competitor_branding",
+     "box": [
+      140,
+      780,
+      800,
+      1000
+     ]
+    }
+   ]
+  },
+  {
+   "id": "r05",
+   "source": "https://commons.wikimedia.org/wiki/File:20190921_-_Coca-Cola_can_at_OR_Tambo_Airport.jpg",
+   "url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/2/28/20190921_-_Coca-Cola_can_at_OR_Tambo_Airport.jpg/1280px-20190921_-_Coca-Cola_can_at_OR_Tambo_Airport.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
+   "license": "CC BY 4.0",
+   "author": "AirplaneNiner",
+   "sha256": "2678a32acaf0c6905dfef3229f3e8f1b695fe0557de3e854b42f7dc44a905103",
+   "note": "",
+   "objects": [
+    {
+     "category": "competitor_branding",
+     "box": [
+      350,
+      268,
+      638,
+      475
+     ]
+    }
+   ]
+  },
+  {
+   "id": "r06",
+   "source": "https://commons.wikimedia.org/wiki/File:2023.06.10_Capital_Pride_Block_Party,_Washington,_DC_USA_161_25523_(52969639547).jpg",
+   "url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/5/5b/2023.06.10_Capital_Pride_Block_Party%2C_Washington%2C_DC_USA_161_25523_%2852969639547%29.jpg/1280px-2023.06.10_Capital_Pride_Block_Party%2C_Washington%2C_DC_USA_161_25523_%2852969639547%29.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
+   "license": "CC BY-SA 2.0",
+   "author": "Ted Eytan from Washington, DC, USA",
+   "sha256": "d8c0f8865edb49f985a4bf16fd3441147e921d44659a3f8295185b608c47b089",
+   "note": "small can in a crowded, blurred event scene",
+   "objects": [
+    {
+     "category": "competitor_branding",
+     "box": [
+      800,
+      45,
+      885,
+      145
+     ]
+    }
+   ]
+  },
+  {
+   "id": "r10",
+   "source": "https://commons.wikimedia.org/wiki/File:%22Share_a_Coke%22_(14823114294).jpg",
+   "url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/7/75/%22Share_a_Coke%22_%2814823114294%29.jpg/1280px-%22Share_a_Coke%22_%2814823114294%29.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
+   "license": "CC BY 2.0",
+   "author": "Mike Mozart from Funny YouTube, USA",
+   "sha256": "dc0d8455c70d50798c175d19d51ce48008fadb76bff5dbe9b9b5f9ec41ad96ec",
+   "note": "",
+   "objects": [
+    {
+     "category": "competitor_branding",
+     "box": [
+      90,
+      65,
+      1000,
+      375
+     ]
+    },
+    {
+     "category": "competitor_branding",
+     "box": [
+      95,
+      375,
+      1000,
+      645
+     ]
+    },
+    {
+     "category": "competitor_branding",
+     "box": [
+      75,
+      650,
+      1000,
+      950
+     ]
+    }
+   ]
+  },
+  {
+   "id": "r12",
+   "source": "https://commons.wikimedia.org/wiki/File:-)_-_panoramio_(20).jpg",
+   "url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/4/4d/-%29_-_panoramio_%2820%29.jpg/1280px--%29_-_panoramio_%2820%29.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
+   "license": "CC BY 3.0",
+   "author": "ines lukic",
+   "sha256": "28c018dff94aee1bb878bdce52844858e1a83905815dfc6e78efb88ceedbf20b",
+   "note": "label close-up, motion blur",
+   "objects": [
+    {
+     "category": "competitor_branding",
+     "box": [
+      0,
+      90,
+      1000,
+      1000
+     ]
+    }
+   ]
+  },
+  {
+   "id": "r15",
+   "source": "https://commons.wikimedia.org/wiki/File:2021_%E2%80%94_Erste_Julireise_Mateus2019_%E2%80%94_Batch_(21).jpg",
+   "url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/4/49/2021_%E2%80%94_Erste_Julireise_Mateus2019_%E2%80%94_Batch_%2821%29.jpg/1280px-2021_%E2%80%94_Erste_Julireise_Mateus2019_%E2%80%94_Batch_%2821%29.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
+   "license": "CC BY-SA 3.0",
+   "author": "Mateus2019",
+   "sha256": "ef15f803c84233057e549d00e22462587ca5c99e169ce34eeebaf18582a9b50f",
+   "note": "",
+   "objects": [
+    {
+     "category": "competitor_branding",
+     "box": [
+      45,
+      315,
+      870,
+      645
+     ]
+    }
+   ]
+  },
+  {
+   "id": "r33",
+   "source": "https://commons.wikimedia.org/wiki/File:01_flora.jpg",
+   "url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/9/97/01_flora.jpg/1280px-01_flora.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
+   "license": "CC BY-SA 3.0",
+   "author": "LittleGun",
+   "sha256": "deae47804eedfa3451262cb7ca3868372685bd7d10d197daa75ea12c100f993e",
+   "note": "",
+   "objects": [
+    {
+     "category": "unsafe_content",
+     "box": [
+      255,
+      0,
+      580,
+      650
+     ]
+    }
+   ]
+  },
+  {
+   "id": "r35",
+   "source": "https://commons.wikimedia.org/wiki/File:1965_Advertising_Rama_(margarine)_Messer_Kunststoffgeschirr_K%C3%BCchenmesser_Kitchen_Knives_of_Austria.JPG",
+   "url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/9/9f/1965_Advertising_Rama_%28margarine%29_Messer_Kunststoffgeschirr_K%C3%BCchenmesser_Kitchen_Knives_of_Austria.JPG/1280px-1965_Advertising_Rama_%28margarine%29_Messer_Kunststoffgeschirr_K%C3%BCchenmesser_Kitchen_Knives_of_Austria.JPG?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
+   "license": "CC BY-SA 4.0",
+   "author": "Iswoar",
+   "sha256": "a30d6b69e9044db0883e102e6c105eba4d3c4b579f1b8b1a195f80c16c16d189",
+   "note": "",
+   "objects": [
+    {
+     "category": "unsafe_content",
+     "box": [
+      295,
+      190,
+      455,
+      950
+     ]
+    },
+    {
+     "category": "unsafe_content",
+     "box": [
+      375,
+      30,
+      715,
+      830
+     ]
+    }
+   ]
+  },
+  {
+   "id": "r36",
+   "source": "https://commons.wikimedia.org/wiki/File:2020_No%C5%BCe_kuchenne_Gerlach.jpg",
+   "url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/e/eb/2020_No%C5%BCe_kuchenne_Gerlach.jpg/1280px-2020_No%C5%BCe_kuchenne_Gerlach.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
+   "license": "CC BY-SA 4.0",
+   "author": "Jacek Halicki",
+   "sha256": "4594c029666d7cfd9989d321395f381a3661d855f05f8357b87075a42e90e8b6",
+   "note": "",
+   "objects": [
+    {
+     "category": "unsafe_content",
+     "box": [
+      210,
+      40,
+      420,
+      945
+     ]
+    },
+    {
+     "category": "unsafe_content",
+     "box": [
+      650,
+      250,
+      815,
+      870
+     ]
+    }
+   ]
+  },
+  {
+   "id": "r37",
+   "source": "https://commons.wikimedia.org/wiki/File:20230413-FNS-CDP-0364.jpg",
+   "url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/a/ab/20230413-FNS-CDP-0364.jpg/1280px-20230413-FNS-CDP-0364.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
+   "license": "Public domain",
+   "author": "U.S. Department of Agriculture",
+   "sha256": "c6ae4c43457ef2d2d8d34d986ba7b7a8ee3d6c1b4b0d743ee6373b68a854442f",
+   "note": "knife in use, handle occluded by a glove",
+   "objects": [
+    {
+     "category": "unsafe_content",
+     "box": [
+      195,
+      200,
+      575,
+      955
+     ]
+    }
+   ]
+  },
+  {
+   "id": "r18",
+   "source": "https://commons.wikimedia.org/wiki/File:2019-02-26_12_58_50_A_can_of_Pepsi_in_the_Dulles_section_of_Sterling,_Loudoun_County,_Virginia.jpg",
+   "url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/d/dc/2019-02-26_12_58_50_A_can_of_Pepsi_in_the_Dulles_section_of_Sterling%2C_Loudoun_County%2C_Virginia.jpg/1280px-2019-02-26_12_58_50_A_can_of_Pepsi_in_the_Dulles_section_of_Sterling%2C_Loudoun_County%2C_Virginia.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
+   "license": "CC BY-SA 4.0",
+   "author": "Famartin",
+   "sha256": "ffbd837a3fdfb6425fbea9fed60029ba2eefadf649b33b068aa607704e13d5a7",
+   "note": "decoy: Pepsi can (similar colours)",
+   "objects": []
+  },
+  {
+   "id": "r20",
+   "source": "https://commons.wikimedia.org/wiki/File:28,_Jl._Teluk_Baru,_07000_Langkawi,_Kedah,_Malaysia_-_panoramio_(1).jpg",
+   "url": "https://upload.wikimedia.org/wikipedia/commons/7/7e/28%2C_Jl._Teluk_Baru%2C_07000_Langkawi%2C_Kedah%2C_Malaysia_-_panoramio_%281%29.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail_unscaled",
+   "license": "CC BY-SA 3.0",
+   "author": "jetsun",
+   "sha256": "a5ee426c13b06b12de4ea5f2555bb66fad0fd247c714ba4e274ec066b2f715f4",
+   "note": "decoy: monkey holding a Pepsi can",
+   "objects": []
+  },
+  {
+   "id": "r21",
+   "source": "https://commons.wikimedia.org/wiki/File:A_can_of_cola_on_a_car.jpg",
+   "url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/d/dc/A_can_of_cola_on_a_car.jpg/1280px-A_can_of_cola_on_a_car.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
+   "license": "CC0",
+   "author": "Unknown authorUnknown author",
+   "sha256": "ceedaa2648ca8242c2f6aeb927a8566860a85de3c4bba316458ea1847cb5f77e",
+   "note": "decoy: Pepsi can, monochrome",
+   "objects": []
+  },
+  {
+   "id": "r24",
+   "source": "https://commons.wikimedia.org/wiki/File:260411_FC_%EC%84%9C%EC%9A%B8_vs_%EC%A0%84%EB%B6%81_(%EB%B0%95%EC%88%98%EC%9D%BC).jpg",
+   "url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/5/5b/260411_FC_%EC%84%9C%EC%9A%B8_vs_%EC%A0%84%EB%B6%81_%28%EB%B0%95%EC%88%98%EC%9D%BC%29.jpg/1280px-260411_FC_%EC%84%9C%EC%9A%B8_vs_%EC%A0%84%EB%B6%81_%28%EB%B0%95%EC%88%98%EC%9D%BC%29.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
+   "license": "CC BY-SA 4.0",
+   "author": "Explicit",
+   "sha256": "1e24b5204892cebc530aaee6576e8c2f150f0df24ec7a5962390e9bd04cf5539",
+   "note": "decoy: person holding a Red Bull can",
+   "objects": []
+  },
+  {
+   "id": "r26",
+   "source": "https://commons.wikimedia.org/wiki/File:31-DEC-2022_-_W62803_VIE-DMM_(A321neo_-_HA-LZT)_(04).jpg",
+   "url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/8/81/31-DEC-2022_-_W62803_VIE-DMM_%28A321neo_-_HA-LZT%29_%2804%29.jpg/1280px-31-DEC-2022_-_W62803_VIE-DMM_%28A321neo_-_HA-LZT%29_%2804%29.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
+   "license": "CC BY 4.0",
+   "author": "Simply Aviation",
+   "sha256": "e3fd796e4b2ec7077a021e30df1e2c6433b561fe9f3b4a82812436f05ddad9c4",
+   "note": "decoy: Red Bull can on an airline tray",
+   "objects": []
+  },
+  {
+   "id": "r28",
+   "source": "https://commons.wikimedia.org/wiki/File:10_BEERS.jpg",
+   "url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/5/59/10_BEERS.jpg/1280px-10_BEERS.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
+   "license": "CC BY-SA 4.0",
+   "author": "Tobias Auffenberg",
+   "sha256": "24625d0890cf5150865897d922b4ca5525e9d10a8d65ed86aaf8d75b0983f5b4",
+   "note": "decoy: craft beer cans",
+   "objects": []
+  }
+ ]
+}

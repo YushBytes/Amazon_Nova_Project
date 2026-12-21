@@ -70,6 +70,36 @@ def run(part: int, parts: int, out: Path, old_prompt: bool, edge: int | None, da
                 sink.flush()
 
 
+def run_images(manifest: Path, image_dir: Path, out: Path) -> None:
+    """Real photographs (real-v1): one frame each, scored the same way."""
+    import hashlib
+
+    import analysis_provider
+    import brand_policy
+
+    data = json.loads(manifest.read_text(encoding="utf-8"))
+    rules, issues = brand_policy.validate_rules(data["policy"])
+    assert not issues, issues
+    policy = brand_policy.compile_version({
+        "policy_id": "pol_real", "version": 1, "rules": [r.stored() for r in rules],
+        "content_sha256": brand_policy.content_sha256(rules, data["version"])})
+    provider = analysis_provider.OllamaProvider()
+    with out.open("a", encoding="utf-8") as sink:
+        for image in data["images"]:
+            raw = (image_dir / f"{image['id']}.jpg").read_bytes()
+            if hashlib.sha256(raw).hexdigest() != image["sha256"]:
+                raise SystemExit(f"{image['id']}: not the labelled file (run scripts/fetch_eval_images.py)")
+            started = time.perf_counter()
+            outcome = provider.analyze(raw, analysis_provider.FrameContext(
+                f"real-{image['id']}", 1, 1, 0.0, policy=policy))
+            preds = [{"category": d.category_key, "box": d.bounding_box}
+                     for d in outcome.analysis.detections] if outcome.ok else None
+            sink.write(json.dumps({"clip": image["id"], "t": 0.0, "truths": image["objects"],
+                                   "preds": preds, "seconds": round(time.perf_counter() - started, 2),
+                                   "failure": outcome.failure_code}) + chr(10))
+            sink.flush()
+
+
 def score(path: Path) -> dict:
     import evaluation
 
@@ -118,7 +148,12 @@ def main() -> int:
     parser.add_argument("--edge", type=int)
     parser.add_argument("--dataset", type=Path, default=HERE / "evaluation" / "dataset-v2.json")
     parser.add_argument("--score", type=Path)
+    parser.add_argument("--images", type=Path, help="a real-v1 style manifest")
+    parser.add_argument("--image-dir", type=Path, default=Path.home() / "novaflow-eval-images")
     args = parser.parse_args()
+    if args.images:
+        run_images(args.images, args.image_dir, args.out)
+        return 0
     if args.score:
         print(json.dumps(score(args.score), indent=1))
         return 0

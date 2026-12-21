@@ -433,7 +433,7 @@ class FixtureProvider:
 
 # Revision of this adapter's prompt rewrite; part of the reuse fingerprint
 # so a result from an older rewrite is never reused (ADR 0024).
-LOCAL_PROMPT_REVISION = "local-box-v2"
+LOCAL_PROMPT_REVISION = "local-box-v3"
 
 _BOX_RULES = (
     ("bounding_box uses coordinates normalized to 0-1000, in the order\n"
@@ -441,7 +441,10 @@ _BOX_RULES = (
      "bbox_2d is [x1, y1, x2, y2]: the top-left and bottom-right corners of\n"
      "   the region, normalized to 0-1000. The box must enclose the WHOLE object\n"
      "   the finding is about (the entire can, bottle, sign or item), not only\n"
-     "   the words or logo printed on it."),
+     "   the words or logo printed on it. Give each separate object its own\n"
+     "   entry. Attribute a brand only when its name is legible or its own logo\n"
+     "   is clearly recognisable; a similar colour, shape or a generic can or\n"
+     "   bottle is not enough."),
     ('"bounding_box": [ymin, xmin, ymax, xmax]', '"bbox_2d": [x1, y1, x2, y2]'),
     ("Omit bounding_box entirely", "Omit bbox_2d entirely"),
 )
