@@ -68,3 +68,32 @@ or retired services.
 - **Not yet run:** the real-model tests (CLIP tokenizer ids against known
   values; a valid, non-flat, seed-dependent 512x512 PNG) and CPU latency.
   When they pass, this ADR records the measurements and the status changes.
+
+## Status update (2026-12-21, final closure)
+
+Still **not verified**. Three download attempts were made with the Compose
+stack stopped and no model loaded:
+
+1. `huggingface_hub`: stalled at 0 bytes.
+2. Parallel ranges: stopped by Claude Code's low-memory protection, with
+   host free RAM at 1.6-2.3 GB.
+3. `scripts/fetch_image_model.py` (resumable 64 MB parts, curl streaming, 6
+   transfers, about 2.4 MB/s in bursts and 30-150 KB/s sustained): stopped
+   again by the same protection. 196 MB of the 493 MB text encoder were
+   kept as resumable parts.
+
+The hf-mirror.com mirror was no faster. The tokenizer files are now pinned
+by SHA-256.
+
+**This is a host bandwidth and memory limit, not a code defect.** The
+pipeline's real inference has never run, so latency, peak memory and image
+quality are **unmeasured**. To finish:
+
+```bash
+docker compose stop            # free memory; volumes are kept
+python scripts/fetch_image_model.py ./.models/lcm-dreamshaper-v7-onnx
+cd backend && IMAGE_MODEL_DIR=../.models/lcm-dreamshaper-v7-onnx NOVAFLOW_REQUIRE_LOCAL_MODEL=1 \
+  python -m pytest tests/test_image_generation.py -q
+```
+
+Then record the measurements here and in COMPLETION_MATRIX row 5.

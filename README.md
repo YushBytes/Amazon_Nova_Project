@@ -20,8 +20,11 @@ approve, and re-analyses that video to verify the fix.
 
 - **Local mode: integration-tested with real local inference.** Model
   accuracy has been measured on synthetic scenes ([ADR 0024](docs/architecture/decisions/0024-real-model-evaluation.md)):
-  - frame analysis: precision, recall and F1 of **0.79** on 43 frames, with
-    no false positive on any distractor;
+  - synthetic scenes: semantic detection **33/33** with no false positive;
+    mean box IoU 0.48;
+  - **real photographs** (19 licensed Wikimedia images): detection F1 **0.86**,
+    mean IoU 0.74, but 3 of 6 look-alike decoys (Pepsi, Red Bull) were
+    wrongly flagged as the rival brand;
   - planner: chose the correct next step in **13/14** labelled states on its
     first proposal, and **14/14** after validation;
   - OCR: character error rate 0.0;
@@ -444,17 +447,19 @@ These are current and deliberate to state plainly.
   is checked against the SDK's own models, not the live services. Its
   accuracy, cost per frame and S3 behaviour are unverified until the planned
   run (`docs/operations/CLOUD_VALIDATION_PLAN.md`).
-- **Local accuracy is measured only on synthetic scenes** (ADR 0024):
-  clean OpenCV drawings, 43 frames. The model's main weakness there is box
-  extent. It tends to box the brand text rather than the whole object, which
-  halved competitor-branding F1 at IoU 0.3. Real footage will be harder.
-  A 4B local model's results say nothing about Amazon Nova's accuracy.
+- **Local accuracy rests on small sets** (ADR 0024): 43 synthetic frames and
+  19 real photographs, reported separately. The main real-world weakness is
+  brand confusion on look-alike products (3 of 6 decoys flagged), so brand
+  findings need a reviewer. A 4B local model's results say nothing about
+  Amazon Nova's accuracy.
 - **Local inference is slow on a laptop:** 8-35 s per frame, so a one-minute
   video at 1 fps takes 10-20 minutes. Stages are reported; no ETA is
   invented.
-- **Transcription normalizes words**: "twelve" becomes "12" and "flavour"
-  becomes "flavor" (measured). Audio phrase rules match exact words, so write
-  phrases the way the transcript spells them.
+- **Spoken phrases are matched after deterministic normalization**
+  (case, Unicode, punctuation, number words to digits, a curated
+  British-to-American list). There is no stemming, synonym or fuzzy
+  matching, and spoken years ("nineteen ninety nine") are not joined into
+  one number.
 - **Tracking follows rigid, textured motion.** It stops (never guesses) at a
   scene cut or when it loses the object. The corrected region is the largest
   tracked box, and rotation is not modelled (ADR 0025).
@@ -497,8 +502,12 @@ These are current and deliberate to state plainly.
   Similarity is not proof. PDFs without a text layer are not OCR'd.
 - **On-screen text and speech are recognised locally** (ADR 0020): OCR on
   analysed frames only, and English-only transcription. Both can miss or
-  misread text and words; neither is exhaustive. No generated replacement
-  images: Nova Canvas reached end of life on 2026-09-30.
+  misread text and words; neither is exhaustive. Local replacement-image
+  generation (ADR 0026) is implemented but **not verified**: its 4.1 GB
+  model could not be downloaded on the development host. Nova Canvas
+  reached end of life on 2026-09-30.
+- **Playback copies.** Uploads browsers cannot decode get an H.264/AAC copy
+  (ADR 0027). Analysis always uses the original.
 - **Upload validation does not prove a file is a safe video.** ffprobe must
   read it and the limits must hold; there is no content scanning.
 - **Uploads cannot resume.** A single presigned POST; an interrupted upload

@@ -80,10 +80,15 @@ settings or visibility, history rewrites.
   CI: all six CI jobs + Security green on `40b52f5` (CI 50803518020).
   Real-model tests: `NOVAFLOW_REQUIRE_LOCAL_MODEL=1 pytest -m requires_local_model`
   (deselected in CI).
-- **Next action:** finish milestone 7 (journey evidence, screenshots,
-  COMPLETION_MATRIX/PHASE_LEDGER update), then milestone 5 verification when
-  the download completes. Owner-only items unchanged (RELEASE_AUDIT.md
-  "Release blockers").
+- **2026-12-21 FINAL CLOSURE** (owner directive "final engineering closure"):
+  playback copies (ADR 0027), phrase normalization (ADR 0020 addendum),
+  resources (ADR 0028), real-v1 evaluation + local-box-v3 (ADR 0024),
+  0-violation frontend review in Edge, backup/restore tested, draft
+  release notes, licence recommendation, demo script. Image generation
+  still unverified: see ADR 0026 status update for the exact resume
+  commands (parts kept under ~/novaflow-models/.../text_encoder/model.onnx.parts).
+- **Next action:** owner-only items (COMPLETION_MATRIX §4) and, on a host
+  with bandwidth and free memory, the ADR 0026 verification.
 
 ## Phase 5 plan (RAG and document intelligence) - decided 2026-12-19
 

@@ -58,9 +58,10 @@ upload a video. Every port is bound to `127.0.0.1` only.
 Optional, local image generation (4.1 GB, SHA-256-verified when loaded):
 
 ```bash
-python backend/local_image.py --fetch          # into the Hugging Face cache, verified
-# or place the pinned files under ./.models/lcm-dreamshaper-v7-onnx/
-# and set NOVAFLOW_MODELS_DIR in .env if they live elsewhere
+python scripts/fetch_image_model.py ./.models/lcm-dreamshaper-v7-onnx   # resumable, SHA-256-verified
+# (or `python backend/local_image.py --fetch` into the Hugging Face cache)
+# Set NOVAFLOW_MODELS_DIR in .env if the files live elsewhere.
+# Not yet verified on the development host: see ADR 0026.
 ```
 
 ## 3. Check it is healthy
@@ -98,12 +99,38 @@ State lives in three places. Back up all three together.
 | Uploaded and corrected media | volume `novaflow_s3-data` | `docker compose stop s3 && docker run --rm -v novaflow_s3-data:/d -v "$PWD/backup":/b alpine tar czf /b/s3-data.tgz -C /d . && docker compose start s3` |
 | Secrets, including the storage encryption key | `.env` | copy it somewhere private; **without `NOVAFLOW_S3_SSE_KEY` the media cannot be decrypted** |
 
+**Tested 2026-12-21:**
+
+- A `mongodump --archive` streamed out of the `mongo` container and restored
+  into a fresh `mongo:7` gave identical counts across seven collections.
+- The `s3-data` volume archive (6.8 MB), restored into a fresh volume under
+  a throwaway SeaweedFS with the same `.env` keys, served a stored video
+  back with SSE AES256.
+- On Windows Git Bash, stream the dump through stdout
+  (`mongodump --archive > db.archive`). A `/tmp/...` argument is rewritten
+  into a Windows path.
+
 To restore:
 
 1. Put `.env` back.
 2. Extract the tarball into a fresh `novaflow_s3-data` volume.
 3. Start the stack.
 4. Run `mongorestore --archive` inside the `mongo` container.
+
+## 5a. Measured performance (development host, `qwen3.5:4b`, 896 px)
+
+| Work | Measured |
+| :-- | :-- |
+| Synthetic frame | mean 15.4-16.6 s, p95 23 s |
+| Real photograph | mean 26.8 s, p95 46 s; more objects mean more output |
+| 640 px frames | 12% faster but worse boxes; not the default |
+| Planning step | mean 5.2 s |
+| Byte-identical frames | analysed once per job (exact reuse) |
+| OCR + transcription | 0.2-1 s per frame; transcription 0.45x real time |
+| Resident memory | Ollama about 3.2-3.4 GB while loaded (unloads after `LOCAL_MODEL_KEEP_ALIVE`, default 5 min); containers about 3 GB |
+
+On a 15 GB host with desktop applications open, free RAM fell to about
+1.6 GB. Close heavy applications before long runs.
 
 ## 6. Recovery
 

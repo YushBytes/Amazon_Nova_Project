@@ -172,3 +172,17 @@ preserved. Commits from `badb2f5` to `83b2299`, all pushed.
 | Automatic region tracking | 0025 | 11 tests; IoU 0.996 |
 | Local replacement-image generation | 0026 | **implemented; real-model verification pending** (download) |
 | End-to-end on the stack | - | scripts/local_ai_journey.py PASS twice; docs/screenshots/local-ai/ |
+
+## Final engineering closure (2026-12-21)
+
+| Item | Result |
+| :-- | :-- |
+| Image generation | Implemented; **real verification blocked** (download stopped twice by host memory protection, poor bandwidth). ADR 0026 status update. |
+| Browser playback | H.264/AAC copies for unplayable uploads (ADR 0027); plays and seeks in Edge |
+| Spoken phrases | Deterministic normalization (ADR 0020 addendum), 19 cases |
+| Real evaluation | real-v1, 19 licensed photographs: F1 0.86, IoU 0.74, 3/6 decoys flagged (ADR 0024) |
+| Localization | local-box-v3: synthetic IoU 0.377 -> 0.48, real 0.61 -> 0.74 |
+| Resources | ADR 0028: adaptive context window, keep_alive, duplicate-frame reuse, recovery hints |
+| Frontend review | 15 pages in Edge, 0 axe WCAG 2.2 A/AA violations, no 200%-zoom overflow |
+| Deployment | journey PASS on the rebuilt stack; backup and restore tested |
+| Release prep | RELEASE_NOTES (draft v0.9.0), LICENSING_AND_VERSIONING, DEMO_WALKTHROUGH; no tag |
