@@ -33,6 +33,7 @@ import {
   severityLabel,
 } from "./format";
 import { isWorking, useAnalysisAction, useFindings, useVideo } from "./queries";
+import { providerLabel } from "@/lib/provider";
 
 const STAGES = [
   { key: "queued", label: "Queued" },
@@ -661,7 +662,7 @@ function Metadata({ video }: { video: Video }) {
         "Analysed by",
         result.is_test_provider
           ? "Test provider (not Amazon Nova)"
-          : (result.model_id ?? "Not reported"),
+          : providerLabel(result.provider, result.model_id),
       ],
       [
         "Policy",
@@ -698,11 +699,13 @@ function Metadata({ video }: { video: Video }) {
       ],
       [
         "Cost",
-        usage?.cost.basis === "operator_prices" &&
-        usage.cost.estimated_usd !== null &&
-        usage.cost.estimated_usd !== undefined
-          ? `≈ $${usage.cost.estimated_usd.toFixed(4)} (estimate from operator-set prices)`
-          : "Unknown",
+        usage?.cost.basis === "local"
+          ? "No per-call charge (local model on your hardware)"
+          : usage?.cost.basis === "operator_prices" &&
+              usage.cost.estimated_usd !== null &&
+              usage.cost.estimated_usd !== undefined
+            ? `≈ $${usage.cost.estimated_usd.toFixed(4)} (estimate from operator-set prices)`
+            : "Unknown",
       ],
     );
   }

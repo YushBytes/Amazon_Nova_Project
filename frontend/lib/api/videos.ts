@@ -57,7 +57,7 @@ export const jobViewSchema = z.object({
 });
 
 export const costViewSchema = z.object({
-  basis: z.enum(["operator_prices", "unknown"]),
+  basis: z.enum(["operator_prices", "local", "unknown"]),
   estimated_usd: opt(z.number()),
 });
 

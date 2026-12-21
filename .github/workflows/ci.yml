@@ -118,8 +118,11 @@ jobs:
           # missing, instead of skipping.
           NOVAFLOW_REQUIRE_INTEGRATION: "1"
           HF_HUB_DISABLE_TELEMETRY: "1"
+        # Real local-model tests (ADR 0021) need an Ollama runtime and minutes
+        # of CPU per frame; they are DESELECTED here (not skipped) and run on
+        # a developer host with NOVAFLOW_REQUIRE_LOCAL_MODEL=1.
         run: |
-          python -m pytest tests -q --cov=. --cov-branch --cov-report=term-missing
+          python -m pytest tests -q -m "not requires_local_model" --cov=. --cov-branch --cov-report=term-missing
 
       - name: Upload coverage
         if: always()

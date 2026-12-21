@@ -298,6 +298,9 @@ def frame_fingerprint(*, record: dict, source_sha256: str, frame_sha256: str,
         "extractor": EXTRACTOR_VERSION,
         "provider": provider.name,
         "model_id": provider.model_id,
+        # ADR 0021: the local adapter downscales frames before inference.
+        "local_max_edge": (config.load_local_vision_max_edge()
+                           if provider.name == "ollama" else None),
         "prompt_version": prompt_version or prompts.PROMPT_VERSION,
         "policy_version": policy_version or prompts.POLICY_VERSION,
         "max_tokens": config.load_bedrock_max_output_tokens(),

@@ -89,8 +89,11 @@ async def _remediations(owner: str, video_ids: list[str]) -> dict[str, list[dict
     return out
 
 
-def _cost(usage: dict | None) -> dict:
+def _cost(usage: dict | None, provider: str | None = None) -> dict:
     import config
+
+    if provider == "ollama" and usage:
+        return {"basis": "local", "estimated_usd": 0.0}
 
     settings = config.get_settings()
     prices = (settings.bedrock_price_input_per_1k, settings.bedrock_price_output_per_1k)
@@ -124,7 +127,7 @@ async def build_snapshot(owner: str, project: dict) -> dict:
         by_category.update(cats)
         by_severity.update(sev)
         usage = published.get("usage") if analysed else None
-        cost = _cost(usage)
+        cost = _cost(usage, published.get("provider"))
         if analysed and (not usage or usage.get("input_tokens") is None):
             usage_known = False
         rems = remediations.get(video["video_id"], [])

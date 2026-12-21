@@ -15,8 +15,8 @@ const STEPS: ReadonlyArray<{ n: string; title: string; body: string; state: stri
     {
       n: "02",
       title: "Analyze",
-      body: "Frames are sampled once per second and each is examined by Amazon Nova Pro through Amazon Bedrock.",
-      state: "Built · not yet run on live AWS",
+      body: "Frames are sampled and each is examined by a vision-language model: an open-weight model on your own hardware by default, or Amazon Nova through Amazon Bedrock.",
+      state: "Built · local model verified · Nova not yet run on live AWS",
       tone: "warning",
     },
     {

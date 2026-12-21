@@ -1,6 +1,13 @@
-"""Frame inference adapters (upgrade Phase 3).
+"""Frame inference adapters (upgrade Phase 3; local adapter ADR 0021).
 
-Two adapters behind one call, `analyze(image_bytes, context) -> Outcome`:
+Three adapters behind one call, `analyze(image_bytes, context) -> Outcome`:
+
+* `OllamaProvider` (default) - an open-weight vision-language model on the
+  local Ollama runtime: genuine inference at no per-call cost. Its output goes
+  through the same parser and validation as Nova's. Provider quirks stay
+  here: Qwen-family models ground boxes as `[x1, y1, x2, y2]` whatever the
+  prompt asks (measured, ADR 0021), so this adapter asks for that native form
+  under its own key and converts it to the shared `[ymin, xmin, ymax, xmax]`.
 
 * `BedrockNovaProvider` - Amazon Nova through Bedrock **Converse**. Converse is
   typed end to end in botocore (verified against botocore 1.43.127): the
@@ -420,11 +427,208 @@ class FixtureProvider:
         return outcome
 
 
+# ---------------------------------------------------------------------------
+# Ollama (local open-weight vision-language model, ADR 0021)
+# ---------------------------------------------------------------------------
+
+_BOX_RULES = (
+    ("bounding_box uses coordinates normalized to 0-1000, in the order\n"
+     "   [ymin, xmin, ymax, xmax].",
+     "bbox_2d is [x1, y1, x2, y2]: the top-left and bottom-right corners of\n"
+     "   the region, normalized to 0-1000."),
+    ('"bounding_box": [ymin, xmin, ymax, xmax]', '"bbox_2d": [x1, y1, x2, y2]'),
+    ("Omit bounding_box entirely", "Omit bbox_2d entirely"),
+)
+
+
+def native_box_prompt(system: str) -> str:
+    """The shared instructions with the box described in the model's native
+    grounding form. Raises if a prompt changed and the rewrite no longer
+    applies, rather than silently asking for the wrong order."""
+    for old, new in _BOX_RULES[:2]:
+        if old not in system:
+            raise ValueError("the prompt's box wording changed; update _BOX_RULES")
+        system = system.replace(old, new)
+    return system.replace(*_BOX_RULES[2])
+
+
+def response_schema(policy=None) -> dict:
+    """JSON schema passed to Ollama as `format`, constraining decoding. The
+    parser still validates everything: a schema is not a guarantee."""
+    violation = {
+        "type": "object",
+        "properties": {
+            "category": {"type": "string"},
+            "description": {"type": "string"},
+            "risk_level": {"type": "string", "enum": ["high", "medium", "low"]},
+            "confidence": {"type": "number"},
+            "bbox_2d": {"type": "array", "items": {"type": "integer"},
+                        "minItems": 4, "maxItems": 4},
+        },
+        "required": ["category", "description", "risk_level"],
+    }
+    schema = {
+        "type": "object",
+        "properties": {
+            "scene_description": {"type": "string"},
+            "violations": {"type": "array", "items": violation},
+            "recommendation": {"type": "string"},
+        },
+        "required": ["scene_description", "violations", "recommendation"],
+    }
+    if policy is None:
+        import detections
+
+        violation["properties"]["category"]["enum"] = sorted(detections.BASELINE_CATEGORIES)
+        return schema
+    if policy.prohibited:
+        violation["properties"]["rule_id"] = {"type": "string", "enum": sorted(policy.prohibited)}
+        violation["required"] = ["rule_id", *violation["required"]]
+        violation["properties"]["category"]["enum"] = sorted(set(policy.prohibited.values()))
+    else:
+        schema["properties"]["violations"]["maxItems"] = 0
+    schema["properties"]["required_observed"] = {
+        "type": "array", "items": {"type": "string", "enum": sorted(policy.required)}
+    } if policy.required else {"type": "array", "maxItems": 0}
+    schema["required"].append("required_observed")
+    return schema
+
+
+def to_shared_boxes(text: str) -> str:
+    """Rewrite each violation's native `bbox_2d` [x1, y1, x2, y2] as the
+    shared `bounding_box` [ymin, xmin, ymax, xmax]. Anything malformed is
+    passed through untouched for the parser to reject; nothing is invented."""
+    try:
+        payload = json.loads(text)
+    except ValueError:
+        return text
+    items = payload.get("violations") if isinstance(payload, dict) else None
+    for item in items if isinstance(items, list) else []:
+        if not isinstance(item, dict) or "bbox_2d" not in item:
+            continue
+        box = item.pop("bbox_2d")
+        if isinstance(box, list) and len(box) == 4:
+            x1, y1, x2, y2 = box
+            item["bounding_box"] = [y1, x1, y2, x2]
+    return json.dumps(payload)
+
+
+def downscale_jpeg(image_bytes: bytes, max_edge: int) -> bytes:
+    """Bound the image tokens: re-encode at most `max_edge` on the long side."""
+    import cv2
+    import numpy as np
+
+    image = cv2.imdecode(np.frombuffer(image_bytes, np.uint8), cv2.IMREAD_COLOR)
+    if image is None:
+        raise ValueError("undecodable frame")
+    height, width = image.shape[:2]
+    scale = max_edge / max(height, width)
+    if scale >= 1:
+        return image_bytes
+    image = cv2.resize(image, (max(1, round(width * scale)), max(1, round(height * scale))),
+                       interpolation=cv2.INTER_AREA)
+    ok, encoded = cv2.imencode(".jpg", image, [cv2.IMWRITE_JPEG_QUALITY, 90])
+    if not ok:  # pragma: no cover - imencode of a decoded image
+        raise ValueError("re-encode failed")
+    return encoded.tobytes()
+
+
+class OllamaProvider:
+    """A local open-weight VLM through Ollama. Real inference; no billing.
+
+    `model_id` is `name@digest12` from the runtime, so a stored result names
+    the exact weights. Token counts are real and reported as usage, but cost
+    is "local" (no per-token charge), never priced at Bedrock rates.
+    """
+
+    name = "ollama"
+    ATTEMPTS = 2  # one retry for a transient runtime failure (e.g. a reload)
+
+    def __init__(self, model: str | None = None, *, chat=None, sleep=time.sleep):
+        import local_llm
+
+        self._model = model
+        self._chat = chat or local_llm.chat
+        self._sleep = sleep
+
+    @property
+    def model(self) -> str:
+        return self._model or config.load_local_vision_model()
+
+    @property
+    def model_id(self) -> str:
+        import local_llm
+
+        try:
+            return local_llm.model_identity(self.model)
+        except local_llm.LocalModelError:
+            return self.model
+
+    def analyze(self, image_bytes: bytes, context: FrameContext) -> Outcome:
+        import base64
+
+        import brand_policy
+        import local_llm
+
+        outcome = Outcome(analysis=failed_analysis("NOT_ATTEMPTED"),
+                          provider=self.name, model_id=self.model_id)
+        try:
+            image = downscale_jpeg(image_bytes, config.load_local_vision_max_edge())
+        except ValueError:
+            outcome.analysis = failed_analysis("UNREADABLE_FRAME")
+            outcome.failure_code = "UNREADABLE_FRAME"
+            return outcome
+        policy = context.policy
+        system = policy.system_prompt if policy is not None else SYSTEM_PROMPT
+        instruction = brand_policy.USER_INSTRUCTION if policy is not None else USER_INSTRUCTION
+        messages = [
+            {"role": "system", "content": native_box_prompt(system)},
+            {"role": "user", "content": instruction,
+             "images": [base64.b64encode(image).decode("ascii")]},
+        ]
+        for attempt in range(1, self.ATTEMPTS + 1):
+            outcome.calls += 1
+            try:
+                response = self._chat(messages, model=self.model, format=response_schema(policy),
+                                      max_tokens=config.load_bedrock_max_output_tokens())
+            except local_llm.LocalModelError as exc:
+                if exc.retryable and attempt < self.ATTEMPTS:
+                    logger.warning("Local model %s on attempt %d/%d", exc.code, attempt, self.ATTEMPTS)
+                    self._sleep(_backoff_seconds(attempt))
+                    continue
+                outcome.calls_without_usage += 1
+                outcome.analysis = failed_analysis(exc.code)
+                outcome.failure_code = exc.code
+                outcome.retryable = exc.retryable
+                return outcome
+            if response.get("prompt_eval_count") is not None or response.get("eval_count") is not None:
+                outcome.input_tokens = int(outcome.input_tokens or 0) + int(response.get("prompt_eval_count") or 0)
+                outcome.output_tokens = int(outcome.output_tokens or 0) + int(response.get("eval_count") or 0)
+            outcome.stop_reason = response.get("done_reason")
+            outcome.extra["inference_seconds"] = round((response.get("total_duration") or 0) / 1e9, 2)
+            if outcome.stop_reason == "length":
+                outcome.analysis = failed_analysis("TRUNCATED")
+                outcome.failure_code = "TRUNCATED"
+                return outcome
+            try:
+                text = to_shared_boxes(response["message"].get("content") or "")
+                outcome.analysis = parse_frame_analysis(text, policy=policy)
+            except AnalysisParseError as exc:
+                logger.warning("Unusable local model response: %s", exc)
+                outcome.analysis = failed_analysis("MALFORMED_RESPONSE")
+                outcome.failure_code = "MALFORMED_RESPONSE"
+            return outcome
+        return outcome  # pragma: no cover - the loop always returns
+
+
 def get_provider():
     """The configured adapter. Config refuses `fixture` in production."""
-    if config.load_analysis_provider() == "fixture":
+    chosen = config.load_analysis_provider()
+    if chosen == "fixture":
         return FixtureProvider()
-    return BedrockNovaProvider()
+    if chosen == "bedrock":
+        return BedrockNovaProvider()
+    return OllamaProvider()
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -444,10 +648,13 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("image")
     parser.add_argument("--bedrock", action="store_true",
                         help="make one real, billed Amazon Nova request")
+    parser.add_argument("--local", action="store_true",
+                        help="run the local Ollama model (free, ADR 0021)")
     args = parser.parse_args(argv)
     with open(args.image, "rb") as handle:
         data = handle.read()
-    provider = BedrockNovaProvider() if args.bedrock else FixtureProvider("standard", 0)
+    provider = (BedrockNovaProvider() if args.bedrock else
+                OllamaProvider() if args.local else FixtureProvider("standard", 0))
     outcome = provider.analyze(data, FrameContext("cli", 1, 1, 0.0, hint=args.image))
     print(json.dumps({
         "provider": outcome.provider,
@@ -472,6 +679,7 @@ __all__ = (
     "FIXTURE_MODEL_ID",
     "FixtureProvider",
     "FrameContext",
+    "OllamaProvider",
     "Outcome",
     "build_converse_request",
     "get_provider",

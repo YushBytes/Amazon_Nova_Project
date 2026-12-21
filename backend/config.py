@@ -978,27 +978,91 @@ def load_login_failures_per_account() -> str:
 # Upgrade Phase 3: uploads, processing limits, analysis provider
 # ---------------------------------------------------------------------------
 
-ANALYSIS_PROVIDERS = frozenset({"bedrock", "fixture"})
+ANALYSIS_PROVIDERS = frozenset({"ollama", "bedrock", "fixture"})
 
 
 def load_analysis_provider() -> str:
     """Which inference adapter analyses frames.
 
-    'bedrock' (default) calls Amazon Nova through Bedrock Converse. 'fixture'
-    replays scripted, Nova-shaped responses through the real parser so the
-    pipeline can be exercised without AWS - its output is labelled
-    "Test provider - not Amazon Nova" everywhere it is shown, and it is
+    'ollama' (default, ADR 0021) runs an open-weight vision-language model on
+    this host or a private-network Ollama runtime - real inference, $0, no
+    data leaves the network. 'bedrock' calls Amazon Nova through Bedrock
+    Converse and is BILLED per frame, so it is never a default: an operator
+    opts in by name. 'fixture' replays scripted, Nova-shaped responses through
+    the real parser so the pipeline can be exercised without a model - its
+    output is labelled "Test provider" everywhere it is shown, and it is
     REFUSED in production so it can never stand in for real analysis.
     """
-    raw = (os.getenv("ANALYSIS_PROVIDER") or "bedrock").strip().lower()
+    raw = (os.getenv("ANALYSIS_PROVIDER") or "ollama").strip().lower()
     if raw not in ANALYSIS_PROVIDERS:
-        raise ConfigurationError("ANALYSIS_PROVIDER must be 'bedrock' or 'fixture'.")
+        raise ConfigurationError(
+            "ANALYSIS_PROVIDER must be 'ollama', 'bedrock' or 'fixture'."
+        )
     if raw == "fixture" and is_production():
         raise ConfigurationError(
             "ANALYSIS_PROVIDER=fixture is refused in production: it produces "
             "scripted test findings, not Amazon Nova analysis."
         )
     return raw
+
+
+DEFAULT_OLLAMA_URL = "http://127.0.0.1:11434"
+DEFAULT_LOCAL_VISION_MODEL = "qwen3.5:4b"
+
+
+def load_ollama_url() -> str:
+    """The Ollama runtime (ADR 0021). Must be loopback, a private address or a
+    single-label service name (e.g. `ollama` in Compose): frames, documents and
+    prompts are sent there, and a local mode must never ship them to a public
+    host by a typo. `OLLAMA_ALLOW_REMOTE=true` is the explicit override."""
+    import ipaddress
+    from urllib.parse import urlsplit
+
+    raw = (os.getenv("OLLAMA_URL") or DEFAULT_OLLAMA_URL).strip().rstrip("/")
+    parts = urlsplit(raw)
+    if parts.scheme not in {"http", "https"} or not parts.hostname or parts.path not in {"", "/"}:
+        raise ConfigurationError("OLLAMA_URL must be an http(s) origin such as http://127.0.0.1:11434.")
+    if parts.username or parts.password or parts.query or parts.fragment:
+        raise ConfigurationError("OLLAMA_URL must not carry credentials, a query or a fragment.")
+    host = parts.hostname
+    try:
+        address = ipaddress.ip_address(host)
+        private = address.is_loopback or address.is_private or address.is_link_local
+    except ValueError:
+        private = host == "localhost" or "." not in host or host == "host.docker.internal"
+    if not private and not _bool_env("OLLAMA_ALLOW_REMOTE", False):
+        raise ConfigurationError(
+            "OLLAMA_URL points at a public host; local mode keeps data on your "
+            "network. Set OLLAMA_ALLOW_REMOTE=true only if that is intended."
+        )
+    return raw
+
+
+def _model_name(name: str, default: str) -> str:
+    raw = (os.getenv(name) or default).strip()
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._/-]{0,99}(:[A-Za-z0-9._-]{1,60})?", raw):
+        raise ConfigurationError(f"{name} must be an Ollama model name such as {default}.")
+    return raw
+
+
+def load_local_vision_model() -> str:
+    return _model_name("LOCAL_VISION_MODEL", DEFAULT_LOCAL_VISION_MODEL)
+
+
+def load_local_llm_model() -> str:
+    """The text model for agent planning; defaults to the vision model, which
+    is also tool-capable, so one download serves both."""
+    return _model_name("LOCAL_LLM_MODEL", load_local_vision_model())
+
+
+def load_local_model_timeout_seconds() -> int:
+    """Per request. A CPU-bound model also queues behind concurrent frames."""
+    return min(_int_env("LOCAL_MODEL_TIMEOUT_SECONDS", 600), 3600)
+
+
+def load_local_vision_max_edge() -> int:
+    """Longest edge sent to the local model; image tokens grow with area."""
+    return max(256, min(_int_env("LOCAL_VISION_MAX_EDGE", 896), 2048))
 
 
 EMBEDDING_PROVIDERS = frozenset({"none", "local"})

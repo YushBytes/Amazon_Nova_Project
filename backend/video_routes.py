@@ -109,7 +109,8 @@ class JobView(BaseModel):
 
 
 class CostView(BaseModel):
-    basis: Literal["operator_prices", "unknown"]
+    # "local": a local model (ADR 0021) - real tokens, no per-call charge.
+    basis: Literal["operator_prices", "local", "unknown"]
     estimated_usd: float | None = None
 
 
@@ -373,7 +374,9 @@ def _api_base() -> str:
     return os.getenv("API_URL", "http://localhost:8000").rstrip("/")
 
 
-def _cost(usage: dict | None) -> CostView:
+def _cost(usage: dict | None, provider: str | None = None) -> CostView:
+    if provider == "ollama" and usage:
+        return CostView(basis="local", estimated_usd=0.0)
     settings = get_settings()
     prices = (settings.bedrock_price_input_per_1k, settings.bedrock_price_output_per_1k)
     if (
@@ -385,7 +388,7 @@ def _cost(usage: dict | None) -> CostView:
     return CostView(basis="operator_prices", estimated_usd=round(estimate, 6))
 
 
-def _usage_view(usage: dict | None) -> UsageView | None:
+def _usage_view(usage: dict | None, provider: str | None = None) -> UsageView | None:
     if not usage:
         return None
     return UsageView(
@@ -394,7 +397,7 @@ def _usage_view(usage: dict | None) -> UsageView | None:
         input_tokens=usage.get("input_tokens"),
         output_tokens=usage.get("output_tokens"),
         reused_frames=int(usage.get("reused_frames") or 0),
-        cost=_cost(usage),
+        cost=_cost(usage, provider),
     )
 
 
@@ -455,7 +458,7 @@ def _result_view(record: dict) -> ResultView | None:
         frames_truncated=bool(published.get("frames_truncated")),
         sample_fps=published.get("sample_fps"),
         detections=int(published.get("detections") or 0),
-        usage=_usage_view(published.get("usage")),
+        usage=_usage_view(published.get("usage"), published.get("provider")),
         policy=ResultPolicyView(**published["policy"]) if published.get("policy") else None,
         sampling=SamplingView(**published["sampling"]) if published.get("sampling") else None,
         audio=AudioView(**published["audio"]) if published.get("audio") else None,

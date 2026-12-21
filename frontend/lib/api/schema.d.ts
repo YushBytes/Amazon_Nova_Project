@@ -120,7 +120,7 @@ export interface CostEstimate {
 }
 
 export interface CostView {
-  basis: "operator_prices" | "unknown";
+  basis: "operator_prices" | "local" | "unknown";
   estimated_usd?: number | null;
 }
 
