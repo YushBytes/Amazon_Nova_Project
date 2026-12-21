@@ -51,6 +51,10 @@ os.environ.setdefault(
     "JWT_SECRET_KEY", "pytest-only-synthetic-signing-key-0123456789abcdef"
 )
 os.environ.setdefault("NOVAFLOW_ENV", "development")
+# Keyword retrieval unless a test opts in: the real-model tests
+# (test_embeddings_model.py) enable it explicitly, so no other test downloads
+# or loads the embedding model.
+os.environ.setdefault("EMBEDDING_PROVIDER", "none")
 
 import pytest  # noqa: E402  (import after sys.path/env setup, intentionally)
 

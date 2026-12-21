@@ -118,6 +118,7 @@ describe("project knowledge", () => {
             query: "competitor cans",
             abstained: false,
             min_score: 1.2,
+            retrieval: "keyword",
             items: [
               {
                 document_id: DOC,
@@ -134,7 +135,13 @@ describe("project knowledge", () => {
         },
         [`GET /projects/${PID}/knowledge/search?q=revenue&k=5`]: {
           status: 200,
-          body: { query: "revenue", abstained: true, min_score: 1.2, items: [] },
+          body: {
+            query: "revenue",
+            abstained: true,
+            min_score: 1.2,
+            retrieval: "keyword",
+            items: [],
+          },
         },
       },
       <ProjectKnowledge projectId={PID} />,
@@ -151,6 +158,55 @@ describe("project knowledge", () => {
     await userEvent.type(field, "revenue");
     await userEvent.click(screen.getByRole("button", { name: "Search" }));
     expect(await screen.findByText(/relevant enough to cite/)).toBeInTheDocument();
+  });
+
+  it("says when a passage matched by meaning, and never shows similarity as a percentage", async () => {
+    signedIn(
+      {
+        [`GET /projects/${PID}/documents`]: {
+          status: 200,
+          body: {
+            items: [doc({ embedding_model: "BAAI/bge-small-en-v1.5@aa8f8b0" })],
+            max_documents: 50,
+          },
+        },
+        [`GET /projects/${PID}/knowledge/search?q=beer+near+our+drink&k=5`]: {
+          status: 200,
+          body: {
+            query: "beer near our drink",
+            abstained: false,
+            min_score: 1.2,
+            retrieval: "hybrid",
+            min_similarity: 0.58,
+            items: [
+              {
+                document_id: DOC,
+                filename: "guide.pdf",
+                version: 1,
+                page: 2,
+                start: 0,
+                end: 80,
+                text: "Do not show alcohol in any scene featuring the product.",
+                score: 0,
+                similarity: 0.6151,
+                match: "semantic",
+              },
+            ],
+          },
+        },
+      },
+      <ProjectKnowledge projectId={PID} />,
+    );
+    expect(await screen.findByText(/searchable by meaning/)).toBeInTheDocument();
+    await userEvent.type(
+      await screen.findByLabelText("What should the guidelines say about…"),
+      "beer near our drink",
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Search" }));
+    const cited = await screen.findByRole("list", { name: "Cited passages" });
+    expect(within(cited).getByText(/Matched by meaning/)).toBeInTheDocument();
+    expect(screen.getByText(/Ranked by keywords and by meaning/)).toBeInTheDocument();
+    expect(screen.queryByText(/%/)).not.toBeInTheDocument();
   });
 
   it("a legacy assignee cannot see the owner's documents", async () => {

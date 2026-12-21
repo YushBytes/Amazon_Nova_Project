@@ -33,6 +33,13 @@ export const DOCUMENT_STATE: Record<GuidelineDocument["state"], { label: string;
   failed: { label: "Failed", tone: "danger" },
 };
 
+/** How a passage matched the query (ADR 0019). Similarity is never a percentage. */
+export const MATCH_LABEL: Record<NonNullable<Passage["match"]>, string> = {
+  keyword: "Matched by keywords",
+  semantic: "Matched by meaning",
+  both: "Matched by keywords and meaning",
+};
+
 /** One cited passage: the document, the page, the exact text. */
 export function CitationQuote({ passage, projectId }: { passage: Passage; projectId: string }) {
   return (
@@ -47,6 +54,7 @@ export function CitationQuote({ passage, projectId }: { passage: Passage; projec
         >
           {passage.filename}, page {passage.page}
         </Link>
+        {passage.match ? ` · ${MATCH_LABEL[passage.match]}` : null}
       </figcaption>
     </figure>
   );
@@ -124,7 +132,7 @@ function DocumentRow({ doc, project }: { doc: GuidelineDocument; project: Projec
         <p className="type-small text-ink-2">
           {formatBytes(doc.size_bytes)}
           {doc.state === "indexed"
-            ? ` · ${doc.pages ?? 0} pages${doc.pages_without_text ? ` (${doc.pages_without_text} without text)` : ""} · ${doc.suggestions?.length ?? 0} suggested rules`
+            ? ` · ${doc.pages ?? 0} pages${doc.pages_without_text ? ` (${doc.pages_without_text} without text)` : ""} · ${doc.suggestions?.length ?? 0} suggested rules · ${doc.embedding_model ? "searchable by meaning" : "keyword search only"}`
             : ""}
           {` · added ${formatDateTime(doc.created_at)}`}
         </p>
@@ -162,6 +170,11 @@ function DocumentRow({ doc, project }: { doc: GuidelineDocument; project: Projec
     </li>
   );
 }
+
+const RETRIEVAL_LABEL: Record<"hybrid" | "keyword", string> = {
+  hybrid: "Ranked by keywords and by meaning, using an embedding model that runs on this server.",
+  keyword: "Ranked by keywords only. Search by meaning is off, or no document is indexed for it.",
+};
 
 function SearchPreview({ project }: { project: Project }) {
   const [draft, setDraft] = useState("");
@@ -212,13 +225,16 @@ function SearchPreview({ project }: { project: Project }) {
           rather than a weak match.
         </p>
       ) : (
-        <ol aria-label="Cited passages" className="flex flex-col gap-4">
-          {result.data.items.map((p) => (
-            <li key={`${p.document_id}:${p.start}:${p.page}`}>
-              <CitationQuote passage={p} projectId={project.project_id} />
-            </li>
-          ))}
-        </ol>
+        <>
+          <p className="type-small text-muted">{RETRIEVAL_LABEL[result.data.retrieval]}</p>
+          <ol aria-label="Cited passages" className="flex flex-col gap-4">
+            {result.data.items.map((p) => (
+              <li key={`${p.document_id}:${p.start}:${p.page}`}>
+                <CitationQuote passage={p} projectId={project.project_id} />
+              </li>
+            ))}
+          </ol>
+        </>
       )}
     </section>
   );

@@ -85,7 +85,9 @@ def test_search_cites_the_page_and_abstains_without_evidence(client, alice):
     none = client.get(f"/projects/{pid}/knowledge/search",
                       params={"q": "quarterly revenue forecast"}, headers=alice).json()
     assert none == {"query": "quarterly revenue forecast", "abstained": True, "items": [],
-                    "min_score": none["min_score"]}
+                    "min_score": none["min_score"], "retrieval": "keyword",
+                    "min_similarity": None}
+    assert hit["retrieval"] == "keyword" and hit["items"][0]["match"] == "keyword"
 
 
 def test_retrieval_never_crosses_tenants_or_projects(client, alice, mallory):

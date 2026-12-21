@@ -14,6 +14,7 @@ Owner-only, project-scoped. A project or document the caller does not own is
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import logging
 from datetime import datetime
@@ -26,6 +27,7 @@ from pymongo.errors import DuplicateKeyError, PyMongoError
 import document_ingest
 import document_repo
 import documents
+import embeddings
 import projects
 import video_routes
 from api_errors import ApiError
@@ -53,6 +55,9 @@ class DocumentView(BaseModel):
     pages: int | None = None
     pages_without_text: int | None = None
     chunk_count: int | None = None
+    # The embedding model its chunks were indexed with; None means
+    # keyword-searchable only (reindex once semantic retrieval is available).
+    embedding_model: str | None = None
     suggestions: list[SuggestionView] = []
     created_at: datetime
     updated_at: datetime
@@ -75,6 +80,10 @@ class PassageView(BaseModel):
     score: float | None = None
     # The supporting sentence, for search results and citations.
     excerpt: str | None = None
+    # Cosine similarity with the query (ADR 0019); None when not compared.
+    # Not a probability: never shown as a percentage.
+    similarity: float | None = None
+    match: Literal["keyword", "semantic", "both"] | None = None
 
 
 class PassagePage(BaseModel):
@@ -90,6 +99,11 @@ class SearchResult(BaseModel):
     abstained: bool
     items: list[PassageView]
     min_score: float
+    # "hybrid": keyword ranking fused with local embedding similarity.
+    # "keyword": BM25 only (semantic retrieval off or unavailable, or no
+    # document embedded by the current model).
+    retrieval: Literal["hybrid", "keyword"]
+    min_similarity: float | None = None
 
 
 def _view(doc: dict) -> DocumentView:
@@ -98,6 +112,7 @@ def _view(doc: dict) -> DocumentView:
         filename=doc["filename"], size_bytes=doc["size_bytes"], state=doc["state"],
         version=int(doc.get("version") or 0), error=doc.get("error"), pages=doc.get("pages"),
         pages_without_text=doc.get("pages_without_text"), chunk_count=doc.get("chunk_count"),
+        embedding_model=doc.get("embedding_model"),
         suggestions=[SuggestionView(**s) for s in doc.get("suggestions") or []],
         created_at=projects._utc(doc["created_at"]), updated_at=projects._utc(doc["updated_at"]),
         indexed_at=projects._utc(doc.get("indexed_at")),
@@ -283,17 +298,74 @@ async def delete_document(project_id: str, document_id: str,
         source_store.delete_key(doc.get("s3_bucket"), doc.get("s3_key"))
 
 
+MAX_EXCERPT_SENTENCES = 40
+
+
+def _semantic_scores(query: str, candidates: list[dict]) -> dict[int, float]:
+    """Cosine similarity of the query with every chunk embedded by this model."""
+    positions = [i for i, c in enumerate(candidates)
+                 if c.get("embedding") and c.get("embedding_model") == embeddings.MODEL_ID]
+    if not positions:
+        return {}
+    q = embeddings.embed_query(query)
+    sims = embeddings.similarities(q, [candidates[i]["embedding"] for i in positions])
+    return dict(zip(positions, sims))
+
+
+def _semantic_excerpts(query: str, hits: list[dict]) -> None:
+    """For a passage matched by meaning alone, cite its closest SENTENCE.
+
+    The keyword excerpt picks the sentence sharing the most query words, and a
+    semantic match by definition may share none, so it would cite an arbitrary
+    sentence. Bounded: top_k passages x MAX_EXCERPT_SENTENCES.
+    """
+    q = None
+    for hit in hits:
+        if hit.get("match") != "semantic":
+            continue
+        parts = documents.sentences(hit.get("text") or "")[:MAX_EXCERPT_SENTENCES]
+        if len(parts) < 2:
+            continue
+        q = q or embeddings.embed_query(query)
+        sims = embeddings.similarities(q, embeddings.embed_passages(parts))
+        hit["excerpt"] = documents.clip(parts[max(range(len(parts)), key=sims.__getitem__)])
+
+
+async def search_with_mode(owner: str, project_id: str, query: str,
+                           top_k: int = 5) -> tuple[list[dict], str]:
+    """Ranked passages and the retrieval actually used: "hybrid" or "keyword".
+
+    "hybrid" only when the query was embedded AND at least one candidate chunk
+    carries a vector from the same model. A model failure degrades to keyword
+    ranking rather than failing the search.
+    """
+    candidates = await document_repo.candidate_chunks(owner, project_id)
+    similarity: dict[int, float] = {}
+    if candidates and embeddings.enabled():
+        try:
+            similarity = await asyncio.to_thread(_semantic_scores, query, candidates)
+        except embeddings.EmbeddingUnavailable:
+            similarity = {}
+    hits = documents.rank(query, candidates, top_k=top_k, similarity=similarity)
+    if similarity:
+        try:
+            await asyncio.to_thread(_semantic_excerpts, query, hits)
+        except embeddings.EmbeddingUnavailable:
+            pass
+    return hits, ("hybrid" if similarity else "keyword")
+
+
 async def search(owner: str, project_id: str, query: str, top_k: int = 5) -> list[dict]:
     """Ranked passages for a query within one project (shared with the pipeline)."""
-    candidates = await document_repo.candidate_chunks(owner, project_id)
-    return documents.rank(query, candidates, top_k=top_k)
+    return (await search_with_mode(owner, project_id, query, top_k))[0]
 
 
 def passage(row: dict) -> PassageView:
     return PassageView(document_id=row["document_id"], filename=row.get("filename") or "",
                        version=int(row.get("version") or 0), page=row["page"],
                        start=row["start"], end=row["end"], text=row["text"],
-                       score=row.get("score"), excerpt=row.get("excerpt"))
+                       score=row.get("score"), excerpt=row.get("excerpt"),
+                       similarity=row.get("similarity"), match=row.get("match"))
 
 
 @router.get("/projects/{project_id}/knowledge/search", response_model=SearchResult,
@@ -304,9 +376,10 @@ async def search_knowledge(project_id: str,
                            user: dict = Depends(get_current_user)):
     await video_routes._owned_project(project_id, user, require_active=False)
     try:
-        rows = await search(user["sub"], project_id, q, k)
+        rows, mode = await search_with_mode(user["sub"], project_id, q, k)
     except PyMongoError:
         logger.exception("Knowledge search failed")
         raise _unavailable()
     return SearchResult(query=q, abstained=not rows, items=[passage(r) for r in rows],
-                        min_score=documents.MIN_SCORE)
+                        min_score=documents.MIN_SCORE, retrieval=mode,
+                        min_similarity=documents.MIN_SIMILARITY if mode == "hybrid" else None)

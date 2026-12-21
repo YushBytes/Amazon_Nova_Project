@@ -16,6 +16,14 @@ RUN apt-get update \
 COPY requirements.lock .
 RUN pip install --no-cache-dir --require-hashes -r requirements.lock
 
+# The local embedding model (ADR 0019), fetched at its pinned revision and
+# SHA-256-verified at BUILD time, so the running container never downloads
+# anything: HF_HUB_OFFLINE makes a missing or altered model fail closed
+# (keyword retrieval only) instead of reaching the network.
+COPY embeddings.py .
+RUN python -c "import embeddings; embeddings.fetch_model('/opt/hf-cache')"     && chmod -R a+rX /opt/hf-cache
+ENV EMBEDDING_CACHE_DIR=/opt/hf-cache     HF_HUB_OFFLINE=1     HF_HUB_DISABLE_TELEMETRY=1
+
 # Application code only: tests, caches and local data are excluded by
 # .dockerignore. No secret is ever copied or baked in; configuration comes from
 # the environment at run time.

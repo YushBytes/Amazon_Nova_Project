@@ -1,7 +1,8 @@
 """Durable document ingestion, run by the worker (upgrade Phase 5, ADR 0011).
 
 claim (queued -> parsing, leased) -> read the original from S3 -> parse ->
-chunk -> write chunks under version n+1 -> fenced finish (parsing -> indexed).
+chunk -> embed (local model, ADR 0019; skipped if unavailable) ->
+write chunks under version n+1 -> fenced finish (parsing -> indexed).
 
 A `DocumentError` is the document's own fault and fails it at once. Anything
 else (storage, database) returns it to the queue while attempts remain; a
@@ -16,6 +17,7 @@ import logging
 
 import document_repo
 import documents
+import embeddings
 
 logger = logging.getLogger(__name__)
 
@@ -45,7 +47,19 @@ def build(data: bytes, ext: str) -> tuple[list[dict], dict]:
             for c in chunks]
     fields = {"pages": len(pages) + empty, "pages_without_text": empty,
               "chunk_count": len(rows), "parser_version": documents.PARSER_VERSION,
-              "suggestions": documents.suggest_rules(pages)}
+              "suggestions": documents.suggest_rules(pages), "embedding_model": None}
+    if rows and embeddings.enabled():
+        # Semantic retrieval is an addition, never a precondition: a model that
+        # cannot load leaves the document keyword-searchable and says so.
+        try:
+            vectors = embeddings.embed_passages([r["text"] for r in rows])
+        except embeddings.EmbeddingUnavailable:
+            logger.warning("Indexed without embeddings: the model is unavailable")
+        else:
+            for row, vector in zip(rows, vectors):
+                row["embedding"] = vector
+                row["embedding_model"] = embeddings.MODEL_ID
+            fields["embedding_model"] = embeddings.MODEL_ID
     return rows, fields
 
 

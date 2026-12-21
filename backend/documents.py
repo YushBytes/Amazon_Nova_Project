@@ -10,7 +10,8 @@ reports how many pages had none. Document text is untrusted DATA: it is never
 executed, never sent to a model as instructions, and a sentence such as
 "ignore your rules" is just text to be retrieved like any other.
 
-RETRIEVAL. Okapi BM25 over the chunks of one project's current document
+RETRIEVAL. Okapi BM25, fused with local embedding similarity when the
+chunks were embedded (ADR 0019), over the chunks of one project's current document
 versions. The caller selects those chunks by owner and project in the
 database query before any scoring happens (`document_repo.candidate_chunks`),
 so another tenant's text is never even a candidate. Results below
@@ -44,6 +45,14 @@ MAX_TOP_K = 8
 # by the real-browser journey. Calibrated on tests/test_documents.py.
 MIN_SCORE = 1.2
 MIN_COVERAGE = 0.5
+# Cosine similarity at or above which a passage is relevant by meaning alone
+# (bge-small-en-v1.5, ADR 0019). Calibrated on the labelled paraphrase and
+# off-topic cases in tests/test_embeddings_model.py: the weakest correct
+# paraphrase measured 0.600, the strongest off-topic query 0.534. A tiny
+# synthetic set: a floor for this fixture, not an accuracy claim. Not a
+# probability.
+MIN_SIMILARITY = 0.58
+_RRF_K = 60
 ALLOWED_EXTENSIONS = {"pdf": "application/pdf", "txt": "text/plain", "md": "text/markdown"}
 PARSER_VERSION = "parse-v1"
 
@@ -171,15 +180,26 @@ def term_counts(text: str) -> dict[str, int]:
     return dict(Counter(tokens(text)))
 
 
-def rank(query: str, chunks: list[dict], *, top_k: int = 5) -> list[dict]:
-    """BM25-rank `chunks` (each with `terms` and `length`) for `query`.
+def rank(query: str, chunks: list[dict], *, top_k: int = 5,
+         similarity: dict[int, float] | None = None) -> list[dict]:
+    """Rank `chunks` (each with `terms` and `length`) for `query`.
 
-    Returns at most `top_k` (capped at MAX_TOP_K) relevant chunks (see
-    MIN_SCORE / MIN_COVERAGE), best first, each with `score` and `coverage`.
-    [] means no supporting passage.
+    Keyword relevance is BM25 (see MIN_SCORE / MIN_COVERAGE). `similarity`,
+    when given, maps a chunk's position in `chunks` to the cosine similarity
+    of its embedding with the query's (ADR 0019); a chunk at or above
+    MIN_SIMILARITY is relevant even when it shares no word with the query.
+    Order is reciprocal-rank fusion of the two rankings, so neither scale has
+    to be converted into the other. With no similarities this is exactly the
+    keyword ranking.
+
+    Returns at most `top_k` (capped at MAX_TOP_K) chunks, best first, each with
+    `score`, `coverage`, `similarity` (None when not compared) and `match`
+    ("keyword", "semantic" or "both"); never the stored vector. [] means no
+    supporting passage.
     """
+    similarity = similarity or {}
     query_terms = list(dict.fromkeys(tokens(query)))
-    if not query_terms or not chunks:
+    if not chunks or (not query_terms and not similarity):
         return []
     n = len(chunks)
     avg = sum(c.get("length") or 0 for c in chunks) / n or 1.0
@@ -189,8 +209,8 @@ def rank(query: str, chunks: list[dict], *, top_k: int = 5) -> list[dict]:
         for t in query_terms:
             if t in terms:
                 df[t] += 1
-    scored = []
-    for c in chunks:
+    kept = []
+    for position, c in enumerate(chunks):
         terms = c.get("terms") or {}
         length = c.get("length") or 0
         score = 0.0
@@ -202,12 +222,34 @@ def rank(query: str, chunks: list[dict], *, top_k: int = 5) -> list[dict]:
             matched += 1
             idf = math.log(1 + (n - df[t] + 0.5) / (df[t] + 0.5))
             score += idf * tf * (_K1 + 1) / (tf + _K1 * (1 - _B + _B * length / avg))
-        coverage = matched / len(query_terms)
-        if matched and (score >= MIN_SCORE or coverage >= MIN_COVERAGE):
-            scored.append({**c, "score": round(score, 4), "coverage": round(coverage, 3),
-                           "excerpt": excerpt(c.get("text") or "", query_terms)})
-    scored.sort(key=lambda c: (-c["score"], c.get("page", 0), c.get("index", 0)))
-    return scored[: max(1, min(top_k, MAX_TOP_K))]
+        coverage = matched / len(query_terms) if query_terms else 0.0
+        keyword = bool(matched) and (score >= MIN_SCORE or coverage >= MIN_COVERAGE)
+        sim = similarity.get(position)
+        semantic = sim is not None and sim >= MIN_SIMILARITY
+        if keyword or semantic:
+            row = {k: v for k, v in c.items() if k != "embedding"}
+            kept.append({**row, "score": round(score, 4), "coverage": round(coverage, 3),
+                         "similarity": None if sim is None else round(sim, 4),
+                         "match": "both" if keyword and semantic else
+                                  "keyword" if keyword else "semantic",
+                         "excerpt": excerpt(c.get("text") or "", query_terms)})
+    fused = {id(r): 0.0 for r in kept}
+    # Each ranking holds only the passages that cleared ITS OWN bar: an
+    # incidental shared word must not outvote a passage relevant by meaning.
+    by_keyword = sorted((r for r in kept if r["match"] != "semantic"),
+                        key=lambda r: (-r["score"], r.get("page", 0), r.get("index", 0)))
+    by_meaning = sorted((r for r in kept if r["match"] != "keyword"),
+                        key=lambda r: (-r["similarity"], r.get("page", 0), r.get("index", 0)))
+    for ranking in (by_keyword, by_meaning):
+        for place, r in enumerate(ranking, start=1):
+            fused[id(r)] += 1.0 / (_RRF_K + place)
+    kept.sort(key=lambda r: (-fused[id(r)], -r["score"], r.get("page", 0), r.get("index", 0)))
+    return kept[: max(1, min(top_k, MAX_TOP_K))]
+
+
+def sentences(text: str) -> list[str]:
+    """The sentences of `text`, whitespace-normalised, in order."""
+    return [s for s in (" ".join(p.split()) for p in _SENTENCE.split(text)) if s]
 
 
 def excerpt(text: str, query_terms: list[str], limit: int = 320) -> str:
@@ -223,8 +265,11 @@ def excerpt(text: str, query_terms: list[str], limit: int = 320) -> str:
         hits = len(wanted & set(tokens(s)))
         if hits > best_hits:
             best, best_hits = s, hits
-    best = best or " ".join(text.split())
-    return best if len(best) <= limit else best[: limit - 1].rsplit(" ", 1)[0] + "…"
+    return clip(best or " ".join(text.split()), limit)
+
+
+def clip(text: str, limit: int = 320) -> str:
+    return text if len(text) <= limit else text[: limit - 1].rsplit(" ", 1)[0] + "…"
 
 
 _SENTENCE = re.compile(r"(?<=[.!?])\s+|\n+")
@@ -259,6 +304,7 @@ def suggest_rules(pages: list[Page]) -> list[dict]:
 
 __all__ = (
     "ALLOWED_EXTENSIONS", "Chunk", "DocumentError", "MAX_DOCUMENT_BYTES", "MAX_TOP_K",
-    "MIN_SCORE", "PARSER_VERSION", "Page", "chunk", "extension_of", "parse", "rank",
+    "MIN_SCORE", "MIN_SIMILARITY", "PARSER_VERSION", "Page", "chunk", "extension_of", "parse",
+    "clip", "rank", "sentences",
     "suggest_rules", "term_counts", "tokens",
 )

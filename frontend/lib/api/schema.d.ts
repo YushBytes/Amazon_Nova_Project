@@ -151,6 +151,7 @@ export interface DocumentView {
   pages?: number | null;
   pages_without_text?: number | null;
   chunk_count?: number | null;
+  embedding_model?: string | null;
   suggestions?: Array<SuggestionView>;
   created_at: string;
   updated_at: string;
@@ -349,6 +350,8 @@ export interface PassageView {
   text: string;
   score?: number | null;
   excerpt?: string | null;
+  similarity?: number | null;
+  match?: "keyword" | "semantic" | "both" | null;
 }
 
 export interface PasswordChange {
@@ -665,6 +668,8 @@ export interface SearchResult {
   abstained: boolean;
   items: Array<PassageView>;
   min_score: number;
+  retrieval: "hybrid" | "keyword";
+  min_similarity?: number | null;
 }
 
 export interface SessionResponse {

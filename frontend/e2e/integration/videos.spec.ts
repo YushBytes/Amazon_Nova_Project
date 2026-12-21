@@ -381,6 +381,9 @@ test("upgrade Phase 5: guidelines are indexed, searched, suggested and cited bes
       name: "northwind-guidelines.md, page 1",
     }),
   ).toBeVisible();
+  // The real backend embeds with the local model (ADR 0019): hybrid ranking.
+  await expect(page.getByText(/Ranked by keywords and by meaning/)).toBeVisible();
+  await expect(row.getByText(/searchable by meaning/)).toBeVisible();
   await page.getByLabel("What should the guidelines say about…").fill("quarterly revenue");
   await page.getByRole("button", { name: "Search" }).click();
   await expect(page.getByText(/relevant enough to cite/)).toBeVisible();

@@ -1001,6 +1001,32 @@ def load_analysis_provider() -> str:
     return raw
 
 
+EMBEDDING_PROVIDERS = frozenset({"none", "local"})
+
+
+def load_embedding_provider() -> str:
+    """Semantic guideline retrieval (ADR 0019): 'local' (default) or 'none'.
+
+    'local' runs an open embedding model on this host - free, no data leaves
+    it. Keyword retrieval works either way; a model that cannot be loaded
+    degrades to keyword-only and the API says so.
+    """
+    raw = (os.getenv("EMBEDDING_PROVIDER") or "local").strip().lower()
+    if raw not in EMBEDDING_PROVIDERS:
+        raise ConfigurationError("EMBEDDING_PROVIDER must be 'local' or 'none'.")
+    return raw
+
+
+def load_embedding_model_dir() -> str | None:
+    """A directory already holding the pinned model files (no download)."""
+    return (os.getenv("EMBEDDING_MODEL_DIR") or "").strip() or None
+
+
+def load_embedding_cache_dir() -> str | None:
+    """Where a downloaded model is cached (default: the Hugging Face cache)."""
+    return (os.getenv("EMBEDDING_CACHE_DIR") or "").strip() or None
+
+
 def load_s3_endpoint_url(name: str = "S3_ENDPOINT_URL") -> str | None:
     """An S3-compatible endpoint override (Moto) for development and tests.
 

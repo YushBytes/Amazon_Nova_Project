@@ -20,6 +20,7 @@ export const documentSchema = z.object({
   pages: opt(count),
   pages_without_text: opt(count),
   chunk_count: opt(count),
+  embedding_model: opt(z.string()),
   suggestions: z.optional(
     z.array(
       z.object({
@@ -49,6 +50,8 @@ export const passageSchema = z.object({
   text: z.string(),
   score: opt(z.number()),
   excerpt: opt(z.string()),
+  similarity: opt(z.number()),
+  match: opt(z.enum(["keyword", "semantic", "both"])),
 });
 
 export const passagePageSchema = z.object({
@@ -62,6 +65,8 @@ export const searchResultSchema = z.object({
   abstained: z.boolean(),
   items: z.array(passageSchema),
   min_score: z.number(),
+  retrieval: z.enum(["hybrid", "keyword"]),
+  min_similarity: opt(z.number()),
 });
 
 export type GuidelineDocument = z.infer<typeof documentSchema>;
