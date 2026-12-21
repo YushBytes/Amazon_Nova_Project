@@ -746,8 +746,10 @@ export function CorrectionPanel({
         </p>
       ) : null}
       <p className="type-small text-muted">
-        Corrections conceal the region with hard edges for the chosen time. They do not inpaint,
-        match grain or follow a moving object, and no image is generated.
+        Corrections conceal the region with hard edges for the chosen time. They do not inpaint or
+        match grain. A fixed region stays put; “Follow the object” moves it along a tracked path and
+        stops where tracking fails. A generated replacement is a new picture, not a repair of the
+        frame.
       </p>
       <InlineError message={errorText} />
     </section>

@@ -294,7 +294,7 @@ function Viewer({
         ) : null}
       </div>
       {video.playback_source === "derivative" ? (
-        <p className="type-small text-muted">
+        <p className="type-small text-viewer-muted px-3 pb-3">
           Playing a browser-compatible copy (H.264 and AAC), because{" "}
           {video.playback_note ?? "the original format is not playable in every browser"}. The
           original upload is unchanged, and every time shown here comes from it.
