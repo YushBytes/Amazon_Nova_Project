@@ -101,3 +101,34 @@ ANALYSIS_PROVIDER=ollama python evaluation.py --dataset evaluation/dataset-v2.js
 AGENT_PLANNER=local python agent_planner.py --evaluate
 python evaluation_suite.py --out ../docs/evaluation/local-engines.json
 ```
+
+## Addendum (2026-12-21): detection vs localization, and two A/B tests
+
+The Phase 9 matcher counts a right finding with a tight box as one false
+positive **and** one false negative. `evaluation_localization.py` keeps the
+questions apart:
+
+- **Semantic detection:** per frame and category, ignoring boxes.
+- **Localization:** best same-category IoU per detected truth, and whether
+  the box contains the truth's centre.
+
+Same 43 dataset-v2 test frames, one run each, raw lines in
+`docs/evaluation/localization-v2-*.jsonl`:
+
+| Variant | Semantic P / R | Boxes | Mean IoU | IoU >= 0.5 | Contains centre | Mean s/frame |
+| :-- | :-- | --: | --: | --: | --: | --: |
+| ADR 0021 box wording, 896 px | 1.00 / 1.00 (33/33) | 23 | 0.377 | 35% | 65% | 15.0 |
+| **"enclose the WHOLE object", 896 px (adopted, `local-box-v2`)** | 1.00 / 1.00 | 27 | **0.481** | **44%** | **82%** | 15.4 |
+| whole-object wording, 640 px | 1.00 / 1.00 | 30 | 0.384 | 23% | 83% | 13.5 |
+
+Conclusions:
+
+- On these clean scenes the 4B model's **semantic detection is perfect**.
+  The earlier F1 of 0.79 was the IoU coupling.
+- Asking for the whole object improves box quality (mean IoU +0.10, box
+  contains the centre +17 points) at no detection cost.
+- 640 px is 12% faster but halves the share of boxes at IoU >= 0.5, so the
+  default stays at **896 px**. Speed is not bought with accuracy.
+- Boxes are still loose (mean IoU 0.48). Localization, not recognition, is
+  the local model's limit. The adapter rewrite revision is part of the
+  reuse fingerprint, so old results are not reused under the new wording.
