@@ -36,6 +36,9 @@ paths = [
   '''(^|/)blob-report/''',
   # Compiled Python.
   '''(^|/)__pycache__/''',
+  # Local Graphify knowledge-graph cache (gitignored, never committed; CLAUDE.md
+  # 11.5). Its stat index holds file hashes the generic rule misreads.
+  '''(^|/)graphify-out/''',
 ]
 
 # `regexes` is matched against the extracted SECRET by default; the text that
@@ -58,4 +61,24 @@ regexes = [
   # Scoped to this exact expression rather than to the file, so a real secret
   # added to auth.py in future is still reported.
   '''body\.password, was_legacy=''',
+
+  # VERIFIED FALSE POSITIVES, backend/embeddings.py and backend/media_text.py
+  # (ADR 0019, ADR 0020).
+  #
+  # SHA-256 digests of PUBLIC open-model files (bge-small-en-v1.5 ONNX and
+  # Whisper base.en), pinned so a substituted download is refused. The
+  # generic-api-key rule fires because the dict keys contain "token"
+  # ("special_tokens_map.json", "tokenizer.json"). A checksum of a public file
+  # is not a credential. Allowlisted by EXACT digest, not by file, so a real
+  # secret added to either module is still reported; a new pin must be added
+  # here deliberately.
+  '''0b29c7bfc889e53b36d9dd3e686dd4300f6525110eaa98c76a5dafceb2029f53''',
+  '''13582bcf2effc85b7bf3d3f5532e686bc1c9ce86bb009d10f0ec33cbe92299dd''',
+  '''2a166925539a16005f14ff328359f9b9adb9dc4fb631bb3b227526862e93e2ef''',
+  '''51f1bd0addd6e859e42c2c8021a5e5461385bb676a649f4b269aa445449f2431''',
+  '''5d5b662e421ea9fac075174bb0688ee0d9431699900b90662acd44b2a350503a''',
+  '''929c5252409436dce1b38a75d1abbcb5e132d170d8e324e4e04ed915fa2d22df''',
+  '''d241a60d5e8f04cc1b2b3e9ef7a4921b27bf526d9f6050ab90f9267a1f9e5c66''',
+  '''f3bc3821e9fc76a27bae538e11ae5b677dcdd352b4600429ce7951d398569aeb''',
+  '''ff77588746d3a2595d32ab5b69ffd7b95ce2441ac57533cb66fc3eb575a115cf''',
 ]
