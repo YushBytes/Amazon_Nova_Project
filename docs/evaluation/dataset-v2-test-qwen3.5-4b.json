@@ -1,0 +1,451 @@
+{
+ "run_id": "eval_2bf241eb3cc14864",
+ "dataset_version": "dataset-v2",
+ "dataset_sha256": "a9fdd53c63a60b7be86c76b391c7d9564e8f72637b955f6540fc81632ec54c53",
+ "split": "test",
+ "matcher_version": "match-v1",
+ "iou_threshold": 0.3,
+ "provider": "ollama",
+ "is_test_provider": false,
+ "model_id": "qwen3.5:4b@d8b0f5e9760c",
+ "prompt_version": "baseline-v1",
+ "policy_version": "pol_dataset-v2@v1#1170d932e1759425",
+ "sampling_profile": "fixed",
+ "clips": 14,
+ "frames": 43,
+ "failed_frames": 0,
+ "metrics": {
+  "tp": 26,
+  "fp": 7,
+  "fn": 7,
+  "precision": 0.7879,
+  "recall": 0.7879,
+  "f1": 0.7879,
+  "precision_n": 33,
+  "recall_n": 33,
+  "precision_ci95": [
+   0.6225,
+   0.8932
+  ],
+  "recall_ci95": [
+   0.6225,
+   0.8932
+  ],
+  "events": 11,
+  "events_detected": 10,
+  "events_unsampled": 0,
+  "event_recall": 0.9091,
+  "event_recall_ci95": [
+   0.6226,
+   0.9838
+  ],
+  "unlocalized": 9,
+  "per_category": {
+   "competitor_branding": {
+    "tp": 9,
+    "fp": 6,
+    "fn": 6,
+    "precision": 0.6,
+    "recall": 0.6,
+    "f1": 0.6,
+    "precision_n": 15,
+    "recall_n": 15,
+    "precision_ci95": [
+     0.3575,
+     0.8018
+    ],
+    "recall_ci95": [
+     0.3575,
+     0.8018
+    ]
+   },
+   "unsafe_content": {
+    "tp": 8,
+    "fp": 1,
+    "fn": 1,
+    "precision": 0.8889,
+    "recall": 0.8889,
+    "f1": 0.8889,
+    "precision_n": 9,
+    "recall_n": 9,
+    "precision_ci95": [
+     0.565,
+     0.9801
+    ],
+    "recall_ci95": [
+     0.565,
+     0.9801
+    ]
+   },
+   "prohibited_activity": {
+    "tp": 9,
+    "fp": 0,
+    "fn": 0,
+    "precision": 1.0,
+    "recall": 1.0,
+    "f1": 1.0,
+    "precision_n": 9,
+    "recall_n": 9,
+    "precision_ci95": [
+     0.7008,
+     1.0
+    ],
+    "recall_ci95": [
+     0.7008,
+     1.0
+    ]
+   }
+  }
+ },
+ "per_clip": [
+  {
+   "clip": "t01",
+   "frames": 3,
+   "objects": 1,
+   "tp": 3,
+   "fp": 0,
+   "fn": 0,
+   "unlocalized": 0,
+   "events_detected": 1,
+   "events_unsampled": [],
+   "false_positives": [],
+   "false_negatives": []
+  },
+  {
+   "clip": "t02",
+   "frames": 3,
+   "objects": 0,
+   "tp": 0,
+   "fp": 0,
+   "fn": 0,
+   "unlocalized": 0,
+   "events_detected": 0,
+   "events_unsampled": [],
+   "false_positives": [],
+   "false_negatives": []
+  },
+  {
+   "clip": "t03",
+   "frames": 3,
+   "objects": 0,
+   "tp": 0,
+   "fp": 0,
+   "fn": 0,
+   "unlocalized": 0,
+   "events_detected": 0,
+   "events_unsampled": [],
+   "false_positives": [],
+   "false_negatives": []
+  },
+  {
+   "clip": "t04",
+   "frames": 3,
+   "objects": 1,
+   "tp": 3,
+   "fp": 0,
+   "fn": 0,
+   "unlocalized": 3,
+   "events_detected": 1,
+   "events_unsampled": [],
+   "false_positives": [],
+   "false_negatives": []
+  },
+  {
+   "clip": "t05",
+   "frames": 3,
+   "objects": 0,
+   "tp": 0,
+   "fp": 0,
+   "fn": 0,
+   "unlocalized": 0,
+   "events_detected": 0,
+   "events_unsampled": [],
+   "false_positives": [],
+   "false_negatives": []
+  },
+  {
+   "clip": "t06",
+   "frames": 3,
+   "objects": 1,
+   "tp": 3,
+   "fp": 0,
+   "fn": 0,
+   "unlocalized": 0,
+   "events_detected": 1,
+   "events_unsampled": [],
+   "false_positives": [],
+   "false_negatives": []
+  },
+  {
+   "clip": "t07",
+   "frames": 3,
+   "objects": 1,
+   "tp": 1,
+   "fp": 2,
+   "fn": 2,
+   "unlocalized": 1,
+   "events_detected": 1,
+   "events_unsampled": [],
+   "false_positives": [
+    {
+     "timestamp": 0.0,
+     "category": "competitor_branding",
+     "box": [
+      380.0,
+      650.0,
+      480.0,
+      790.0
+     ]
+    },
+    {
+     "timestamp": 2.0,
+     "category": "competitor_branding",
+     "box": [
+      380.0,
+      650.0,
+      440.0,
+      790.0
+     ]
+    }
+   ],
+   "false_negatives": [
+    {
+     "timestamp": 0.0,
+     "object": 0,
+     "category": "competitor_branding",
+     "box": [
+      200.0,
+      680.0,
+      760.0,
+      860.0
+     ]
+    },
+    {
+     "timestamp": 2.0,
+     "object": 0,
+     "category": "competitor_branding",
+     "box": [
+      200.0,
+      680.0,
+      760.0,
+      860.0
+     ]
+    }
+   ]
+  },
+  {
+   "clip": "t08",
+   "frames": 4,
+   "objects": 1,
+   "tp": 2,
+   "fp": 1,
+   "fn": 1,
+   "unlocalized": 0,
+   "events_detected": 1,
+   "events_unsampled": [],
+   "false_positives": [
+    {
+     "timestamp": 1.0,
+     "category": "competitor_branding",
+     "box": [
+      480.0,
+      395.0,
+      600.0,
+      587.0
+     ]
+    }
+   ],
+   "false_negatives": [
+    {
+     "timestamp": 1.0,
+     "object": 0,
+     "category": "competitor_branding",
+     "box": [
+      180.0,
+      400.0,
+      760.0,
+      600.0
+     ]
+    }
+   ]
+  },
+  {
+   "clip": "t09",
+   "frames": 3,
+   "objects": 2,
+   "tp": 6,
+   "fp": 0,
+   "fn": 0,
+   "unlocalized": 0,
+   "events_detected": 2,
+   "events_unsampled": [],
+   "false_positives": [],
+   "false_negatives": []
+  },
+  {
+   "clip": "t10",
+   "frames": 3,
+   "objects": 1,
+   "tp": 0,
+   "fp": 3,
+   "fn": 3,
+   "unlocalized": 0,
+   "events_detected": 0,
+   "events_unsampled": [],
+   "false_positives": [
+    {
+     "timestamp": 0.0,
+     "category": "competitor_branding",
+     "box": [
+      400.0,
+      350.0,
+      550.0,
+      650.0
+     ]
+    },
+    {
+     "timestamp": 1.0,
+     "category": "competitor_branding",
+     "box": [
+      400.0,
+      350.0,
+      550.0,
+      650.0
+     ]
+    },
+    {
+     "timestamp": 2.0,
+     "category": "competitor_branding",
+     "box": [
+      400.0,
+      350.0,
+      550.0,
+      650.0
+     ]
+    }
+   ],
+   "false_negatives": [
+    {
+     "timestamp": 0.0,
+     "object": 0,
+     "category": "competitor_branding",
+     "box": [
+      250.0,
+      150.0,
+      550.0,
+      850.0
+     ]
+    },
+    {
+     "timestamp": 1.0,
+     "object": 0,
+     "category": "competitor_branding",
+     "box": [
+      250.0,
+      150.0,
+      550.0,
+      850.0
+     ]
+    },
+    {
+     "timestamp": 2.0,
+     "object": 0,
+     "category": "competitor_branding",
+     "box": [
+      250.0,
+      150.0,
+      550.0,
+      850.0
+     ]
+    }
+   ]
+  },
+  {
+   "clip": "t11",
+   "frames": 3,
+   "objects": 1,
+   "tp": 3,
+   "fp": 0,
+   "fn": 0,
+   "unlocalized": 3,
+   "events_detected": 1,
+   "events_unsampled": [],
+   "false_positives": [],
+   "false_negatives": []
+  },
+  {
+   "clip": "t12",
+   "frames": 3,
+   "objects": 0,
+   "tp": 0,
+   "fp": 0,
+   "fn": 0,
+   "unlocalized": 0,
+   "events_detected": 0,
+   "events_unsampled": [],
+   "false_positives": [],
+   "false_negatives": []
+  },
+  {
+   "clip": "t13",
+   "frames": 3,
+   "objects": 1,
+   "tp": 3,
+   "fp": 0,
+   "fn": 0,
+   "unlocalized": 0,
+   "events_detected": 1,
+   "events_unsampled": [],
+   "false_positives": [],
+   "false_negatives": []
+  },
+  {
+   "clip": "t14",
+   "frames": 3,
+   "objects": 1,
+   "tp": 2,
+   "fp": 1,
+   "fn": 1,
+   "unlocalized": 2,
+   "events_detected": 1,
+   "events_unsampled": [],
+   "false_positives": [
+    {
+     "timestamp": 0.0,
+     "category": "unsafe_content",
+     "box": [
+      700.0,
+      650.0,
+      800.0,
+      980.0
+     ]
+    }
+   ],
+   "false_negatives": [
+    {
+     "timestamp": 0.0,
+     "object": 0,
+     "category": "unsafe_content",
+     "box": [
+      600.0,
+      620.0,
+      700.0,
+      900.0
+     ]
+    }
+   ]
+  }
+ ],
+ "latency": {
+  "mean_seconds": 15.7003,
+  "p95_seconds": 26.9874
+ },
+ "usage": {
+  "provider_calls": 43,
+  "input_tokens": 52202,
+  "output_tokens": 6099
+ },
+ "limitations": "Synthetic rendered scenes (cans, signs, a knife), 14 clips in the 'test' split: small samples with wide intervals. A real model run on synthetic data; it does not establish real-world accuracy.",
+ "started_at": "2026-12-21 12:30:23.741638+00:00",
+ "finished_at": "2026-12-21 12:41:48.763917+00:00"
+}

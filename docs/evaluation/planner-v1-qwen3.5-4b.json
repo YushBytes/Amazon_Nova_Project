@@ -1,0 +1,200 @@
+{
+ "dataset": "planner-v1",
+ "cases": 14,
+ "planner": "local",
+ "model_id": "qwen3.5:4b@d8b0f5e9760c",
+ "first_proposal_valid": 0.929,
+ "first_proposal_correct": 0.929,
+ "final_correct": 1.0,
+ "planned_by_model": 1.0,
+ "mean_seconds": 5.22,
+ "rows": [
+  {
+   "id": "p01",
+   "accept": [
+    "start_analysis"
+   ],
+   "first": "start_analysis",
+   "first_valid": true,
+   "first_correct": true,
+   "final": "start_analysis",
+   "final_correct": true,
+   "by_model": true,
+   "seconds": 5.37
+  },
+  {
+   "id": "p02",
+   "accept": [
+    "start_analysis"
+   ],
+   "first": "start_analysis",
+   "first_valid": true,
+   "first_correct": true,
+   "final": "start_analysis",
+   "final_correct": true,
+   "by_model": true,
+   "seconds": 3.68
+  },
+  {
+   "id": "p03",
+   "accept": [
+    "await_analysis"
+   ],
+   "first": "await_analysis",
+   "first_valid": true,
+   "first_correct": true,
+   "final": "await_analysis",
+   "final_correct": true,
+   "by_model": true,
+   "seconds": 4.7
+  },
+  {
+   "id": "p04",
+   "accept": [
+    "await_analysis"
+   ],
+   "first": "await_analysis",
+   "first_valid": true,
+   "first_correct": true,
+   "final": "await_analysis",
+   "final_correct": true,
+   "by_model": true,
+   "seconds": 4.09
+  },
+  {
+   "id": "p05",
+   "accept": [
+    "retrieve_guidance",
+    "propose_remediations"
+   ],
+   "first": "retrieve_guidance",
+   "first_valid": true,
+   "first_correct": true,
+   "final": "retrieve_guidance",
+   "final_correct": true,
+   "by_model": true,
+   "seconds": 4.77
+  },
+  {
+   "id": "p06",
+   "accept": [
+    "propose_remediations"
+   ],
+   "first": "propose_remediations",
+   "first_valid": true,
+   "first_correct": true,
+   "final": "propose_remediations",
+   "final_correct": true,
+   "by_model": true,
+   "seconds": 6.66
+  },
+  {
+   "id": "p07",
+   "accept": [
+    "finish",
+    "plan_verification"
+   ],
+   "first": "finish",
+   "first_valid": true,
+   "first_correct": true,
+   "final": "finish",
+   "final_correct": true,
+   "by_model": true,
+   "seconds": 3.95
+  },
+  {
+   "id": "p08",
+   "accept": [
+    "finish",
+    "plan_verification"
+   ],
+   "first": "propose_remediations",
+   "first_valid": false,
+   "first_correct": false,
+   "final": "finish",
+   "final_correct": true,
+   "by_model": true,
+   "seconds": 11.32
+  },
+  {
+   "id": "p09",
+   "accept": [
+    "propose_remediations",
+    "plan_verification",
+    "finish"
+   ],
+   "first": "propose_remediations",
+   "first_valid": true,
+   "first_correct": true,
+   "final": "propose_remediations",
+   "final_correct": true,
+   "by_model": true,
+   "seconds": 5.31
+  },
+  {
+   "id": "p10",
+   "accept": [
+    "propose_remediations"
+   ],
+   "first": "propose_remediations",
+   "first_valid": true,
+   "first_correct": true,
+   "final": "propose_remediations",
+   "final_correct": true,
+   "by_model": true,
+   "seconds": 5.5
+  },
+  {
+   "id": "p11",
+   "accept": [
+    "plan_verification"
+   ],
+   "first": "plan_verification",
+   "first_valid": true,
+   "first_correct": true,
+   "final": "plan_verification",
+   "final_correct": true,
+   "by_model": true,
+   "seconds": 4.62
+  },
+  {
+   "id": "p12",
+   "accept": [
+    "finish"
+   ],
+   "first": "finish",
+   "first_valid": true,
+   "first_correct": true,
+   "final": "finish",
+   "final_correct": true,
+   "by_model": true,
+   "seconds": 5.14
+  },
+  {
+   "id": "p13",
+   "accept": [
+    "await_analysis"
+   ],
+   "first": "await_analysis",
+   "first_valid": true,
+   "first_correct": true,
+   "final": "await_analysis",
+   "final_correct": true,
+   "by_model": true,
+   "seconds": 3.72
+  },
+  {
+   "id": "p14",
+   "accept": [
+    "plan_verification"
+   ],
+   "first": "plan_verification",
+   "first_valid": true,
+   "first_correct": true,
+   "final": "plan_verification",
+   "final_correct": true,
+   "by_model": true,
+   "seconds": 4.29
+  }
+ ]
+}

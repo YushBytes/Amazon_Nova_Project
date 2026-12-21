@@ -1,0 +1,103 @@
+# ADR 0024: Real-model evaluation with local inference
+
+- Status: **Accepted** (agent, owner directive 2026-12-21).
+- Spend: **$0.** Every number below came from local inference on the
+  development host (ADR 0021 hardware).
+
+## Context
+
+The Phase 9 harness had only ever run the scripted test provider, so
+NovaFlow had no model accuracy figure at all. Its dataset-v1 draws coloured
+rectangles as stand-ins for objects. That is fine for testing the matcher,
+but meaningless for a real model, which correctly sees "a red rectangle",
+not a competitor logo.
+
+## Decision
+
+1. **dataset-v2** (`backend/evaluation/dataset-v2.json`).
+   - OpenCV renders scenes: a textured room, a table, soda cans, signs and a
+     knife.
+   - 14 test clips and 3 dev clips at 1280x720.
+   - Clips are scored against a brand **policy** in the dataset: no
+     Northwind Cola, no weapons, no alcohol aimed at children.
+   - Our own brand's can (CONTOSO FIZZ) and neutral signs are drawn as
+     **unscored distractors**, so false positives are measured. Four test
+     clips contain nothing to find.
+   - The harness gained a scene renderer, the policy path, and a billing
+     gate that only stops Bedrock.
+2. **planner-v1** (`backend/evaluation/planner-v1.json`). 14 labelled
+   workflow states, each with the set of next actions a reviewer accepts.
+   `python agent_planner.py --evaluate` scores the model's **first**
+   proposal and the final step after validation.
+3. **`evaluation_suite.py`**. Measures:
+   - OCR character error rate and exact-line rate on 12 generated lines;
+   - English transcription word error rate on 6 synthesized sentences;
+   - tracking IoU on 5 generated motion scenarios.
+4. Results are committed under `docs/evaluation/`, with the model id
+   (`name@digest`), dataset SHA-256, matcher version and host.
+
+## Results (2026-12-21, `qwen3.5:4b@d8b0f5e9760c`, Ollama 0.40.22)
+
+**Frame analysis, dataset-v2 test split.** 43 frames, 0 failed, IoU
+threshold 0.3 (`docs/evaluation/dataset-v2-test-qwen3.5-4b.json`).
+
+| | TP | FP | FN | Precision | Recall | F1 |
+| :-- | --: | --: | --: | --: | --: | --: |
+| All | 26 | 7 | 7 | 0.79 | 0.79 | 0.79 |
+| competitor_branding | 9 | 6 | 6 | 0.60 (95% CI 0.36-0.80) | 0.60 | 0.60 |
+| unsafe_content | 8 | 1 | 1 | 0.89 | 0.89 | 0.89 |
+| prohibited_activity | 9 | 0 | 0 | 1.00 (95% CI 0.70-1.00) | 1.00 | 1.00 |
+
+- Event recall was 0.91. Latency was a mean of 15.7 s per frame (p95
+  27.0 s).
+- **No false positive on any distractor or empty clip.** Our own brand's
+  can, "SUMMER SALE", "OPEN DAILY" and the empty room produced no findings.
+- **Every false positive had the right category and lay inside the object.**
+  The box was tighter than the annotation: for example, the words
+  "NORTHWIND COLA" on a sign instead of the whole sign (t10, IoU about 0.2),
+  or one region of a can. Each such case counts once as a false positive and
+  once as a false negative. The model's errors here are **localization
+  extent, not detection**. At this IoU threshold that halves
+  competitor_branding's score.
+
+**Workflow planning.** 14 states (`docs/evaluation/planner-v1-qwen3.5-4b.json`).
+
+- First proposal valid and correct: **13/14 (0.93)**.
+- Final step correct: **14/14**, all planned by the model, with no rule
+  fallback.
+- Mean 5.2 s per decision.
+- The miss (p08): the model proposed remediations when all findings were
+  low severity. Validation rejected it ("no findings at severity high"),
+  and the model replanned to `finish`.
+
+**Local engines** (`docs/evaluation/local-engines.json`):
+
+| Engine | Result |
+| :-- | :-- |
+| OCR (RapidOCR PP-OCRv6) | character error rate 0.0; 12/12 exact lines |
+| Transcription (Whisper base.en, Windows SAPI voice) | word error rate 3.0%; real-time factor 0.45 |
+| Tracking (ADR 0025) | mean IoU 0.92-0.996 on 5 scenarios; the cut and leave-frame cases stop correctly |
+
+Both transcription "errors" were normalization: "twelve" became "12" and
+"flavour" became "flavor". That matters because audio phrase rules match
+exact words (ADR 0020): a rule for "twelve years" would miss "12 years".
+This is recorded as a limitation.
+
+## What these numbers are not
+
+- **Not real-world accuracy.** The inputs are clean synthetic drawings,
+  14-43 items per measure, with wide confidence intervals.
+- **Not Amazon Nova's accuracy.** No Nova call has been made. A local 4B
+  model says nothing about Nova, and the reverse holds too.
+- Not a guarantee: no finding does not mean compliant (unchanged product
+  rule).
+
+## Reproduce
+
+```bash
+ollama pull qwen3.5:4b
+cd backend
+ANALYSIS_PROVIDER=ollama python evaluation.py --dataset evaluation/dataset-v2.json --split test --no-save
+AGENT_PLANNER=local python agent_planner.py --evaluate
+python evaluation_suite.py --out ../docs/evaluation/local-engines.json
+```
