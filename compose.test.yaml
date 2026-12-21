@@ -8,6 +8,9 @@ services:
   api:
     environment:
       RATE_LIMIT_ENABLED: "false"
+      # The suite drives its own workers with the labelled test provider.
+      ANALYSIS_PROVIDER: fixture
+      AGENT_PLANNER: rules
   worker:
     scale: 0
   mongo:

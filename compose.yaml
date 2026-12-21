@@ -1,24 +1,37 @@
-# NovaFlow - complete LOCAL stack (upgrade Phase 12, ADR 0018).
+# NovaFlow - complete LOCAL stack, zero cost (ADR 0018, ADR 0023).
 #
-#   docker compose up --build        then open http://localhost:3000
+#   python scripts/init_local_env.py   # once: random secrets into .env (git-ignored)
+#   ollama pull qwen3.5:4b             # once: the local model (about 3.4 GB)
+#   docker compose up --build          # then open http://localhost:3000
 #
-# LOCAL ONLY. S3 is Moto (an emulator, not AWS) and analysis uses the scripted
-# test provider, labelled "Test provider - not Amazon Nova" in the UI. Nothing
-# here reaches AWS or Bedrock, and the backend refuses both substitutes when
-# NOVAFLOW_ENV=production. Production topology: docs/operations/DEPLOYMENT.md.
+# Real local AI: frames are analysed and workflows planned by an open-weight
+# model on the HOST's Ollama (ADR 0021/0022, so the GPU is used and no weights
+# are baked into an image). Media persists in SeaweedFS, a local S3-compatible
+# store with encryption at rest (ADR 0023). Nothing here reaches AWS or
+# Bedrock, and no paid service is used. Production topology:
+# docs/operations/DEPLOYMENT.md.
 name: novaflow
 
 x-backend-env: &backend-env
   NOVAFLOW_ENV: development
   MONGODB_URL: mongodb://mongo:27017
   MONGODB_DB_NAME: novaflow
-  S3_ENDPOINT_URL: http://s3:5000
+  JWT_SECRET_KEY: ${NOVAFLOW_JWT_SECRET_KEY:?run python scripts/init_local_env.py}
+  S3_ENDPOINT_URL: http://s3:8333
   S3_PUBLIC_ENDPOINT_URL: http://localhost:5000   # what the browser posts uploads to
   S3_BUCKET_NAME: novaflow-local
-  AWS_ACCESS_KEY_ID: local-moto-only
-  AWS_SECRET_ACCESS_KEY: local-moto-only
+  AWS_ACCESS_KEY_ID: ${NOVAFLOW_S3_ACCESS_KEY:?run python scripts/init_local_env.py}
+  AWS_SECRET_ACCESS_KEY: ${NOVAFLOW_S3_SECRET_KEY:?run python scripts/init_local_env.py}
   AWS_REGION: us-east-1
-  ANALYSIS_PROVIDER: fixture
+  ANALYSIS_PROVIDER: ${ANALYSIS_PROVIDER:-ollama}
+  AGENT_PLANNER: ${AGENT_PLANNER:-local}
+  OLLAMA_URL: ${OLLAMA_URL:-http://host.docker.internal:11434}
+  LOCAL_VISION_MODEL: ${LOCAL_VISION_MODEL:-qwen3.5:4b}
+  # Optional local replacement-image generation (ADR 0026): the pinned model
+  # files are mounted read-only from NOVAFLOW_MODELS_DIR; without them the UI
+  # says generation is unavailable and uploads still work.
+  REMEDIATION_IMAGE_PROVIDER: local
+  IMAGE_MODEL_DIR: /models/lcm-dreamshaper-v7-onnx
   JOB_EXECUTION_MODE: worker
   CORS_ALLOWED_ORIGINS: http://localhost:3000
   API_URL: http://localhost:8000
@@ -29,9 +42,15 @@ x-backend-env: &backend-env
   JOB_LEASE_SECONDS: ${JOB_LEASE_SECONDS:-300}
 
 x-backend: &backend
-  build: ./backend
+  build:
+    context: ./backend
+    # Optional: point NOVAFLOW_HF_SEED at your Hugging Face hub cache to reuse
+    # already-downloaded, pinned models (still SHA-256-verified in the build).
+    additional_contexts:
+      hfseed: ${NOVAFLOW_HF_SEED:-./backend/.hf-seed}
   image: novaflow-backend:local      # one image for the API, worker and bucket init
   environment: *backend-env
+  extra_hosts: ["host.docker.internal:host-gateway"]   # the host's Ollama (Linux too)
 
 services:
   mongo:
@@ -43,33 +62,54 @@ services:
       retries: 20
 
   s3:
-    image: motoserver/moto:5.2.7
-    ports: ["127.0.0.1:5000:5000"]   # the browser uploads straight to it
+    # SeaweedFS 4.59 (Apache-2.0): persistent, S3-compatible, enforces presigned
+    # POST policies, conditional reads/copies, SigV4 and SSE-S3 (ADR 0023).
+    image: chrislusf/seaweedfs:4.59@sha256:99e4fa17c0e5e449e75faa67957a6216b4c342f9c5ab868474c25d5f028c3aef
+    ports: ["127.0.0.1:5000:8333"]   # the browser uploads straight to it
+    environment:
+      S3_ACCESS_KEY: ${NOVAFLOW_S3_ACCESS_KEY:?run python scripts/init_local_env.py}
+      S3_SECRET_KEY: ${NOVAFLOW_S3_SECRET_KEY:?run python scripts/init_local_env.py}
+      WEED_S3_SSE_KEY: ${NOVAFLOW_S3_SSE_KEY:?run python scripts/init_local_env.py}
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        umask 077
+        printf '{"identities":[{"name":"novaflow","credentials":[{"accessKey":"%s","secretKey":"%s"}],"actions":["Admin","Read","Write","List","Tagging"]}]}' "$$S3_ACCESS_KEY" "$$S3_SECRET_KEY" > /tmp/s3.json
+        exec weed server -dir=/data -s3 -s3.port=8333 -s3.config=/tmp/s3.json -volume.max=0
+    volumes: [s3-data:/data]
+    restart: unless-stopped
 
   s3-init:
     <<: *backend
     depends_on: [s3]
     restart: "no"
-    # Retries until Moto answers, creates the bucket once, then exits 0.
+    # Retries until the store answers, creates the versioned bucket (sources
+    # are read pinned to a VersionId), then exits 0. Idempotent.
     command:
       - python
       - -c
       - |
         import time, boto3
-        s3 = boto3.client("s3", endpoint_url="http://s3:5000", region_name="us-east-1")
-        for _ in range(60):
+        from botocore.config import Config
+        s3 = boto3.client("s3", endpoint_url="http://s3:8333", region_name="us-east-1",
+                          config=Config(s3={"addressing_style": "path"}))
+        for _ in range(90):
             try:
-                s3.create_bucket(Bucket="novaflow-local")
-                print("bucket ready")
+                if "novaflow-local" not in [b["Name"] for b in s3.list_buckets().get("Buckets", [])]:
+                    s3.create_bucket(Bucket="novaflow-local")
+                s3.put_bucket_versioning(Bucket="novaflow-local",
+                                         VersioningConfiguration={"Status": "Enabled"})
+                print("bucket ready (versioned)")
                 break
             except Exception:
                 time.sleep(1)
         else:
-            raise SystemExit("Moto did not answer")
+            raise SystemExit("the object store did not answer")
 
   api:
     <<: *backend
     ports: ["127.0.0.1:8000:8000"]
+    volumes: ["${NOVAFLOW_MODELS_DIR:-./.models}:/models:ro"]
     depends_on:
       mongo: {condition: service_healthy}
       s3-init: {condition: service_completed_successfully}
@@ -96,3 +136,4 @@ services:
 
 volumes:
   mongo-data:
+  s3-data:

@@ -22,3 +22,4 @@ htmlcov/
 graphify-out/
 requirements-dev*
 loadcheck.py
+.hf-seed/

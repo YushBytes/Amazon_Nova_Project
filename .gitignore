@@ -102,3 +102,6 @@ credentials
 
 # Graphify knowledge-graph output (generated; never commit)
 graphify-out/
+
+# Locally downloaded model weights (ADR 0026); never committed
+/.models/

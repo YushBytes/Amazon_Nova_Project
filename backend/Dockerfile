@@ -22,8 +22,15 @@ RUN pip install --no-cache-dir --require-hashes -r requirements.lock
 # (keyword retrieval only) instead of reaching the network.
 # The transcription model (ADR 0020) is fetched and verified the same way; the
 # OCR models ship inside the hash-locked rapidocr wheel.
+# Optional seed (ADR 0023 notes): the `hfseed` build context may point at a
+# host Hugging Face hub cache so the pinned repos are not downloaded again.
+# Seeded files are trusted only after the same SHA-256 verification.
 COPY embeddings.py media_text.py ./
-RUN python -c "import embeddings, media_text; embeddings.fetch_model('/opt/hf-cache'); media_text.fetch_asr_model('/opt/hf-cache')" \
+RUN --mount=type=bind,from=hfseed,target=/seed \
+    mkdir -p /opt/hf-cache \
+    && for repo in models--Qdrant--bge-small-en-v1.5-onnx-Q models--Systran--faster-whisper-base.en; do \
+         if [ -d "/seed/$repo" ]; then cp -rL "/seed/$repo" /opt/hf-cache/; fi; done \
+    && python -c "import embeddings, media_text; embeddings.fetch_model('/opt/hf-cache'); media_text.fetch_asr_model('/opt/hf-cache')" \
     && chmod -R a+rX /opt/hf-cache
 ENV EMBEDDING_CACHE_DIR=/opt/hf-cache \
     TRANSCRIPTION_CACHE_DIR=/opt/hf-cache \

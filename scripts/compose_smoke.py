@@ -1,13 +1,15 @@
 """Smoke test for the local Docker Compose stack (upgrade Phase 12).
 
-    ANALYSIS_FIXTURE_DELAY_MS=1500 JOB_LEASE_SECONDS=30 docker compose up -d
+    JOB_LEASE_SECONDS=30 docker compose up -d
     python scripts/compose_smoke.py
 
-Signs up, uploads a generated clip straight to the S3 emulator, starts
-analysis, HARD-KILLS the worker container mid-job, starts it again and
-requires the job to be recovered and completed. Then restarts the whole stack
-(except the in-memory S3 emulator) and requires a fresh sign-in, the project,
-the video and its result to have persisted.
+Signs up, uploads a generated clip straight to the local object store
+(SeaweedFS, ADR 0023), starts analysis with the configured provider (the
+local model by default, ADR 0021), HARD-KILLS the worker container mid-job,
+starts it again and requires the job to be recovered and completed. Then
+restarts EVERY stateful service, the object store included, and requires a
+fresh sign-in, the project, the video, its result and its media bytes to
+have persisted.
 Local stack only: it calls `docker compose` and never touches AWS.
 """
 
@@ -67,7 +69,7 @@ def main() -> None:
     email, password = f"smoke-{uuid.uuid4().hex[:8]}@example.com", "a long smoke-test passphrase"
     c = session(email, password, signup=True)
     pid = c.post("/projects", json={"name": "Compose smoke"}).raise_for_status().json()["project_id"]
-    video = clip(10)
+    video = clip(6)
     started = c.post(f"/projects/{pid}/videos",
                      json={"filename": video.name, "size_bytes": video.stat().st_size}).raise_for_status().json()
     vid, grant = started["video"]["video_id"], started["upload"]
@@ -77,11 +79,11 @@ def main() -> None:
     c.post(f"/videos/{vid}/upload/complete", json={"start_analysis": True}).raise_for_status()
 
     job = lambda: c.get(f"/videos/{vid}").raise_for_status().json()["job"]  # noqa: E731
-    wait(lambda: (job().get("frames_audited") or 0) >= 1, 120, "the first analysed frame")
+    wait(lambda: (job().get("frames_audited") or 0) >= 1, 600, "the first analysed frame")
     compose("kill", "worker")                      # SIGKILL: no shutdown handler runs
     print("worker killed mid-analysis:", job()["state"], job()["frames_audited"], "frames")
     compose("start", "worker")
-    done = wait(lambda: (j := job())["is_terminal"] and j, 240, "recovery to a terminal state")
+    done = wait(lambda: (j := job())["is_terminal"] and j, 1200, "recovery to a terminal state")
     assert done["state"] == "completed", done
     assert done["recovered_count"] >= 1, done
     print("recovered and completed: attempt", done["attempt"], "recovered_count", done["recovered_count"])
@@ -89,14 +91,24 @@ def main() -> None:
     # Restart everything that holds state durably. The S3 emulator (Moto) keeps
     # objects in memory only, so restarting `s3` would lose uploaded media:
     # a documented limit of the LOCAL stack (real S3 is durable).
-    compose("restart", "mongo", "api", "worker", "frontend")
+    compose("restart", "mongo", "s3", "api", "worker", "frontend")
     wait(lambda: httpx.get(API + "/health/ready").status_code == 200, 120, "readiness after restart")
     c2 = session(email, password, signup=False)
     again = c2.get(f"/videos/{vid}").raise_for_status().json()["job"]
     assert again["state"] == "completed", again
-    media = c2.get(f"/videos/{vid}").json().get("media") or {}
-    print("persisted across a restart of mongo/api/worker/frontend: account, project, video, result")
-    print("media keys on the record:", sorted(media)[:4])
+    view = c2.get(f"/videos/{vid}").json()
+    playback = view.get("playback_url")
+    assert playback, view
+    url = playback if playback.startswith("http") else API + playback
+    body = wait(lambda: (r := c2.get(url, headers={"Range": "bytes=0-1023"})).status_code == 206 and r,
+                120, "media playback after the restart")
+    assert len(body.content) == 1024, len(body.content)
+    full = c2.get(url)
+    assert full.status_code == 200 and len(full.content) == video.stat().st_size, full.status_code
+    print("persisted across a restart of mongo/s3/api/worker/frontend: account, project, video,"
+          " result and the media bytes (range and full reads)")
+    print("analysed by:", done.get("provider") or view.get("result", {}).get("provider"),
+          (view.get("result") or {}).get("model_id"))
     print("PASS")
 
 
