@@ -1,0 +1,20 @@
+{
+  "version": "planner-v1",
+  "description": "Labelled workflow states for scoring the planner's tool selection (ADR 0022/0024). Each case gives the video state, the steps already done and the set of next actions a reviewer accepts as correct ('finish' included where stopping is reasonable).",
+  "cases": [
+    {"id": "p01", "analysed": false, "status": "uploaded", "project": true, "severities": [], "done": ["inspect_video"], "accept": ["start_analysis"]},
+    {"id": "p02", "analysed": false, "status": "failed", "project": true, "severities": [], "done": ["inspect_video"], "accept": ["start_analysis"]},
+    {"id": "p03", "analysed": false, "status": "analyzing", "project": true, "severities": [], "done": ["inspect_video"], "accept": ["await_analysis"]},
+    {"id": "p04", "analysed": false, "status": "queued", "project": true, "severities": [], "done": ["inspect_video", "start_analysis"], "accept": ["await_analysis"]},
+    {"id": "p05", "analysed": true, "status": "completed", "project": true, "severities": ["high", "high"], "done": ["inspect_video"], "accept": ["retrieve_guidance", "propose_remediations"]},
+    {"id": "p06", "analysed": true, "status": "completed", "project": false, "severities": ["high"], "done": ["inspect_video"], "accept": ["propose_remediations"]},
+    {"id": "p07", "analysed": true, "status": "completed", "project": true, "severities": [], "done": ["inspect_video"], "accept": ["finish", "plan_verification"]},
+    {"id": "p08", "analysed": true, "status": "completed", "project": true, "severities": ["low", "low"], "done": ["inspect_video", "retrieve_guidance"], "accept": ["finish", "plan_verification"]},
+    {"id": "p09", "analysed": true, "status": "completed", "project": true, "severities": ["medium"], "done": ["inspect_video", "retrieve_guidance"], "accept": ["propose_remediations", "plan_verification", "finish"]},
+    {"id": "p10", "analysed": true, "status": "completed", "project": true, "severities": ["high", "medium"], "done": ["inspect_video", "retrieve_guidance"], "accept": ["propose_remediations"]},
+    {"id": "p11", "analysed": true, "status": "completed", "project": true, "severities": ["high"], "done": ["inspect_video", "retrieve_guidance", "propose_remediations"], "accept": ["plan_verification"]},
+    {"id": "p12", "analysed": true, "status": "completed", "project": true, "severities": ["high"], "done": ["inspect_video", "retrieve_guidance", "propose_remediations", "plan_verification"], "accept": ["finish"]},
+    {"id": "p13", "analysed": false, "status": "queued", "project": true, "severities": [], "done": ["inspect_video"], "accept": ["await_analysis"]},
+    {"id": "p14", "analysed": true, "status": "completed", "project": false, "severities": ["high"], "done": ["inspect_video", "propose_remediations"], "accept": ["plan_verification"]}
+  ]
+}

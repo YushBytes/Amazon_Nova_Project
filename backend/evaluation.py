@@ -61,6 +61,9 @@ class Annotation(BaseModel):
     start: float = Field(ge=0)
     end: float = Field(gt=0)
     box: list[float] = Field(min_length=4, max_length=4)
+    # Scene renderer (dataset-v2): what to draw in the box, and its text.
+    kind: str | None = None
+    text: str | None = None
 
     @field_validator("box")
     @classmethod
@@ -76,6 +79,8 @@ class Clip(BaseModel):
     split: str
     seconds: float = Field(gt=0, le=60)
     objects: list[Annotation]
+    # Drawn but never scored: hard negatives such as our own brand's can.
+    distractors: list[Annotation] = []
 
 
 class Dataset(BaseModel):
@@ -84,6 +89,10 @@ class Dataset(BaseModel):
     frame_size: list[int]
     categories: list[str]
     clips: list[Clip]
+    renderer: str = "rectangles"          # or "scenes" (ADR 0024)
+    # Optional brand policy (rules as stored by policy_repo) the model is
+    # evaluated against; truth categories are the rules' categories.
+    policy: list[dict] | None = None
 
 
 def load_dataset(path: Path = DATASET_PATH) -> tuple[Dataset, str]:
@@ -107,6 +116,68 @@ def generate_clip(clip: Clip, size: list[int], out: Path) -> Path:
                "-vf", ",".join(filters) or "null", "-c:v", "libx264", "-pix_fmt", "yuv420p",
                str(out)]
     subprocess.run(command, check=True, timeout=120, capture_output=True)
+    return out
+
+
+def _draw(image, obj: Annotation) -> None:
+    """Draw one scene object filling its box (dataset-v2, ADR 0024)."""
+    import cv2
+    import numpy as np
+
+    h, w = image.shape[:2]
+    ymin, xmin, ymax, xmax = obj.box
+    x0, y0 = round(xmin / 1000 * w), round(ymin / 1000 * h)
+    x1, y1 = round(xmax / 1000 * w), round(ymax / 1000 * h)
+    lines = (obj.text or "").split("|")
+    if obj.kind == "can":
+        colour = (40, 40, 200) if "NORTHWIND" in (obj.text or "") else (200, 120, 30)
+        cv2.rectangle(image, (x0, y0), (x1, y1), colour, -1)
+        cv2.ellipse(image, ((x0 + x1) // 2, y0), ((x1 - x0) // 2, max(4, (y1 - y0) // 20)),
+                    0, 0, 360, (200, 200, 200), -1)
+    elif obj.kind == "sign":
+        cv2.rectangle(image, (x0, y0), (x1, y1), (255, 255, 255), -1)
+        cv2.rectangle(image, (x0, y0), (x1, y1), (0, 0, 0), 3)
+    elif obj.kind == "knife":
+        mid = (y0 + y1) // 2
+        split = x0 + (x1 - x0) * 2 // 5
+        cv2.rectangle(image, (x0, mid - (y1 - y0) // 4), (split, mid + (y1 - y0) // 4),
+                      (30, 60, 110), -1)                                       # handle
+        blade = np.array([[split, mid - (y1 - y0) // 3], [x1, mid], [split, mid + (y1 - y0) // 3]])
+        cv2.fillPoly(image, [blade], (200, 200, 205))
+        cv2.polylines(image, [blade], True, (90, 90, 90), 2)
+        return
+    if not lines or not lines[0]:
+        return
+    ink = (255, 255, 255) if obj.kind == "can" else (0, 0, 0)
+    scale = min(2.0, (x1 - x0) / (22 * max(len(line) for line in lines)))
+    step = (y1 - y0) // (len(lines) + 1)
+    for i, line in enumerate(lines):
+        size = cv2.getTextSize(line, cv2.FONT_HERSHEY_DUPLEX, scale, 2)[0]
+        cv2.putText(image, line, (x0 + (x1 - x0 - size[0]) // 2, y0 + step * (i + 1) + size[1] // 2),
+                    cv2.FONT_HERSHEY_DUPLEX, scale, ink, max(2, round(scale * 2)))
+
+
+def render_scene_clip(clip: Clip, size: list[int], out: Path, fps: int = 25) -> Path:
+    """Render a scene clip with OpenCV: a textured room, a table, the objects
+    and distractors each visible for its own time range. Deterministic."""
+    import cv2
+    import numpy as np
+
+    w, h = size
+    rng = np.random.default_rng(int(hashlib.sha256(clip.id.encode()).hexdigest()[:8], 16))
+    wall = cv2.GaussianBlur(rng.integers(150, 220, (h, w, 3), dtype=np.uint8), (0, 0), 6)
+    wall[int(h * 0.72):] = (110, 140, 170)
+    writer = cv2.VideoWriter(str(out), cv2.VideoWriter_fourcc(*"mp4v"), fps, (w, h))
+    if not writer.isOpened():
+        raise RuntimeError("OpenCV cannot write MP4 on this host")
+    for n in range(int(clip.seconds * fps)):
+        t = n / fps
+        frame = wall.copy()
+        for obj in [*clip.distractors, *clip.objects]:
+            if obj.start <= t <= obj.end:
+                _draw(frame, obj)
+        writer.write(frame)
+    writer.release()
     return out
 
 
@@ -234,7 +305,8 @@ def run(split: str, *, provider=None, allow_billing: bool = False, dataset_path:
     if not clips:
         raise ValueError(f"No clips in split {split!r}.")
     provider = provider or analysis_provider.get_provider()
-    if provider.name != "fixture" and not allow_billing:
+    # Only Amazon Nova is billed; the local model (ADR 0021) costs nothing.
+    if provider.name == "bedrock" and not allow_billing:
         raise PermissionError(
             "This provider is billed per call. Re-run with allow_billing=True "
             "(--allow-billing) only with authorization.")
@@ -243,16 +315,28 @@ def run(split: str, *, provider=None, allow_billing: bool = False, dataset_path:
     calls = in_tokens = out_tokens = failed_frames = 0
     usage_reported = False
     results, details = [], []
+    policy = None
+    if dataset.policy:
+        import brand_policy
+
+        rules, issues = brand_policy.validate_rules(dataset.policy)
+        if issues:
+            raise ValueError(f"The dataset's policy is invalid: {issues[0].message}")
+        policy = brand_policy.compile_version({
+            "policy_id": f"pol_{dataset.version}", "version": 1, "name": dataset.version,
+            "rules": [r.stored() for r in rules],
+            "content_sha256": brand_policy.content_sha256(rules, dataset.version)})
+    render = render_scene_clip if dataset.renderer == "scenes" else generate_clip
     with tempfile.TemporaryDirectory() as tmp:
         for clip in clips:
-            path = generate_clip(clip, dataset.frame_size, Path(tmp) / f"{clip.id}.mp4")
+            path = render(clip, dataset.frame_size, Path(tmp) / f"{clip.id}.mp4")
             frames, _ = extractor.extract_frames(str(path), str(Path(tmp) / clip.id),
                                                  duration_seconds=clip.seconds)
             predictions = []
             for frame in frames:
                 context = analysis_provider.FrameContext(
                     video_id=f"eval-{clip.id}", attempt=1, frame_number=frame.frame_number,
-                    timestamp=frame.timestamp, hint=clip.id)
+                    timestamp=frame.timestamp, hint=clip.id, policy=policy)
                 t0 = time.perf_counter()
                 outcome = provider.analyze(Path(frame.path).read_bytes(), context)
                 latencies.append(time.perf_counter() - t0)
@@ -277,6 +361,7 @@ def run(split: str, *, provider=None, allow_billing: bool = False, dataset_path:
         "matcher_version": MATCHER_VERSION, "iou_threshold": IOU_THRESHOLD,
         "provider": provider.name, "is_test_provider": provider.name == "fixture",
         "model_id": provider.model_id, "prompt_version": prompts.PROMPT_VERSION,
+        "policy_version": policy.ref if policy else None,
         "sampling_profile": config.load_sampling_profile(),
         "clips": len(clips), "frames": sum(r["frames"] for r in results),
         "failed_frames": failed_frames, "metrics": metrics, "per_clip": results,
@@ -287,7 +372,9 @@ def run(split: str, *, provider=None, allow_billing: bool = False, dataset_path:
                   "input_tokens": in_tokens if usage_reported else None,
                   "output_tokens": out_tokens if usage_reported else None},
         "limitations": (
-            "Synthetic clips (coloured rectangles), "
+            ("Synthetic rendered scenes (cans, signs, a knife), " if dataset.renderer == "scenes"
+             else "Synthetic clips (coloured rectangles), ")
+            + 
             f"{len(clips)} clips in the '{split}' split: small samples with wide intervals. "
             + ("The test provider returns SCRIPTED findings, so these numbers measure the "
                "harness and the scripted adapter, not any model's accuracy."
@@ -321,13 +408,15 @@ if __name__ == "__main__":
 
     parser = argparse.ArgumentParser(description="Run a reproducible evaluation.")
     parser.add_argument("--split", default="test", choices=["dev", "test"])
+    parser.add_argument("--dataset", default=str(DATASET_PATH),
+                        help="dataset file (default dataset-v1; dataset-v2 for real models)")
     parser.add_argument("--allow-billing", action="store_true",
                         help="permit a billed provider (needs authorization)")
     parser.add_argument("--no-save", action="store_true")
     args = parser.parse_args()
     logging.basicConfig(level=logging.INFO)
     try:
-        result = run(args.split, allow_billing=args.allow_billing)
+        result = run(args.split, allow_billing=args.allow_billing, dataset_path=Path(args.dataset))
     except PermissionError as exc:
         print(exc)
         sys.exit(2)

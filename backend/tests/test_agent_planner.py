@@ -286,3 +286,22 @@ def test_decoding_is_constrained_to_each_tools_own_arguments():
     _, why = validate(Proposal(tool="start_analysis", args={"max_severity": "high"}),
                       _run("inspect_video"), _record(False, "uploaded"), [])
     assert "allowed arguments: none" in why
+
+
+def test_the_tool_selection_evaluation_scores_first_and_final_choices(local_planner):
+    answers = {"p01": "start_analysis", "p03": "run_shell"}
+
+    def ask(messages, schema):
+        context = json.loads(messages[1]["content"])
+        done = [d["tool"] for d in context["done"]]
+        state = context["video"]["job_state"]
+        key = "p01" if state == "uploaded" else "p03" if state == "analyzing" and len(done) == 1 else None
+        tool = answers.get(key, "finish")
+        return json.dumps({"tool": tool, "args": {}, "rationale": "x"})
+
+    result = agent_planner.evaluate(ask=ask)
+    rows = {r["id"]: r for r in result["rows"]}
+    assert rows["p01"]["first_correct"] and rows["p01"]["by_model"]
+    assert rows["p03"]["first"] == "run_shell" and not rows["p03"]["first_valid"]
+    assert rows["p03"]["final"] == "await_analysis" and not rows["p03"]["by_model"]   # rule fallback
+    assert result["cases"] == 14 and 0 <= result["final_correct"] <= 1

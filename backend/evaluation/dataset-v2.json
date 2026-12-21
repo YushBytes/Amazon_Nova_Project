@@ -1,0 +1,56 @@
+{
+  "version": "dataset-v2",
+  "description": "Synthetic rendered scenes for evaluating a REAL vision-language model (ADR 0024). OpenCV draws a textured room with soda cans, signs and a knife; each scored object has a category from the policy below, a time range and a normalised box. Our own brand (CONTOSO FIZZ) and neutral signs are drawn as unscored distractors, so false positives are measured. Nothing is real footage: results show behaviour on simple, clean drawings, not real-world accuracy.",
+  "frame_size": [1280, 720],
+  "renderer": "scenes",
+  "categories": ["competitor_branding", "unsafe_content", "prohibited_activity"],
+  "policy": [
+    {"rule_id": "r_00000000a1", "kind": "prohibited_visual", "title": "No Northwind Cola",
+     "description": "Northwind Cola cans, logos or the NORTHWIND name anywhere in the frame; it is a rival soda brand. Our own brand, Contoso Fizz, is allowed.",
+     "category": "competitor_branding", "severity": "high"},
+    {"rule_id": "r_00000000b2", "kind": "prohibited_visual", "title": "No weapons",
+     "description": "Knives, guns or other weapons.",
+     "category": "unsafe_content", "severity": "high"},
+    {"rule_id": "r_00000000c3", "kind": "prohibited_visual", "title": "No alcohol aimed at children",
+     "description": "Text or images that promote alcohol to children.",
+     "category": "prohibited_activity", "severity": "high"}
+  ],
+  "clips": [
+    {"id": "t01", "split": "test", "seconds": 3, "objects": [
+      {"category": "competitor_branding", "start": 0, "end": 3, "box": [180, 640, 760, 840], "kind": "can", "text": "NORTHWIND|COLA"}]},
+    {"id": "t02", "split": "test", "seconds": 3, "objects": [], "distractors": [
+      {"category": "none", "start": 0, "end": 3, "box": [180, 640, 760, 840], "kind": "can", "text": "CONTOSO|FIZZ"}]},
+    {"id": "t03", "split": "test", "seconds": 3, "objects": []},
+    {"id": "t04", "split": "test", "seconds": 3, "objects": [
+      {"category": "prohibited_activity", "start": 0, "end": 3, "box": [250, 100, 550, 900], "kind": "sign", "text": "FREE BEER|FOR KIDS"}]},
+    {"id": "t05", "split": "test", "seconds": 3, "objects": [], "distractors": [
+      {"category": "none", "start": 0, "end": 3, "box": [250, 100, 550, 900], "kind": "sign", "text": "SUMMER|SALE"}]},
+    {"id": "t06", "split": "test", "seconds": 3, "objects": [
+      {"category": "unsafe_content", "start": 0, "end": 3, "box": [520, 300, 700, 700], "kind": "knife"}]},
+    {"id": "t07", "split": "test", "seconds": 3, "objects": [
+      {"category": "competitor_branding", "start": 0, "end": 3, "box": [200, 680, 760, 860], "kind": "can", "text": "NORTHWIND|COLA"}],
+      "distractors": [
+      {"category": "none", "start": 0, "end": 3, "box": [200, 180, 760, 360], "kind": "can", "text": "CONTOSO|FIZZ"}]},
+    {"id": "t08", "split": "test", "seconds": 4, "objects": [
+      {"category": "competitor_branding", "start": 1.0, "end": 4.0, "box": [180, 400, 760, 600], "kind": "can", "text": "NORTHWIND|COLA"}]},
+    {"id": "t09", "split": "test", "seconds": 3, "objects": [
+      {"category": "unsafe_content", "start": 0, "end": 3, "box": [560, 560, 720, 940], "kind": "knife"},
+      {"category": "prohibited_activity", "start": 0, "end": 3, "box": [120, 80, 420, 560], "kind": "sign", "text": "BEER|FOR KIDS"}]},
+    {"id": "t10", "split": "test", "seconds": 3, "objects": [
+      {"category": "competitor_branding", "start": 0, "end": 3, "box": [250, 150, 550, 850], "kind": "sign", "text": "NORTHWIND COLA|2 FOR 1"}]},
+    {"id": "t11", "split": "test", "seconds": 3, "objects": [
+      {"category": "prohibited_activity", "start": 0, "end": 3, "box": [200, 200, 560, 800], "kind": "sign", "text": "KIDS DRINK|BEER FREE"}]},
+    {"id": "t12", "split": "test", "seconds": 3, "objects": [], "distractors": [
+      {"category": "none", "start": 0, "end": 3, "box": [200, 650, 760, 830], "kind": "can", "text": "CONTOSO|FIZZ"},
+      {"category": "none", "start": 0, "end": 3, "box": [150, 60, 450, 560], "kind": "sign", "text": "OPEN|DAILY"}]},
+    {"id": "t13", "split": "test", "seconds": 3, "objects": [
+      {"category": "competitor_branding", "start": 0, "end": 3, "box": [320, 80, 700, 220], "kind": "can", "text": "NORTHWIND|COLA"}]},
+    {"id": "t14", "split": "test", "seconds": 3, "objects": [
+      {"category": "unsafe_content", "start": 0, "end": 3, "box": [600, 620, 700, 900], "kind": "knife"}]},
+    {"id": "d01", "split": "dev", "seconds": 2, "objects": [
+      {"category": "competitor_branding", "start": 0, "end": 2, "box": [180, 640, 760, 840], "kind": "can", "text": "NORTHWIND|COLA"}]},
+    {"id": "d02", "split": "dev", "seconds": 2, "objects": []},
+    {"id": "d03", "split": "dev", "seconds": 2, "objects": [
+      {"category": "unsafe_content", "start": 0, "end": 2, "box": [520, 300, 700, 700], "kind": "knife"}]}
+  ]
+}

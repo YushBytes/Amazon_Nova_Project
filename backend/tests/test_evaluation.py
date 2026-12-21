@@ -125,3 +125,81 @@ def test_runs_are_saved_and_readable_by_signed_in_accounts_only(fake_db):
     assert detail["metrics"]["per_category"]["competitor_branding"]["precision_n"] >= 0
     assert len(detail["per_clip"]) == 4
     assert client.get("/evaluations/eval_missing", headers=alice).status_code == 404
+
+
+# --- dataset-v2: rendered scenes for real models (ADR 0024) -----------------------
+
+V2 = evaluation.DATASET_PATH.parent / "dataset-v2.json"
+
+
+def test_dataset_v2_is_valid_and_its_truths_are_policy_categories():
+    import brand_policy
+
+    dataset, _ = evaluation.load_dataset(V2)
+    assert dataset.renderer == "scenes"
+    rules, issues = brand_policy.validate_rules(dataset.policy)
+    assert not issues and len(rules) == 3
+    rule_categories = {r.category for r in rules}
+    assert set(dataset.categories) == rule_categories
+    for clip in dataset.clips:
+        for obj in clip.objects:
+            assert obj.category in rule_categories and obj.end <= clip.seconds
+            assert obj.kind in {"can", "sign", "knife"}
+        for obj in clip.distractors:
+            assert obj.category == "none"      # drawn, never scored
+    test = [c for c in dataset.clips if c.split == "test"]
+    assert sum(1 for c in test if not c.objects) >= 4          # negatives are measured too
+
+
+def test_scene_clips_are_deterministic_and_readable(tmp_path):
+    import cv2
+
+    dataset, _ = evaluation.load_dataset(V2)
+    clip = next(c for c in dataset.clips if c.id == "t07")
+    a = evaluation.render_scene_clip(clip, dataset.frame_size, tmp_path / "a.mp4")
+    b = evaluation.render_scene_clip(clip, dataset.frame_size, tmp_path / "b.mp4")
+    frames = []
+    for path in (a, b):
+        cap = cv2.VideoCapture(str(path))
+        cap.set(cv2.CAP_PROP_POS_FRAMES, 10)
+        ok, frame = cap.read()
+        cap.release()
+        assert ok and frame.shape == (720, 1280, 3)
+        frames.append(frame)
+    assert (frames[0] == frames[1]).all()
+    # The rival can is red-dominant where the dataset says it is.
+    ymin, xmin, ymax, xmax = clip.objects[0].box
+    b_, g_, r_ = frames[0][int((ymin + ymax) / 2 * 0.72) + 40, int((xmin + xmax) / 2 * 1.28) + 40]
+    assert r_ > 150 and b_ < 100
+
+
+@pytest.mark.requires_ffmpeg
+def test_a_local_provider_runs_without_billing_and_receives_the_policy():
+    from analysis_provider import FrameContext, Outcome  # noqa: F401
+    from detections import failed_analysis, parse_frame_analysis
+    from media import ffmpeg_or_skip
+
+    ffmpeg_or_skip()
+    seen = []
+
+    class Local:
+        name = "ollama"
+        model_id = "scripted-local@0"
+
+        def analyze(self, image_bytes, context):
+            import analysis_provider
+            seen.append(context.policy)
+            rid = sorted(context.policy.prohibited)[0]
+            text = __import__("json").dumps({"scene_description": "x", "recommendation": "",
+                                             "required_observed": [], "violations": [
+                {"rule_id": rid, "category": context.policy.prohibited[rid],
+                 "description": "x", "risk_level": "high"}]})
+            return analysis_provider.Outcome(analysis=parse_frame_analysis(text, policy=context.policy),
+                                             provider="ollama", model_id=self.model_id, calls=1)
+
+    doc = evaluation.run("dev", provider=Local(), dataset_path=V2)
+    assert doc["provider"] == "ollama" and doc["is_test_provider"] is False
+    assert doc["policy_version"].startswith("pol_dataset-v2@v1#")
+    assert all(p is not None for p in seen) and doc["frames"] >= 3
+    assert "rendered scenes" in doc["limitations"]
+    _ = failed_analysis

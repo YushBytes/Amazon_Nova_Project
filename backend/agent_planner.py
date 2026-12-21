@@ -328,3 +328,71 @@ def _finish_marker(rejected: list[dict]) -> None:
 
 __all__ = ("FINISH", "Proposal", "REPLANS", "facts", "next_step", "planner_mode",
            "planner_model_id", "precondition", "propose", "rule_next", "summarize", "validate")
+
+
+# ---------------------------------------------------------------------------
+# Tool-selection evaluation (ADR 0024): `python agent_planner.py --evaluate`
+# ---------------------------------------------------------------------------
+
+def _case_state(case: dict) -> tuple[dict, dict, list[dict]]:
+    run = {"run_id": "run_eval", "owner": "eval", "video_id": "vid_eval",
+           "steps": [{"index": i, "tool": t, "status": "completed", "args": {}, "output": {}}
+                     for i, t in enumerate(case["done"])],
+           "usage": {"analysis_starts": int("start_analysis" in case["done"]),
+                     "proposals_created": 0, "steps_run": len(case["done"])}}
+    record = {"video_id": "vid_eval", "status": case["status"],
+              "project_id": "prj_eval" if case["project"] else None,
+              "published_attempt": 1 if case["analysed"] else None, "published": {}}
+    findings = [{"frame_number": i, "detection_index": 0, "risk_level": s,
+                 "bounding_box": [100, 100, 300, 300]} for i, s in enumerate(case["severities"])]
+    return run, record, findings
+
+
+def evaluate(path=None, ask=None) -> dict:
+    """Score tool selection on labelled cases. Counts the FIRST proposal (the
+    model's own choice) and the final outcome after validation/replanning."""
+    import time
+    from pathlib import Path
+
+    path = Path(path or Path(__file__).parent / "evaluation" / "planner-v1.json")
+    data = json.loads(path.read_text(encoding="utf-8"))
+    rows = []
+    for case in data["cases"]:
+        run, record, findings = _case_state(case)
+        first: dict = {}
+
+        def recording(messages, schema, _first=first):
+            text = (ask or (_ask_bedrock if planner_mode() == "bedrock" else _ask_local))(messages, schema)
+            if not _first:
+                _first["text"] = text
+            return text
+
+        started = time.perf_counter()
+        step = next_step(run, record, findings, recording)
+        seconds = time.perf_counter() - started
+        try:
+            proposal = Proposal.model_validate(json.loads(first.get("text") or "{}"))
+            chosen = proposal.tool
+            valid = validate(proposal, run, record, findings)[1] is None
+        except Exception:
+            chosen, valid = None, False
+        final = FINISH if step is None else step["tool"]
+        rows.append({"id": case["id"], "accept": case["accept"], "first": chosen,
+                     "first_valid": valid, "first_correct": chosen in case["accept"],
+                     "final": final, "final_correct": final in case["accept"],
+                     "by_model": step is None or step["planned_by"] == "model",
+                     "seconds": round(seconds, 2)})
+    n = len(rows)
+    rate = lambda key: round(sum(r[key] for r in rows) / n, 3)  # noqa: E731
+    return {"dataset": data["version"], "cases": n, "planner": planner_mode(),
+            "model_id": planner_model_id(),
+            "first_proposal_valid": rate("first_valid"), "first_proposal_correct": rate("first_correct"),
+            "final_correct": rate("final_correct"), "planned_by_model": rate("by_model"),
+            "mean_seconds": round(sum(r["seconds"] for r in rows) / n, 2), "rows": rows}
+
+
+if __name__ == "__main__":
+    import sys
+
+    if "--evaluate" in sys.argv:
+        print(json.dumps(evaluate(), indent=1))
