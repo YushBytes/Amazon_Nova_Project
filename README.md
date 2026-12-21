@@ -447,12 +447,18 @@ These are current and deliberate to state plainly.
   missed.
 - **Brand policies (Phase 4) are owner-defined rules, not legal review.**
   Visual rules are model judgments on sampled frames; file rules are measured
-  exactly; audio rules are stored but not checked until audio analysis exists.
+  exactly; audio rules with phrases are matched as exact words in the local
+  English transcript (ADR 0020), and audio rules without phrases are not checked.
   Projects without a policy use the fixed baseline (`backend/prompts.py`).
   No legal or regulatory evaluation.
-- **Guideline retrieval (Phase 5) is lexical, not semantic.** It finds
-  passages that share words with a rule or query, abstains below a relevance
-  bar, and misses synonyms. PDFs without a text layer are not OCR'd.
+- **Guideline retrieval fuses keywords with a local embedding model**
+  (ADR 0019, bge-small-en-v1.5 on the host). It finds paraphrases that share no
+  word with the query, abstains below both relevance bars, and is English-only.
+  Similarity is not proof. PDFs without a text layer are not OCR'd.
+- **On-screen text and speech are recognised locally** (ADR 0020): OCR on
+  analysed frames only, and English-only transcription. Both can miss or
+  misread text and words; neither is exhaustive. No generated replacement
+  images: Nova Canvas reached end of life on 2026-09-30.
 - **Upload validation does not prove a file is a safe video.** ffprobe must
   read it and the limits must hold; there is no content scanning.
 - **Uploads cannot resume.** A single presigned POST; an interrupted upload
@@ -461,9 +467,7 @@ These are current and deliberate to state plainly.
   override in production.
 - **Cancelling cannot stop a model request already in flight**; it completes,
   is billed, and its result is discarded.
-- **The video workspace is a first slice**: basic finding markers, no detailed
-  timeline, OCR or audio (Phase 7), no correction editor (Phase 8).
-  `POST /execute`, the retired marketplace and id-only video routes answer 410.
+- `POST /execute`, the retired marketplace and id-only video routes answer 410.
 - **Review workflows are one fixed template, planned without a model.** They
   chain NovaFlow's own tools and wait for approval before spending or creating
   records; they do not reason about content.

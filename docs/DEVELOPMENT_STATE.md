@@ -43,6 +43,14 @@ settings or visibility, history rewrites.
   Docker's VM read-only earlier. Avoid image rebuilds until space is freed;
   the Compose stack is stopped (volumes kept).
 - **Phase 13:** release audit done (`docs/RELEASE_AUDIT.md`); READMEs reconciled.
+- **2026-12-21 (owner request "complete remaining free work"):** Phase 13
+  ledger push recorded (`fd7116d`); semantic retrieval (ADR 0019) and local
+  OCR + English transcription + audio phrase rules (ADR 0020) built and
+  integration-tested; gitleaks false positives on public model digests
+  allowlisted by exact value (`2cbb07c`). Completion matrix:
+  `docs/COMPLETION_MATRIX.md`; deployment options with official prices:
+  `docs/operations/DEPLOYMENT_OPTIONS.md`. Nova Canvas is EOL (2026-09-30);
+  App Runner is closed to new customers (2026-04-30).
 - **Next action:** owner decisions only (RELEASE_AUDIT.md "Release blockers"):
   walkthrough approval, license, tag/release, cloud plan + ceiling, credentials,
   manual a11y checks. No further autonomous phase work remains.

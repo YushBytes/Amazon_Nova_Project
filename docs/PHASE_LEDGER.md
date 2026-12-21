@@ -13,9 +13,9 @@ Evidence labels follow CLAUDE.md §11.6.
 | 2 Accounts, sessions, projects | Accepted | `2a4712f` | All nine hosted jobs green: CI run 50290027995, Security run 50290027994 |
 | 3 Core video pipeline | **Accepted locally** (delegated, 2026-12-19). Live AWS/Bedrock verification **blocked** (no cloud authorization) | `cdcb69b` | All nine hosted jobs green: CI run 50369404615, Security run 50369404535 (first push `d62a1ee` failed one e2e job on a hard-coded port; fixed in `cdcb69b`) |
 | 4 Brand policy engine | **Accepted locally** (delegated). Live Nova judgments **blocked** | `32032c3` | All nine hosted jobs green: CI 50375280561, Security 50375280555 |
-| 5 RAG and document intelligence | **Accepted locally** (free lexical path, ADR 0011); embedding provider is an open owner decision | `43bb1e6` | All nine hosted jobs green: CI 50408839750, Security 50408839700 |
+| 5 RAG and document intelligence | **Accepted locally** (ADR 0011); **semantic retrieval added 2026-12-21** with a free local embedding model (ADR 0019, `51d1a91`; CI on `023cf2d` all six CI jobs green; Security green from `2cbb07c`) | `43bb1e6` | All nine hosted jobs green: CI 50408839750, Security 50408839700 |
 | 6 Agentic AI architecture | **Accepted locally** (ADR 0012) | `22c8539` | All nine hosted jobs green: CI 50411292082, Security 50411292046 |
-| 7 Advanced multimodal intelligence | **Accepted locally** for adaptive sampling and audio activity (ADR 0013); OCR and transcription **blocked** (owner) | `6199baf` | All nine hosted jobs green: CI 50413615504, Security 50413615554 |
+| 7 Advanced multimodal intelligence | **Accepted locally** for adaptive sampling and audio activity (ADR 0013); **local OCR and English transcription added 2026-12-21** (ADR 0020, `4f1b2b2`; all nine hosted jobs green on `5682731`: CI 50750395400, Security 50750395407) | `6199baf` | All nine hosted jobs green: CI 50413615504, Security 50413615554 |
 | 8 Intelligent video remediation | **Accepted locally** (ADR 0014); generated images **blocked** (Nova Canvas paid and unverified) | `fc2880f` | All nine hosted jobs green: CI 50420008180, Security 50420008074 (`eaa991d`/`8b5e1b4` exposed a post-publish cleanup leak; fixed with a `cleanup_pending` sweep) |
 | 9 AI verification and evaluation | **Accepted locally** (ADR 0015); real-model evaluation **blocked** (spend) | `af2b8e2` | All nine hosted jobs green: CI 50423077953, Security 50423077948 |
 | 10 Reporting and analytics | **Accepted locally** (ADR 0016) | `8f1908f` | All nine hosted jobs green: CI 50425802707, Security 50425802621 |
@@ -145,12 +145,15 @@ Review items and their resolutions: `docs/DEVELOPMENT_STATE.md`.
   exposed 21st.dev key (blocks production deployment).
 - Phase 3 full cloud-operational acceptance needs an authorized real S3 +
   Bedrock run.
-- Phase 5: choose (or decline) an embedding provider and spend for semantic
-  retrieval (ADR 0011 "Owner decision left open").
-- Phase 7: authorize (or not) a paid OCR/transcription service, or approve
-  installing a local OCR engine (e.g. Tesseract) as a runtime dependency.
+- ~~Phase 5 embedding provider~~ resolved by ADR 0019 (local, free).
+- ~~Phase 7 OCR/transcription~~ resolved by ADR 0020 (local, free; English
+  speech only).
+- Phase 8: generated replacement images need a paid provider; Nova Canvas
+  reached end of life on 2026-09-30 (docs/COMPLETION_MATRIX.md §3).
 - Phase 9: authorize (or not) a real Nova evaluation run (paid; ~37 frames
   per split at the verified prices, well under $1) to replace scripted
   numbers with model measurements.
 - Manual screen-reader, Windows High Contrast, real zoom and text-spacing
   checks remain undone.
+- The consolidated owner list is docs/COMPLETION_MATRIX.md §4; costed
+  deployment options are in docs/operations/DEPLOYMENT_OPTIONS.md.

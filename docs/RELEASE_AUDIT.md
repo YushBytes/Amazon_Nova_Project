@@ -24,7 +24,9 @@ Evidence base:
 | Frame analysis via Bedrock Converse | **Mock-tested** | Scripted fixture provider, labelled "Test provider - not Amazon Nova". Request shape checked against botocore's model only. Accuracy is unmeasured. |
 | Adaptive sampling, audio activity | Integration-tested | Real FFmpeg; Phase 7 journey. Not exhaustive; not audio content analysis. |
 | Versioned brand policies, per-rule outcomes | Integration-tested (fixture model) | Phase 4 journey. Visual outcomes are model judgments. |
-| Guideline retrieval (BM25, citations, suggestions) | Integration-tested | Phase 5 journey. Lexical only; no embeddings (owner decision). |
+| Guideline retrieval (BM25 + local embeddings, citations, suggestions) | Integration-tested | Real model (ADR 0019); paraphrase recall@1 0/6 -> 6/6 on the fixture; Phase 5 journey asserts hybrid ranking. |
+| On-screen text (OCR) and English transcription | Integration-tested | Real RapidOCR and Whisper on synthetic clips and through the pipeline (ADR 0020); Phase 7 journey. Not exhaustive; accuracy on real footage unmeasured. |
+| Audio rules (phrases in the transcript) | Integration-tested | Exact-word matching; never "passed" (ADR 0020). |
 | Bounded review workflows with approvals | Integration-tested | Phase 6 journey; action-hash approvals. |
 | Owner-approved corrections (overlay, blur, mask) | Integration-tested | Real FFmpeg pixels; Phase 8 journey. A concealment, never inpainting. No image generation. |
 | Verification of corrected outputs | Integration-tested (fixture model) | Phase 9 journey; inconclusive on a policy change or an uncovered window. |
@@ -76,5 +78,5 @@ locally with substitutes for every paid service.
 - A one-command local Docker stack.
 
 Known limits: no live AWS/Bedrock run yet; detection accuracy unmeasured;
-lexical retrieval only; no image generation; 1 fps baseline sampling; manual
+English-only transcription; no image generation (Nova Canvas is retired); 1 fps baseline sampling; manual
 assistive-technology checks pending.

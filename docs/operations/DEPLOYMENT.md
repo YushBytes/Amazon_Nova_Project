@@ -116,6 +116,12 @@ origin check work.
 
 ## 4. Cost model (researched 2026-12-19; no AWS account was queried)
 
+> **Superseded in part (2026-12-21):** DEPLOYMENT_OPTIONS.md re-prices every
+> item from the official AWS Price List, including the two figures marked
+> secondary below (Nova Pro v1 confirmed; Nova 2 Lite is $0.00033/$0.00275
+> in-region, $0.0003/$0.0025 global). It costs three options, and records
+> that App Runner is closed to new customers and Nova Canvas is retired.
+
 Every price below carries its source and a confidence label:
 **official** means read on the provider's own page or docs, and
 **secondary** means the official table did not load, so the figure comes
