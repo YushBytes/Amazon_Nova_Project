@@ -3,6 +3,11 @@
 - Status: **Accepted** (agent, under the owner's delegated authority of
   2026-12-19), upgrade Phase 7.
 
+> **Extended by ADR 0020 (2026-12-21):** local OCR and English speech
+> transcription now run, and audio rules with phrases are checked. The "no
+> OCR / no speech recognition" statements below are the record of this
+> phase, not the current system.
+
 ## Context
 
 A fixed 1 fps grid misses anything shorter than about a second. PROMPTS.md

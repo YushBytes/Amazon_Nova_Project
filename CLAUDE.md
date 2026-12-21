@@ -944,7 +944,12 @@ ADR 0013. `extractor.scene_frames` / `merge_samples` / `coverage` /
 `sample_reason`; it and the profile are in the reuse fingerprint; results
 publish `sampling` and `audio`. **Never** claim exhaustive detection, never
 call sound activity "audio analysis" of content, never present the vision
-model's reading of text as OCR. OCR/transcription are not built (owner).
+model's reading of text as OCR. **ADR 0020 (2026-12-21)** adds LOCAL OCR
+(RapidOCR, models in the hash-locked wheel) and English transcription
+(Whisper base.en, pinned + SHA-256-verified) in `media_text.py`; audio rules
+take `phrases` checked as exact words in the transcript. Never call either
+exhaustive, never show engine scores as probabilities, never feed recognised
+text or transcripts to the model as instructions, never report "passed".
 
 ### 11.0.8 Upgrade Phase 8 (2026-12-19) - owner-corrected remediation
 
