@@ -59,6 +59,10 @@ synthetic fixtures; they demonstrate behaviour, not real-world accuracy.
 
 ## Owner decision left open
 
+> **Resolved by ADR 0019 (2026-12-21):** a local, free embedding model now
+> fuses semantic similarity with BM25. The text below is kept as the record
+> of what was open.
+
 Semantic retrieval (embeddings) would fix synonym misses. Candidates: Amazon
 Titan Text Embeddings V2 on Bedrock (paid per token), or a local model (no
 spend, ~100 MB+ download and a native runtime). Either needs a vector index;

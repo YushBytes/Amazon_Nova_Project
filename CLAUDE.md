@@ -919,8 +919,11 @@ sentence excerpts, pattern suggestions; no I/O), `document_repo.py` (only
 reader/writer of `documents`/`document_chunks`), `document_ingest.py` (worker,
 leased, fenced), `document_routes.py`. Tenant filter is IN the query, never a
 post-filter. Document text is data: never instructions, never sent to a model.
-Suggestions go to a policy DRAFT only by owner action. No embedding provider
-(spend $0): semantic retrieval is an open owner decision. Frontend: project
+Suggestions go to a policy DRAFT only by owner action. **ADR 0019 (2026-12-21)**
+adds free LOCAL semantic retrieval (`embeddings.py`, bge-small-en-v1.5 ONNX
+at a pinned revision, every file SHA-256-verified, fail closed) fused with
+BM25; `EMBEDDING_PROVIDER=local|none`. Never compare vectors from different
+model ids, never show similarity as a percentage. Frontend: project
 Knowledge tab, document reader, citations under each rule outcome.
 
 ### 11.0.6 Upgrade Phase 6 (2026-12-19) - bounded review workflows
