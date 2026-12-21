@@ -30,7 +30,7 @@ export const metadata: Metadata = {
     template: "%s · NovaFlow",
   },
   description:
-    "NovaFlow examines video frame by frame with Amazon Nova, marks where and when each potential issue appears, and keeps a person in charge of every correction. In active development.",
+    "NovaFlow examines video frame by frame with a vision-language model, on your own hardware or with Amazon Nova, marks where and when each potential issue appears, and keeps a person in charge of every correction. In active development.",
 };
 
 export const viewport: Viewport = {

@@ -26,9 +26,9 @@ export function Hero() {
           </span>
         </h1>
         <p className="type-lede text-ink-2 max-w-[38ch]">
-          NovaFlow reads a video the way an editor reads a draft: every frame examined with Amazon
-          Nova, every potential issue marked with where and when, every correction approved by a
-          person — and checked again.
+          NovaFlow reads a video the way an editor reads a draft: every sampled frame examined by a
+          vision-language model, every potential issue marked with where and when, every correction
+          approved by a person — and checked again.
         </p>
         <div className="flex flex-wrap gap-3">
           <Button asChild size="lg">

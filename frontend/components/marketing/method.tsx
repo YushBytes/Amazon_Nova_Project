@@ -29,8 +29,8 @@ const STEPS: ReadonlyArray<{ n: string; title: string; body: string; state: stri
     {
       n: "04",
       title: "Remediate",
-      body: "You approve a correction; NovaFlow renders a new video with the region covered by a scaled overlay. It does not inpaint, and the original is never modified.",
-      state: "Built · overlay only",
+      body: "You approve a correction — blur, a solid mask or a replacement image, fixed or following the object — and NovaFlow renders a new video. It does not inpaint, and the original is never modified.",
+      state: "Built · tracking stops when it loses the object",
       tone: "success",
     },
     {

@@ -1,24 +1,42 @@
 # NovaFlow / Brand Guardian
 
-A video brand-compliance application. You upload a video; the backend extracts
-frames with FFmpeg, sends each frame to Amazon Bedrock (Nova Pro) for brand-safety
-analysis, and stores per-frame detections with bounding boxes.
+A multimodal video brand-compliance platform with an agentic review
+workflow. You upload a video. NovaFlow samples its frames and has a
+vision-language model check each one against your brand policy. It reads
+on-screen text, transcribes speech, and cites your own guideline documents.
+It then proposes corrections (blur, mask or a replacement image, fixed or
+following a moving object), renders them into a **new** video after you
+approve, and re-analyses that video to verify the fix.
 
-> **Upgrade Phase 3: the project video pipeline.** Inside a project you can
-> upload a video straight to private storage, follow its real processing
-> (validation, frame extraction, analysis) and review the published findings
-> on an evidence workspace - playback, timestamp navigation, the exact
-> analysed frame and its region. Everything runs locally against FFmpeg,
-> MongoDB and an S3 stand-in; **analysis has never been run against real
-> Amazon Nova**: locally it uses a scripted test provider that every screen
-> labels "Test provider - not Amazon Nova". The plan for the first real run is
-> `docs/operations/CLOUD_VALIDATION_PLAN.md`. The visual specification is
-> [`DESIGN.md`](DESIGN.md).
+**Hybrid AI, local first.**
+
+| Mode | Analysis | Planning | Storage | Cost |
+| :-- | :-- | :-- | :-- | :-- |
+| **Local (default)** | `qwen3.5:4b` vision-language model on your own hardware (Ollama) | same model proposes, fixed rules validate | SeaweedFS (S3-compatible, persistent, encrypted) | **$0** |
+| **AWS (optional)** | Amazon Nova through Bedrock Converse | Amazon Nova | Amazon S3 | per call; never the default |
+| **Test** | scripted provider, labelled "Test provider" everywhere | rule planner | Moto / in-memory | $0, CI only |
+
+**What is verified, and how** (labels from CLAUDE.md §11.6):
+
+- **Local mode: integration-tested with real local inference.** Model
+  accuracy has been measured on synthetic scenes ([ADR 0024](docs/architecture/decisions/0024-real-model-evaluation.md)):
+  - frame analysis: precision, recall and F1 of **0.79** on 43 frames, with
+    no false positive on any distractor;
+  - planner: chose the correct next step in **13/14** labelled states on its
+    first proposal, and **14/14** after validation;
+  - OCR: character error rate 0.0;
+  - transcription: word error rate 3%;
+  - tracking: IoU 0.92-0.996.
+
+  These are clean synthetic inputs, **not real-world accuracy**.
+- **AWS mode: implemented and contract-tested, never live-verified.** No
+  paid call has been made. The first real run is planned in
+  `docs/operations/CLOUD_VALIDATION_PLAN.md` and needs owner authorization.
 
 **Status: under active development, not production-ready.** See
-[Limitations](#limitations) before relying on anything here. Statements in this
-file are kept to what is verifiable in the code; `docs/PROJECT_AUDIT.md` is the
-evidence base, and `CLAUDE.md` records the current phase.
+[Limitations](#limitations). Statements here are kept to what is verifiable;
+`docs/COMPLETION_MATRIX.md` labels every capability with its evidence, and
+the visual specification is [`DESIGN.md`](DESIGN.md).
 
 ---
 
@@ -42,8 +60,11 @@ Worker process  ─── python backend/worker.py   (one asyncio loop)
         ├── S3 .............. reads sources, writes frames and outputs
         ├── FFmpeg .......... probing, sampling, correction rendering
         ├── MongoDB ......... frame results (published attempt only), heartbeats
-        └── Bedrock ......... Converse, BEDROCK_MODEL_ID (default
-                              amazon.nova-pro-v1:0), one call per sampled frame
+        ├── Ollama (local) .. qwen3.5:4b: frame analysis + workflow planning
+        │   or Bedrock ...... Amazon Nova via Converse (opt-in, billed)
+        ├── on-host models .. bge-small embeddings, RapidOCR, Whisper base.en,
+        │                     optical-flow tracking, LCM image generation (optional)
+        └── storage ......... SeaweedFS locally, Amazon S3 in the cloud (same API)
 ```
 
 The API and the worker are separate processes over shared storage. Acceptance
@@ -159,18 +180,26 @@ compliant*. The decision record is `docs/REMEDIATION.md`.
 
 ## Setup
 
-### Quickest: the local Docker Compose stack
+### Quickest: the local stack with real local AI ($0)
 
 ```bash
-docker compose up --build      # then open http://localhost:3000
+python scripts/init_local_env.py   # random secrets into .env (git-ignored), never printed
+ollama pull qwen3.5:4b             # the local model, about 3.4 GB (needs Ollama 0.40+)
+docker compose up --build -d       # then open http://localhost:3000
 ```
 
-MongoDB, an S3 emulator (Moto), the API, the worker and the frontend, bound
-to `127.0.0.1`. Analysis uses the scripted test provider, labelled "Test
-provider - not Amazon Nova" in the UI; nothing reaches AWS. Uploaded media
-lives in the emulator's memory and is lost if the `s3` service restarts.
-Details, verification and the production plan:
-[`docs/operations/DEPLOYMENT.md`](docs/operations/DEPLOYMENT.md).
+This starts MongoDB, SeaweedFS (persistent media), the API, the worker and
+the frontend, all bound to `127.0.0.1`. Analysis and workflow planning use
+the local model on the host's Ollama. Nothing reaches AWS.
+
+Requirements measured on a 6-core laptop with 15 GB RAM and a 4 GB AMD GPU:
+
+- **Time:** 8-35 s per analysed frame, 3-10 s per planning step.
+- **Disk:** about 6 GB for images and models.
+- **Memory:** the Docker VM needs at least 8 GB.
+
+Setup, backup and restore, recovery, and why free public hosting cannot run
+this stack: [`docs/operations/LOCAL_DEPLOYMENT.md`](docs/operations/LOCAL_DEPLOYMENT.md).
 
 ### Prerequisites
 
@@ -411,13 +440,24 @@ database.
 
 These are current and deliberate to state plainly.
 
-- **Nothing has ever been run against real AWS or Bedrock.** Locally and in
-  CI, S3 is Moto and inference is the scripted test provider. The Converse
-  request is checked against the SDK's own model, not the live service.
-  **Detection accuracy is unmeasured** and no claim is made about it. S3,
-  Bedrock and the CloudFormation template are unverified against the live
-  services; the first real run is planned, not done
-  (`docs/operations/CLOUD_VALIDATION_PLAN.md`).
+- **Nothing has ever been run against real AWS or Bedrock.** The AWS mode
+  is checked against the SDK's own models, not the live services. Its
+  accuracy, cost per frame and S3 behaviour are unverified until the planned
+  run (`docs/operations/CLOUD_VALIDATION_PLAN.md`).
+- **Local accuracy is measured only on synthetic scenes** (ADR 0024):
+  clean OpenCV drawings, 43 frames. The model's main weakness there is box
+  extent. It tends to box the brand text rather than the whole object, which
+  halved competitor-branding F1 at IoU 0.3. Real footage will be harder.
+  A 4B local model's results say nothing about Amazon Nova's accuracy.
+- **Local inference is slow on a laptop:** 8-35 s per frame, so a one-minute
+  video at 1 fps takes 10-20 minutes. Stages are reported; no ETA is
+  invented.
+- **Transcription normalizes words**: "twelve" becomes "12" and "flavour"
+  becomes "flavor" (measured). Audio phrase rules match exact words, so write
+  phrases the way the transcript spells them.
+- **Tracking follows rigid, textured motion.** It stops (never guesses) at a
+  scene cut or when it loses the object. The corrected region is the largest
+  tracked box, and rotation is not modelled (ADR 0025).
 - **Execution is a polling worker over MongoDB, not a queue service.** It is
   durable (acceptance is a database write) and recovery runs continuously while
   a worker is up, but it is **not at-most-once**: a job interrupted mid-analysis
@@ -462,9 +502,10 @@ These are current and deliberate to state plainly.
 - **Upload validation does not prove a file is a safe video.** ffprobe must
   read it and the limits must hold; there is no content scanning.
 - **Uploads cannot resume.** A single presigned POST; an interrupted upload
-  starts again. Against Moto (development only) the signed policy is not
-  enforced; the API re-checks size and pins reads, and refuses an endpoint
-  override in production.
+  starts again. The local stack's SeaweedFS enforces the signed policy
+  (measured, ADR 0023); Moto, used only by tests and CI, does not, so the API
+  also re-checks size, pins reads, and refuses an endpoint override in
+  production.
 - **Cancelling cannot stop a model request already in flight**; it completes,
   is billed, and its result is discarded.
 - `POST /execute`, the retired marketplace and id-only video routes answer 410.
