@@ -51,9 +51,39 @@ settings or visibility, history rewrites.
   `docs/COMPLETION_MATRIX.md`; deployment options with official prices:
   `docs/operations/DEPLOYMENT_OPTIONS.md`. Nova Canvas is EOL (2026-09-30);
   App Runner is closed to new customers (2026-04-30).
-- **Next action:** owner decisions only (RELEASE_AUDIT.md "Release blockers"):
-  walkthrough approval, license, tag/release, cloud plan + ceiling, credentials,
-  manual a11y checks. No further autonomous phase work remains.
+- **2026-12-21 HYBRID AI PROGRAM (owner directive "hybrid AI and zero-cost
+  autonomous completion", $0 spend, routine approvals delegated).** Host:
+  Ryzen 5 5600H, 15.3 GB RAM, RX 5500M 4 GB (Vulkan via Ollama 0.40.22),
+  about 51 GB free on C:. Model: `qwen3.5:4b` (Apache-2.0, already pulled)
+  for vision AND planning; `llava:latest` measured and rejected (ADR 0021).
+  Milestones:
+  1. DONE `badb2f5`/`7aa7ba9`: local VLM provider `ollama` is the default
+     (ADR 0021); CI + Security green (50792481747 / 50792481750).
+  2. DONE `4029dee`: model-driven planner `AGENT_PLANNER=local` (ADR 0022).
+  3. DONE `33fb521`: SeaweedFS persistent storage in Compose (ADR 0023),
+     scripts/init_local_env.py, s3_conformance.py; compose smoke PASS with
+     the real model (kill/recover + restart of every stateful service).
+  4. DONE `1b590d7`: optical-flow tracking for corrections (ADR 0025).
+  5. PARTIAL `d1b9bae`: local LCM image generation implemented + contract
+     tests (ADR 0026); REAL-MODEL VERIFICATION PENDING - Hugging Face
+     throughput on this host fell to 30-650 KB/s; the 4.1 GB download
+     (scratchpad pfetch.py, parallel ranges, SHA-256 checked) was still
+     running. Next: when ~/novaflow-models/lcm-dreamshaper-v7-onnx verifies,
+     run `NOVAFLOW_REQUIRE_LOCAL_MODEL=1 pytest tests/test_image_generation.py`
+     with IMAGE_MODEL_DIR set, record latency in ADR 0026, flip its status.
+  6. DONE `e61ee45`/`40b52f5`: dataset-v2 + planner-v1 + engine suite;
+     first real results (ADR 0024): P/R/F1 0.79, planner 13/14 -> 14/14,
+     OCR CER 0, ASR WER 3%, tracking IoU 0.92-0.996.
+  7. IN PROGRESS: README/landing copy done (`d1b9bae`); scripts/local_ai_journey.py
+     end-to-end run on the stack; screenshots via headless Playwright
+     (two Chrome profiles connected, so the extension needs a person to pick).
+  CI: all six CI jobs + Security green on `40b52f5` (CI 50803518020).
+  Real-model tests: `NOVAFLOW_REQUIRE_LOCAL_MODEL=1 pytest -m requires_local_model`
+  (deselected in CI).
+- **Next action:** finish milestone 7 (journey evidence, screenshots,
+  COMPLETION_MATRIX/PHASE_LEDGER update), then milestone 5 verification when
+  the download completes. Owner-only items unchanged (RELEASE_AUDIT.md
+  "Release blockers").
 
 ## Phase 5 plan (RAG and document intelligence) - decided 2026-12-19
 
