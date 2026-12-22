@@ -580,9 +580,7 @@ frontend/           Next.js frontend (landing page, application shell, status)
 DESIGN.md           the authoritative visual specification
 infra/              CloudFormation storage template + IAM policy template
 docs/               audit, roadmap, architecture and operations documents
-analyzer_nova.py    standalone single-frame Nova Pro CLI
-prompts.py          prompt used by analyzer_nova.py (backend/prompts.py is the
-                    pipeline's own, and the two differ — see CLAUDE.md)
+scripts/            local setup, model download, smoke, journeys, conformance
 ```
 
 ## Documentation

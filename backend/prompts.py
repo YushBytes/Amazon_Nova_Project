@@ -15,8 +15,6 @@ output is parsed by `detections.parse_frame_analysis` and validated, and
 nothing in that output can trigger an action, so the worst a successful
 injection can do is corrupt one frame's findings, which validation bounds.
 
-The root-level `prompts.py` belongs to `analyzer_nova.py` (the standalone CLI)
-and is deliberately separate; see CLAUDE.md section 2.1.
 """
 
 PROMPT_VERSION = "baseline-v1"

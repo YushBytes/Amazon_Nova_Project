@@ -156,8 +156,6 @@ def test_dependency_module_imports(module):
         "remediation_repo",
         "remediation_routes",
         "remediation_state",
-        "s3_trigger",
-        "safety",
         "source_store",
         "verification",
         "video_repo",

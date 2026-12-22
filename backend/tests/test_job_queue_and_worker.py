@@ -474,7 +474,7 @@ def test_no_module_builds_an_unconfigured_boto3_client():
     from pathlib import Path
 
     backend_dir = Path(__file__).resolve().parent.parent
-    allowed = {"aws_clients.py", "safety.py", "analysis_provider.py"}
+    allowed = {"aws_clients.py", "analysis_provider.py"}
     offenders = []
     for path in sorted(backend_dir.glob("*.py")):
         if path.name in allowed:

@@ -1,5 +1,13 @@
 # AI architecture
 
+> **Historical (Phase 1, 2026-12-13). Superseded.** Most of what this page
+> calls missing now exists and is measured: local vision analysis (ADR 0021),
+> model-driven planning (0022), semantic retrieval (0019), OCR and
+> transcription (0020), tracking (0025), image generation (0026) and real
+> evaluation (0024). The `safety.py` and `analyzer_nova.py` rows refer to code
+> removed in the 2026-12-22 audit. Current state: `docs/COMPLETION_MATRIX.md`
+> and `docs/quality/`.
+
 Status: **Phase 1 audit, 2026-12-13**, at `bb4d48a`. **No model has ever been
 invoked by this code.** Every AI path is mock-tested; detection quality is
 **unmeasured** and no accuracy claim is made anywhere.

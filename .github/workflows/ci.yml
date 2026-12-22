@@ -100,7 +100,7 @@ jobs:
       - name: Compile every module
         # Catches a syntax error on a Python version the developer does not
         # run locally, before the suite spends time on it.
-        run: python -m py_compile backend/*.py backend/tests/*.py analyzer_nova.py prompts.py
+        run: python -m py_compile backend/*.py backend/tests/*.py scripts/*.py
 
       - name: Run the backend suite with coverage
         working-directory: backend

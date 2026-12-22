@@ -10,7 +10,6 @@ venv/
 *.log
 temp_frames_*
 final_compliant_video.mp4
-test_frame.jpg
 .git
 .gitignore
 # Upgrade Phase 12: keep images to application code.

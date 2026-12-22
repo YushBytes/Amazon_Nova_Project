@@ -241,7 +241,7 @@
     ],
     "bedrock:InvokeModelWithResponseStream": "No code path streams a response.",
     "amazon.nova-canvas-v1:0": "Still withheld after Phase 8. No code path invokes it: image_provider.NullImageProvider raises ProviderUnavailable instead, because the request/response schema is not verifiable from this project's pinned botocore (InvokeModel takes an opaque blob body). Grant it ONLY alongside a real provider implementation - see docs/REMEDIATION.md for the checklist, which includes this grant as its first operator step.",
-    "bedrock:ApplyGuardrail": "backend/safety.py is never imported by the running app. Grant with the guardrail ARN if it is wired up.",
+    "bedrock:ApplyGuardrail": "No Guardrails integration exists (the unused backend/safety.py was removed in the 2026-12-22 audit). Grant with the guardrail ARN if it is wired up.",
     "states:*": "backend/aws_config.py builds a Step Functions client that no code uses.",
     "s3:CreateBucket": "Bucket creation is a provisioning action performed by infra/cloudformation/storage.yaml under separate administrative credentials, never by the application role.",
     "s3:DeleteObject on frames/* and raw/*": "Granted for sources/* only, for orphan cleanup. No code path deletes a frame or a reel; expiring those is a bucket lifecycle rule.",

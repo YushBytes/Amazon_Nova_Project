@@ -134,14 +134,12 @@ Amazon Nova/                         <- project root (flattened in Phase 0; hold
 ├── DESIGN.md         authoritative visual specification (approved 2026-12-13)
 ├── infra/            CloudFormation storage template + IAM policy template (not deployed)
 ├── docs/             planning.md (aspirational) + the audit deliverables
-├── analyzer_nova.py  Standalone Nova Pro single-frame CLI (the one working AI path)
-├── prompts.py        USED BY analyzer_nova.py — diverges from backend/prompts.py
-└── test_frame.jpg    Default input for analyzer_nova.py
+└── scripts/          Local setup, model download, smoke and journey checks
 ```
 
 `frontend_backup/` (72 files) was deleted in Phase 5 after confirming zero references. **`frontend/` (61 tracked files) was deleted in upgrade Phase 0 (2026-12-13)** for a complete redesign; it survives in Git history at `9b99f6a`, and `docs/FRONTEND_MIGRATION.md` preserves its API contract, journeys and acceptance criteria.
 
-⚠️ **Root `prompts.py` and root `test_frame.jpg` are live, not duplicates.** `analyzer_nova.py` sits at the repository root, so `from prompts import SYSTEM_PROMPT` resolves to the **root** copy, and its `__main__` block reads the **root** `test_frame.jpg`. `docs/IMPLEMENTATION_ROADMAP.md` Phase 5 task 1 calls both "duplicates that diverge from the backend copies" and lists them for deletion; **that instruction is wrong and deleting them would break `analyzer_nova.py`.** They were verified and retained. The prompt divergence itself (the root copy asks for prose, `backend/prompts.py` asks for the structured JSON the frontend consumes) is real and still needs a decision.
+**The root prototype is gone (2026-12-22 audit).** `analyzer_nova.py`, the root `prompts.py` and `test_frame.jpg` were removed: the CLI used a raw boto3 client with no timeouts and the unverified InvokeModel body, and is superseded by `python backend/analysis_provider.py IMAGE --bedrock` (Converse, validated). `test_frame.jpg` was a third-party promotional image. History keeps all three (`e059a9c`).
 
 ### 2.2 Stack **[VERIFIED from source]**
 
@@ -279,7 +277,7 @@ NEXT_PUBLIC_API_URL=http://localhost:8000 npm run build   # required for build A
 
 ```bash
 git rev-parse --show-toplevel                      # ALWAYS run before committing
-python -m py_compile backend/*.py analyzer_nova.py prompts.py
+python -m py_compile backend/*.py scripts/*.py
 
 # Install / resync the venv from the hashed universal lock (ADR 0004;
 # update procedure: docs/security/DEPENDENCY_SECURITY.md §7):
@@ -458,8 +456,6 @@ Pre-existing application configuration:
 ⚠️ **`AWS_MAX_ATTEMPTS` and `BEDROCK_MAX_ATTEMPTS` multiply.** Their product is the worst-case model invocations for one frame, and every attempt is billed. Raise one, not both.
 | `API_URL` | `app.py:82` | `http://localhost:8000` |
 | `BEDROCK_MODEL_ID` | `config.load_bedrock_model_id()` | `amazon.nova-pro-v1:0` — **set a regional inference profile (`us.amazon.nova-pro-v1:0`) where on-demand access is unavailable**, or real analysis fails with a non-retryable `ValidationException` on every frame. Validated at startup; each frame row and job records the id used. |
-| `BEDROCK_GUARDRAIL_ID` | `safety.py:13` | **none** |
-| `BEDROCK_GUARDRAIL_VERSION` | `safety.py:14` | `1` |
 The three `NEXT_PUBLIC_*` variables (`NEXT_PUBLIC_API_URL`,
 `NEXT_PUBLIC_MAX_UPLOAD_BYTES`, `NEXT_PUBLIC_ALLOWED_VIDEO_EXTENSIONS`) were
 read only by the removed frontend and were **removed from `.env.example`** with
@@ -716,7 +712,7 @@ Observed in the existing code, for consistency. Several are **bad practices the 
 - 4-space indent; module-level constants in `SCREAMING_SNAKE_CASE`; `load_dotenv()` at module top.
 - boto3 clients are built at module scope — convenient for CLI use, but it makes testing harder and means no shared timeout config. New code should accept an injected client.
 - Each pipeline module has an `if __name__ == "__main__":` CLI block with `sys.argv` parsing. Keep this; it is genuinely useful.
-- `logging` is used throughout; ⚠️ `safety.py` still uses `print()`. **Use `logging` in new code.**
+- `logging` is used throughout. **Use `logging` in new code.** (`safety.py`, the last `print()` user, was removed as dead code in the 2026-12-22 audit.)
 - ⚠️ **Bare `except Exception` that logs and continues** is still common in the older modules, and was the direct cause of the §1.3 defects being silent. **Catch specific exceptions and record a terminal failure state.**
 - Raw exception strings are **no longer** returned to clients: `app.py` has a catch-all handler returning a generic 500, and AWS errors become a generic 502. Keep it that way.
 - Pydantic `BaseModel` for request/response schemas — follow this, and extend it to **validating AI model output**, which is currently unvalidated everywhere.

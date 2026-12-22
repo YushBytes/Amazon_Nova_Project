@@ -2,10 +2,10 @@
 #
 # NOTE: text line-ending normalization (e.g. `* text=auto eol=lf`) is
 # DEFERRED deliberately. core.autocrlf is set to false locally so Git stores
-# bytes exactly as they appear on disk. Forcing LF now would rewrite
-# analyzer_nova.py and prompts.py, which are two of the five files already
-# present in the remote commit e059a9c and which Phase 0 must preserve
-# byte-for-byte. Revisit as an explicit, reviewed change in a later phase.
+# bytes exactly as they appear on disk. (The original reason, preserving the
+# root analyzer_nova.py and prompts.py from e059a9c byte-for-byte, lapsed when
+# that superseded prototype was removed in the 2026-12-22 audit; history keeps
+# it.) Revisit as an explicit, reviewed change.
 
 # Treat binary assets as binary so Git never attempts normalization or diffs.
 *.jpg   binary
