@@ -13,6 +13,18 @@ settings or visibility, history rewrites.
 
 ## Current checkpoint
 
+- **Quality audit and pre-deployment certification (2026-12-22): complete.**
+  Report and verdicts: `docs/quality/README.md`. 12 defects registered;
+  fixed: D-002 upload grant, D-003/4/5 false UI claims, D-009/10 dead code
+  and stale docs, D-011 worker heartbeat during long jobs, D-012 CRLF on
+  Windows clones. D-006 brand confusion is **mitigated** by the close-up
+  second look (ADR 0024 addendum). **D-008 is open**: one slow worker
+  recovery, not reproduced. Clean clone from GitHub: 1,780 backend tests
+  passed with 0 skipped, the frontend passed, and the Compose stack passed
+  the smoke test and the 52/52 probe. Local deployment PASS; public
+  deployment blocked on owner actions (`docs/quality/DEPLOYMENT_READINESS.md`).
+  Reusable tools: `scripts/audit_api.py`, `frontend/scripts/ui-crawl.mjs`.
+
 - **Phase 3:** accepted locally; CI green on `cdcb69b`. Live AWS: blocked.
 - **Phase 4:** accepted locally; all nine hosted jobs green on `32032c3`
   (CI 50375280561, Security 50375280555). Live Nova: blocked.

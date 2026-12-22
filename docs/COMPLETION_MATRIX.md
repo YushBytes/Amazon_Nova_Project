@@ -6,6 +6,15 @@ engineering item that can be done for free is built and tested. What
 remains needs paid services, cloud authorization, credentials or owner
 decisions (§4).
 
+> **Update 2026-12-22 (quality audit):** see `docs/quality/README.md` for
+> the current verdicts. Changes since this matrix:
+> - backend **1,780 passed, 0 skipped** from a clean clone;
+> - Vitest **274**;
+> - real-v1 brand confusion is mitigated by a close-up second look that
+>   shows the brand text read on each finding's crop (item 6);
+> - the worker heartbeat and LF checkout defects are fixed;
+> - one slow recovery (D-008) is open.
+
 ## Categories
 
 | Category | Meaning (labels per CLAUDE.md §11.6) |
@@ -31,7 +40,7 @@ journey asserts real OCR, transcription and hybrid retrieval output.
 | 3 | Advanced RAG, embeddings and semantic retrieval | **A** (new, ADR 0019) | Local bge-small-en-v1.5 embeddings at a pinned revision with every file SHA-256-verified, hybrid BM25 plus cosine with reciprocal-rank fusion, tenant filter in the query, abstention, sentence-level citations. Measured: paraphrase recall@1 went from 0/6 (keyword) to 6/6 (hybrid). The real-backend browser journey asserts hybrid ranking. Not built: a vector database (not needed at the current caps), and a paid provider (optional). |
 | 4 | OCR and speech transcription | **A** (new, ADR 0020) | Local RapidOCR on every analysed frame, local Whisper base.en transcript, audio rules with phrase checks, and a workspace panel with seek. Real-engine tests on synthetic clips, plus an end-to-end pipeline test. Limits: transcription is **English only**, OCR is not exhaustive, and accuracy on real footage is unmeasured. |
 | 5 | AI-generated replacement images | **A (local, verified with real inference)** | LCM Dreamshaper v7 ONNX on CPU (ADR 0026): all files SHA-256-verified; 14/14 tests including real inference; 26-44 s per 512x512 image; peak 5.6 GB (low-memory settings); full generate, preview, approve, build and verify workflow run inside the stack. Limits: cannot render text (garbled lettering); needs about 6 GB free. |
-| 6 | Real-model accuracy evaluation | **A (local model; synthetic + small real set); E (Nova)** | Synthetic dataset-v2: semantic detection 33/33, mean IoU 0.48. real-v1 (19 licensed Wikimedia photos, hand-labelled): F1 0.86, mean IoU 0.74, 3/6 decoys falsely flagged. Planner 14/14. OCR CER 0, ASR WER 3% (ADR 0024 with addenda). Small sets: indicative only. |
+| 6 | Real-model accuracy evaluation | **A (local model; synthetic + small real set); E (Nova)** | Synthetic dataset-v2: semantic detection 33/33, mean IoU 0.48. real-v1 (19 licensed Wikimedia photos, hand-labelled): F1 0.86, mean IoU 0.74, 3/6 decoys falsely flagged. Planner 14/14. OCR CER 0, ASR WER 3% (ADR 0024 with addenda). 2026-12-22: the close-up second look read the true brand on 3/3 spurious findings, but its yes/no judgment was unreliable, so only the reading is shown; precision unchanged. Small sets: indicative only. |
 | 7 | Complete agentic AI workflows | **A** | The local model proposes each tool call; deterministic validation (allowlist, typed arguments, preconditions) decides, with up to 2 replans and a rule fallback; approval gates are unchanged (ADR 0022). Verified with the real model: tests, the planner-v1 evaluation, and the end-to-end journey (3 of 3 steps planned by the model). |
 | 8 | Video remediation and verification | **A** | Overlay, blur and mask, fixed or tracked (ADR 0025); browser playback copies for unplayable uploads (ADR 0027); verification by real local re-analysis, with the target finding and other findings kept separate. Journey PASS on the rebuilt stack. |
 | 9 | Production deployment | **A (local zero-cost); E (public/AWS)** | Compose with real local AI and SeaweedFS; generated secrets; backup and restore **tested** (MongoDB counts identical, encrypted media read back); smoke kill/restart PASS; resource bounds (ADR 0028). LOCAL_DEPLOYMENT.md. |

@@ -46,7 +46,10 @@ v0.9.0, not tagged).
 **Status: under active development, not production-ready.** See
 [Limitations](#limitations). Statements here are kept to what is verifiable;
 `docs/COMPLETION_MATRIX.md` labels every capability with its evidence, and
-the visual specification is [`DESIGN.md`](DESIGN.md).
+the visual specification is [`DESIGN.md`](DESIGN.md). The latest quality
+audit, with verdicts per area and a defect register, is
+[`docs/quality/`](docs/quality/README.md); every document is indexed in
+[`docs/README.md`](docs/README.md).
 
 ---
 
@@ -378,8 +381,9 @@ for this walkthrough only.
 ## Tests
 
 ```bash
-# Backend  (1577 passed, 0 skipped, 0 warnings with a disposable mongo:7 -
-#           measured 2026-12-19, upgrade Phase 12)
+# Backend  (1780 passed, 0 skipped with a disposable mongo:7 and
+#           NOVAFLOW_REQUIRE_INTEGRATION=1; 8 real-model tests deselected -
+#           measured 2026-12-22 from a clean clone, quality audit)
 cd backend && pytest
 pytest --cov=. --cov-branch --cov-report=term-missing   # 92% statements+branches
 pytest -m requires_mongodb                # needs MONGODB_TEST_URL
@@ -390,7 +394,7 @@ pytest -m requires_ffmpeg                 # 68 tests; needs ffmpeg on PATH
 ```powershell
 # Frontend  (see frontend/README.md)
 cd frontend
-npm test                        # Vitest: 260 tests
+npm test                        # Vitest: 274 tests
 npm run test:e2e                # Playwright, backend MOCKED: 56 passed, 2 skipped (device-specific)
 npm run test:e2e:integration    # Playwright vs the REAL backend: 40 tests (needs :8000, :8001, Moto, below)
 ```

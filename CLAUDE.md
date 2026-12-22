@@ -266,7 +266,7 @@ Use the venv interpreter for the backend. Frontend commands (Node
 ```bash
 npm ci
 npm run lint && npm run format:check && npm run typecheck
-npm test                        # Vitest: 260 tests (upgrade Phase 10)
+npm test                        # Vitest: 274 tests (2026-12-22 audit)
 npm run test:e2e                # Playwright, backend MOCKED: 56 passed, 2 skipped (device-specific)
 npm run test:e2e:integration    # Playwright vs the REAL backend: 32 passed - Phase 3 adds Moto, the
                                 #   fixture provider and worker processes (README walkthrough env) (API on :8000 with
@@ -285,6 +285,9 @@ uv pip sync -p .venv/Scripts/python.exe backend/requirements-dev.lock
 #   or without uv: ./.venv/Scripts/python.exe -m pip install --require-hashes -r backend/requirements-dev.lock
 
 # Backend tests — measured 2026-12-13 (upgrade Phase 1 backend corrections):
+#   QUALITY AUDIT (2026-12-22, clean clone, Python 3.11): with a disposable
+#   mongo:7 AND NOVAFLOW_REQUIRE_INTEGRATION=1 1780 passed, 0 skipped
+#   (MONGODB_TEST_URL must name a database, e.g. .../novaflow_pytest).
 #   UPGRADE PHASE 12 (2026-12-19): with a disposable mongo:7 AND
 #   NOVAFLOW_REQUIRE_INTEGRATION=1 1577 passed, 0 skipped, 0 warnings.
 #   UPGRADE PHASE 11 (2026-12-19): with a disposable mongo:7 AND
@@ -700,7 +703,7 @@ the wrong bounding-box schema (§2.5, Phase 10.3).
 - **Never force-push.** The remote's published history (rooted at `e059a9c`) must be preserved; local `main` descends from it, so a normal fast-forward push works.
 - If a push fails for auth/network/permission reasons, **preserve the local commit** and report the exact error. Never claim work was pushed when it was not.
 - Do not create another GitHub repository. Do not delete branches or rewrite history.
-- `core.autocrlf=false` is set locally and `.gitattributes` declares binary assets, so Git stores bytes as they appear on disk. Repo-wide text line-ending normalization (`* text=auto eol=lf`) was deliberately deferred in Phase 0 — see the rationale in `.gitattributes`.
+- `.gitattributes` sets `* text=auto eol=lf` (2026-12-22 audit, D-012): text is checked out with LF on every platform, so a fresh Windows clone passes `format:check`. The committed evaluation records under `docs/evaluation/` (and `backend/evaluation/real-v1.json`) are `-text` and stay byte-exact. Binary assets are declared binary.
 
 ---
 
