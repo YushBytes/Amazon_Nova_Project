@@ -71,6 +71,11 @@ logger = logging.getLogger("worker")
 HEARTBEAT_COLLECTION = "worker_heartbeats"
 # Beat this often while a job runs; must stay well under app._HEARTBEAT_FRESH_SECONDS.
 BUSY_BEAT_SECONDS = 15
+# D-008 instrumentation: a non-job phase slower than this, or an event loop
+# that stops turning for longer than LOOP_LAG_SECONDS, is logged. Recovery
+# only runs between phases, so either delays every sweep.
+SLOW_PHASE_SECONDS = 60
+LOOP_LAG_SECONDS = 5
 
 
 def _now() -> datetime:
@@ -205,6 +210,7 @@ class Worker:
         self._bind_loop()
         logger.info("Worker %s up: poll=%ss recovery=%ss", self.worker_id,
                     self.poll_seconds, self.recovery_seconds or "disabled")
+        lag_watch = asyncio.create_task(self._watch_loop_lag())
         while not self.stopping:
             try:
                 did_work = await self.run_once()
@@ -214,6 +220,7 @@ class Worker:
                 did_work = False
             if not did_work and not self.stopping:
                 await self._sleep(self.poll_seconds)
+        lag_watch.cancel()
         await self._beat()
         logger.info("Worker stopped: %s", self.state.snapshot())
         return self.state.snapshot()
@@ -227,10 +234,10 @@ class Worker:
             self._bind_loop()
         import video_repo
 
-        await self._maybe_recover()
+        await self._timed("recovery", self._maybe_recover())
         await self._beat()
         try:
-            candidates = await video_repo.find_queued_jobs(self.batch)
+            candidates = await self._timed("queue_read", video_repo.find_queued_jobs(self.batch))
         except Exception:
             logger.exception("Could not read the job queue")
             self.state.record_poll(failed=True)
@@ -246,11 +253,29 @@ class Worker:
 
         # Video jobs first; then one remediation reconstruction (Phase 9);
         # then one guideline document (Phase 5).
-        if await self._run_remediation():
+        if await self._timed("remediation", self._run_remediation()):
             return True
-        if await self._run_document():
+        if await self._timed("document", self._run_document()):
             return True
-        return await self._run_workflow()
+        return await self._timed("workflow", self._run_workflow())
+
+    async def _timed(self, phase: str, awaitable):
+        started = time.monotonic()
+        try:
+            return await awaitable
+        finally:
+            elapsed = time.monotonic() - started
+            if elapsed > SLOW_PHASE_SECONDS:
+                logger.warning("Worker phase %s took %.0fs; recovery sweeps wait for it",
+                               phase, elapsed)
+
+    async def _watch_loop_lag(self) -> None:
+        while True:
+            started = time.monotonic()
+            await asyncio.sleep(1)
+            lag = time.monotonic() - started - 1
+            if lag > LOOP_LAG_SECONDS:
+                logger.warning("Worker event loop was blocked for %.0fs", lag)
 
     async def _run_workflow(self) -> bool:
         if self.stopping:

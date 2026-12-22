@@ -581,3 +581,33 @@ def test_a_queue_write_failure_is_503_never_accepted(fake_db, fake_s3, monkeypat
     client = TestClient(app_module.app, raise_server_exceptions=False)
     response = client.post(f"/videos/{vid}/analysis", headers=alice)
     assert response.status_code == 503 and "cluster-9" not in response.text
+
+
+def test_a_slow_phase_is_logged_by_name(monkeypatch, caplog):
+    """D-008 instrumentation: a phase that delays the sweeps names itself."""
+    monkeypatch.setattr(worker_module, "SLOW_PHASE_SECONDS", 0)
+
+    async def phase():
+        await asyncio.sleep(0.01)
+        return "done"
+
+    with caplog.at_level("WARNING", logger="worker"):
+        assert anyio.run(_worker()._timed, "workflow", phase()) == "done"
+    assert "Worker phase workflow took" in caplog.text
+
+
+def test_a_blocked_event_loop_is_logged(monkeypatch, caplog):
+    import time as _time
+
+    monkeypatch.setattr(worker_module, "LOOP_LAG_SECONDS", 0.2)
+
+    async def scenario():
+        watch = asyncio.create_task(_worker()._watch_loop_lag())
+        await asyncio.sleep(0.05)
+        _time.sleep(1.5)  # a synchronous call holding the loop
+        await asyncio.sleep(0.1)
+        watch.cancel()
+
+    with caplog.at_level("WARNING", logger="worker"):
+        anyio.run(scenario)
+    assert "event loop was blocked" in caplog.text
