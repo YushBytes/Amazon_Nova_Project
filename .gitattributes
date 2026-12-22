@@ -1,11 +1,14 @@
 # NovaFlow line-ending and diff policy (Phase 0)
 #
-# NOTE: text line-ending normalization (e.g. `* text=auto eol=lf`) is
-# DEFERRED deliberately. core.autocrlf is set to false locally so Git stores
-# bytes exactly as they appear on disk. (The original reason, preserving the
-# root analyzer_nova.py and prompts.py from e059a9c byte-for-byte, lapsed when
-# that superseded prototype was removed in the 2026-12-22 audit; history keeps
-# it.) Revisit as an explicit, reviewed change.
+# Text is checked out with LF everywhere (2026-12-22 audit, D-012): with
+# Git for Windows' default core.autocrlf=true a fresh clone got CRLF, so
+# `npm run format:check` failed on 171 files and dataset SHA-256 digests
+# differed from CI's. Every text file in the index was already LF except the
+# evaluation records below, which are measurement evidence kept byte-exact.
+* text=auto eol=lf
+docs/evaluation/*.json  -text
+docs/evaluation/*.jsonl -text
+backend/evaluation/real-v1.json -text
 
 # Treat binary assets as binary so Git never attempts normalization or diffs.
 *.jpg   binary
