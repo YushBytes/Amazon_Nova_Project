@@ -463,9 +463,9 @@ async def health_worker(response: Response):
         "counts": counts,
         "active": active,
         "abandoned": abandoned,
-        # Upgrade Phase 3: workers write a heartbeat each loop, so this is an
-        # observed signal, not an inference. Still not a probe: a worker that
-        # hangs inside one job keeps its last heartbeat until it is stale.
+        # Workers write a heartbeat each loop and every BUSY_BEAT_SECONDS while
+        # a job runs, so this is an observed signal, not an inference. It is
+        # liveness, not progress: a stuck job is caught by its lease instead.
         "live_workers": live_workers,
         "note": (
             "Queue counts are read from the job store; live_workers counts "

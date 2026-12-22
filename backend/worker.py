@@ -69,6 +69,8 @@ if str(BACKEND_DIR) not in sys.path:
 logger = logging.getLogger("worker")
 
 HEARTBEAT_COLLECTION = "worker_heartbeats"
+# Beat this often while a job runs; must stay well under app._HEARTBEAT_FRESH_SECONDS.
+BUSY_BEAT_SECONDS = 15
 
 
 def _now() -> datetime:
@@ -291,6 +293,11 @@ class Worker:
         except Exception:
             logger.warning("Could not record the worker heartbeat")
 
+    async def _beat_while(self, task: asyncio.Task) -> None:
+        while not task.done():
+            await self._beat()
+            await asyncio.sleep(BUSY_BEAT_SECONDS)
+
     async def _run_job(self, video_id: str) -> bool:
         """Run one job. False if it could not be claimed."""
         import pipeline
@@ -298,6 +305,9 @@ class Worker:
         self.state.record_job_start(video_id)
         started = time.monotonic()
         task = asyncio.create_task(pipeline.run_job_async(video_id))
+        # A local analysis runs for minutes; without beating during it,
+        # /health/worker (60 s freshness) reported a busy worker as dead.
+        beating = asyncio.create_task(self._beat_while(task))
         try:
             result = await self._await_with_grace(task)
         except asyncio.CancelledError:
@@ -308,6 +318,8 @@ class Worker:
             logger.exception("Job %s raised out of run_job_async", video_id)
             self.state.record_job_end("failed")
             return True
+        finally:
+            beating.cancel()
 
         if result.get("skipped"):
             self.state.record_job_end("skipped")

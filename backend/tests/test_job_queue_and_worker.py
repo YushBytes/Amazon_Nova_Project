@@ -335,6 +335,32 @@ def test_the_worker_records_a_liveness_heartbeat(fake_db):
     assert "alice" not in str(beats[0])
 
 
+def test_a_busy_worker_keeps_beating_while_a_long_job_runs(fake_db, monkeypatch):
+    """Audit D-011: /health/worker reported a worker in a long job as dead."""
+    import pipeline
+
+    monkeypatch.setattr(worker_module, "BUSY_BEAT_SECONDS", 0.01)
+    seen = []
+
+    async def slow_job(video_id):
+        for _ in range(5):
+            await asyncio.sleep(0.02)
+            doc = fake_db["worker_heartbeats"].docs[0]
+            seen.append((doc["last_seen_at"], doc["busy"]))
+        return {"state": "completed"}
+
+    monkeypatch.setattr(pipeline, "run_job_async", slow_job)
+    w = _worker()
+
+    async def scenario():
+        w._bind_loop()
+        return await w._run_job("vid_0000000000000001")
+
+    anyio.run(scenario)
+    assert seen and all(busy for _, busy in seen)
+    assert len({at for at, _ in seen}) > 1  # refreshed during the job, not frozen
+
+
 def test_the_worker_sweeps_uploads_on_the_recovery_interval(fake_db, monkeypatch):
     import video_uploads
 
