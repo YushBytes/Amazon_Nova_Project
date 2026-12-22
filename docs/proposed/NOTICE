@@ -1,0 +1,21 @@
+NovaFlow
+Copyright 2026 YushBytes
+
+Licensed under the Apache License, Version 2.0 (the "License"); see LICENSE.
+
+This repository contains source code only. The following are NOT included
+and keep their own licences when you download them:
+
+- qwen3.5:4b model weights (Apache-2.0), pulled with Ollama.
+- BAAI/bge-small-en-v1.5 ONNX (MIT) and Whisper base.en (MIT), downloaded
+  at image build time and verified by SHA-256.
+- LCM Dreamshaper v7 ONNX (MIT on its model card; derived from Dreamshaper,
+  published under CreativeML OpenRAIL-M, whose use restrictions should be
+  assumed to apply), downloaded on demand.
+- Evaluation photographs from Wikimedia Commons (CC BY, CC BY-SA, CC0 or
+  public domain; author and licence per file in
+  backend/evaluation/real-v1.json), fetched, not redistributed.
+- FFmpeg, MongoDB, SeaweedFS and other runtime components used as separate
+  programs or container images under their own licences. A published backend
+  image includes Debian's FFmpeg build (LGPL/GPL); distributing that image
+  requires meeting its source-offer terms.

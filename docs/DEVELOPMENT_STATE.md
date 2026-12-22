@@ -87,8 +87,13 @@ settings or visibility, history rewrites.
   release notes, licence recommendation, demo script. Image generation
   still unverified: see ADR 0026 status update for the exact resume
   commands (parts kept under ~/novaflow-models/.../text_encoder/model.onnx.parts).
-- **Next action:** owner-only items (COMPLETION_MATRIX §4) and, on a host
-  with bandwidth and free memory, the ADR 0026 verification.
+- **2026-12-22 RELEASE CLOSURE:** image generation verified with real
+  inference (ADR 0026); accessibility checks and fixes
+  (docs/ACCESSIBILITY_CHECKS.md); owner credential guide; Apache-2.0 prepared
+  in docs/proposed/; v0.9.0 notes drafted. Engineering is complete for local
+  mode.
+- **Next action:** owner-only items only (COMPLETION_MATRIX §4). Do not tag
+  or release without approval.
 
 ## Phase 5 plan (RAG and document intelligence) - decided 2026-12-19
 

@@ -1,6 +1,8 @@
 # Licence and versioning recommendation (owner decision)
 
-**Nothing here is applied.** No LICENSE file is added and no tag is
+**Nothing here is applied.** The canonical Apache-2.0 text (SHA-256
+`cfc7749b…3d30`, from apache.org) and a NOTICE draft are ready in
+`docs/proposed/`. To adopt them, move both to the repository root. No LICENSE file is added and no tag is
 created without the owner's explicit approval (CLAUDE.md §11.0.13).
 
 ## Recommendation: Apache License 2.0 for the NovaFlow source
@@ -32,6 +34,31 @@ MIT would also work. Apache-2.0 is preferred for its patent clause.
 
 - Semantic Versioning. Recommended first tag: **v0.9.0**. The software is
   feature-complete for local mode but not production-ready: AWS is
-  unverified, credentials are open and image generation is unverified.
+  unverified and the credential actions are open.
 - **v1.0.0** after the owner-only items close, live cloud validation is done
   (or AWS mode is explicitly scoped out), and the evaluation is broadened.
+
+## Dependency licence scan (2026-12-22, installed metadata)
+
+- **Python runtime lock:** 90 packages.
+  - MIT 37, BSD 18, Apache-2.0 18; also ISC, MIT-0 and 0BSD.
+  - One **MPL-2.0**, which is weak, file-level copyleft and fine to use
+    unmodified.
+  - Two have empty licence metadata:
+    - `ffmpeg-python` (its classifier says Apache Software License);
+    - `py-rust-stemmers`, a fastembed dependency, **not verified**: confirm
+      its upstream licence before a binary distribution.
+  - No GPL, AGPL or SSPL package.
+- **npm production tree:** 147 packages.
+  - MIT 88, Apache-2.0 7, ISC 3, BSD-3-Clause 1, 0BSD 1.
+  - **CC-BY-4.0** 1 (browser-compatibility data; attribution).
+  - `@img/sharp-win32-x64`: Apache-2.0 AND **LGPL-3.0-or-later** (libvips,
+    dynamically loaded).
+  - The 45 "unknown" entries are optional platform binaries for other
+    operating systems. They are not installed on this host, so their
+    metadata was not inspected; check them before distributing a build for
+    those platforms.
+  - No GPL, AGPL or SSPL package.
+- **Verdict:** Apache-2.0 for NovaFlow's own source is compatible. The
+  LGPL, MPL and CC-BY components are used as distributed, unmodified
+  libraries or data, and the NOTICE draft covers attribution.

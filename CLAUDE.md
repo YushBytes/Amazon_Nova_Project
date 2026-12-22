@@ -1019,7 +1019,8 @@ test-only. `AGENT_PLANNER=local` lets the model propose steps that
 Compose uses SeaweedFS, not Moto; secrets come from
 `scripts/init_local_env.py` and are never printed. Tracking
 (`tracking.py`) never extrapolates. Image generation (`local_image.py`) is
-NOT verified until its real-model tests pass. Real-model tests are marked
+verified with real inference (ADR 0026, 2026-12-22); it cannot render text,
+so a generated asset is always previewed before a build. Real-model tests are marked
 `requires_local_model` and deselected in CI. **Never** price local tokens at
 Bedrock rates, and never present local-model results as Nova's.
 

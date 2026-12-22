@@ -186,3 +186,13 @@ preserved. Commits from `badb2f5` to `83b2299`, all pushed.
 | Frontend review | 15 pages in Edge, 0 axe WCAG 2.2 A/AA violations, no 200%-zoom overflow |
 | Deployment | journey PASS on the rebuilt stack; backup and restore tested |
 | Release prep | RELEASE_NOTES (draft v0.9.0), LICENSING_AND_VERSIONING, DEMO_WALKTHROUGH; no tag |
+
+## Release closure (2026-12-22)
+
+| Item | Result |
+| :-- | :-- |
+| Image generation | **Verified**: model downloaded and checksummed; 14/14 tests including real inference; 26-44 s per image; peak 5.6 GB (low-memory setting); full workflow in the stack (`850d8fd`) |
+| Accessibility | Keyboard, forced colours, text spacing and reflow checked; video focus ring and title tooltips fixed (`61f839c`) |
+| Credentials | Exact owner steps: docs/operations/OWNER_CREDENTIAL_ACTIONS.md (not confirmed) |
+| Licence | Apache-2.0 text and NOTICE prepared (docs/proposed/); dependency scan recorded; not adopted |
+| Release | Draft v0.9.0 notes; **no tag** |

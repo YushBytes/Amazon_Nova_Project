@@ -35,7 +35,7 @@ journey asserts real OCR, transcription and hybrid retrieval output.
 | 7 | Complete agentic AI workflows | **A** | The local model proposes each tool call; deterministic validation (allowlist, typed arguments, preconditions) decides, with up to 2 replans and a rule fallback; approval gates are unchanged (ADR 0022). Verified with the real model: tests, the planner-v1 evaluation, and the end-to-end journey (3 of 3 steps planned by the model). |
 | 8 | Video remediation and verification | **A** | Overlay, blur and mask, fixed or tracked (ADR 0025); browser playback copies for unplayable uploads (ADR 0027); verification by real local re-analysis, with the target finding and other findings kept separate. Journey PASS on the rebuilt stack. |
 | 9 | Production deployment | **A (local zero-cost); E (public/AWS)** | Compose with real local AI and SeaweedFS; generated secrets; backup and restore **tested** (MongoDB counts identical, encrypted media read back); smoke kill/restart PASS; resource bounds (ADR 0028). LOCAL_DEPLOYMENT.md. |
-| 10 | Final portfolio release | **C, then E** | README, RELEASE_NOTES.md (draft v0.9.0), LICENSING_AND_VERSIONING.md (Apache-2.0 recommended), DEMO_WALKTHROUGH.md, screenshots, 0 axe violations on 15 pages. Owner: licence, tag, walkthrough recording, manual screen-reader and High Contrast checks. |
+| 10 | Final portfolio release | **C (release-ready, owner-gated)** | README, draft v0.9.0 notes, demo script, screenshots, accessibility record (0 axe violations; keyboard, forced colours, text spacing and reflow checked), Apache-2.0 text and NOTICE prepared in docs/proposed/, dependency licence scan. Owner: credentials, licence adoption, tag, screen-reader pass, recorded demo. |
 
 ## 2. Phase by phase against PROMPTS.md
 
@@ -70,9 +70,10 @@ journey asserts real OCR, transcription and hybrid retrieval output.
 
 ## 4. Remaining owner actions and authorizations
 
-1. **Credentials (blocks any deployment):** rotate `JWT_SECRET_KEY` wherever
-   the historical literal was ever used, and revoke the exposed 21st.dev API
-   key. Confirm both.
+1. **Credentials (blocks any deployment):** follow
+   docs/operations/OWNER_CREDENTIAL_ACTIONS.md. Rotate `JWT_SECRET_KEY`
+   wherever the historical value was used, and revoke the exposed 21st.dev
+   API key. Confirm both.
 2. **Spend authorization for the cloud proof (Option A):** an AWS account
    with Nova access in us-east-1, a least-privilege principal, an AWS
    Budget alert, and approval of CLOUD_VALIDATION_PLAN.md with its **$1
@@ -85,10 +86,13 @@ journey asserts real OCR, transcription and hybrid retrieval output.
 5. **Deployment choice:** Option A ($0/month), B (about $45 to $78/month
    plus inference) or C (about $198 to $219/month plus inference), with a
    monthly ceiling.
-6. **Generated replacement images:** no spend needed any more. A local
-   provider exists (ADR 0026); it needs the 4.1 GB model download to finish
-   and its real-model tests to pass on a host with adequate bandwidth.
+6. ~~Generated replacement images~~ resolved: local generation is verified
+   with real inference (ADR 0026), and no spend is needed.
 7. ~~Agent planning~~ resolved: the local model plans, validated by fixed
    rules (ADR 0022). Funding Nova planning stays optional.
-8. **Release:** walkthrough approval, licence choice, version/tag/GitHub
-   release, and manual screen-reader, High Contrast and zoom checks.
+8. **Release:**
+   - Approve and record the walkthrough (docs/DEMO_WALKTHROUGH.md).
+   - Adopt the licence: move docs/proposed/LICENSE and NOTICE to the root.
+   - Approve the v0.9.0 tag and GitHub release.
+   - Do a screen-reader pass and real High Contrast theme check
+     (docs/ACCESSIBILITY_CHECKS.md lists what was automated).

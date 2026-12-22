@@ -36,6 +36,13 @@ approve, and re-analyses that video to verify the fix.
   paid call has been made. The first real run is planned in
   `docs/operations/CLOUD_VALIDATION_PLAN.md` and needs owner authorization.
 
+**See it:** screenshots of the real product in
+[`docs/screenshots/final-review/`](docs/screenshots/final-review/), a demo
+script in [`docs/DEMO_WALKTHROUGH.md`](docs/DEMO_WALKTHROUGH.md),
+accessibility results in [`docs/ACCESSIBILITY_CHECKS.md`](docs/ACCESSIBILITY_CHECKS.md)
+and release notes in [`docs/RELEASE_NOTES.md`](docs/RELEASE_NOTES.md) (draft
+v0.9.0, not tagged).
+
 **Status: under active development, not production-ready.** See
 [Limitations](#limitations). Statements here are kept to what is verifiable;
 `docs/COMPLETION_MATRIX.md` labels every capability with its evidence, and

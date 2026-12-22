@@ -28,7 +28,7 @@ is tagged or published until the owner approves.
 - **Bounded resources:** smaller context window, idle model unload,
   exact-duplicate frame reuse, and recovery hints (ADR 0028).
 
-## Verified (2026-12-21)
+## Verified (2026-12-21 and 2026-12-22)
 
 - **Backend:** 1,775 deterministic tests passed (real MongoDB and FFmpeg),
   plus the real local-model tests.
@@ -39,9 +39,14 @@ is tagged or published until the owner approves.
   worker and restarting every stateful service.
 - **Backup and restore:** MongoDB dump restored with identical counts;
   SeaweedFS volume restored and an encrypted object read back.
-- **Accessibility:** 15 pages with 0 axe WCAG 2.2 A/AA violations in
-  Microsoft Edge; no overflow at 200% zoom or on a phone; video plays and
-  seeks.
+- **Accessibility:**
+  - 15 pages with 0 axe WCAG 2.2 A/AA violations in Microsoft Edge.
+  - Keyboard: every stop has a visible focus indicator (the video ring was
+    fixed).
+  - No overflow under forced colours, WCAG 1.4.12 text spacing or 320 px
+    reflow (docs/ACCESSIBILITY_CHECKS.md).
+- **Image generation** with the real model: 14/14 tests, and the full
+  workflow inside the stack.
 
 ## Known limitations
 
@@ -53,5 +58,6 @@ is tagged or published until the owner approves.
   The results are indicative, not real-world accuracy.
 - Local inference takes about 15-27 s per frame on the development laptop.
 - AWS mode, S3 and Bedrock have never been exercised against live services.
-- Owner-only items remain open: credential rotation and revocation, licence,
-  tag, and manual assistive-technology checks.
+- Owner-only items remain open: credential rotation and revocation
+  (docs/operations/OWNER_CREDENTIAL_ACTIONS.md), adopting the prepared
+  licence (docs/proposed/), the tag, and a screen-reader pass.
