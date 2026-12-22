@@ -44,10 +44,9 @@ PyJWT==2.15.1
 argon2-cffi==25.1.0
 
 # --- AWS (S3, DynamoDB, Bedrock) ---
-# Imported by analyzer.py, app.py, extractor.py, projects.py, source_store.py,
-# video_stitcher.py and safety.py. Its absence from this manifest
-# previously made the backend unimportable from a clean install, because app.py
-# imports projects.py which imports boto3.
+# Every AWS client is built through aws_clients.py (finite timeouts, bounded
+# retries); a test fails on a bare boto3.client elsewhere. Optional at runtime:
+# only the AWS mode calls AWS.
 boto3==1.43.114
 
 # --- MongoDB (user accounts, video ownership, job state) ---
@@ -72,14 +71,6 @@ ffmpeg-python==0.2.0
 # --- configuration ---
 python-dotenv==1.2.4
 
-# --- agent orchestration (reserved for upgrade Phase 6) ---
-# Nothing imports this today: orchestrator.py (browser-step planning, broken)
-# was removed with the browser-automation scope in upgrade Phase 1 (ADR 0005),
-# and /execute answers 501. Kept, by owner decision, as the candidate agent
-# framework for Phase 6. 1.69.0 allows mcp<2.4, which admits the fixed mcp
-# 2.2+ (five GHSAs); 1.61.1 capped mcp<2.2. A passing suite says nothing about
-# agent behaviour - no test exercises Strands.
-strands-agents==1.69.0
 # Upgrade Phase 5: PDF text extraction with page provenance (BSD-3, pure Python).
 pypdf==7.4.1
 
