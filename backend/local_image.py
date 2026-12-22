@@ -200,6 +200,11 @@ def _load() -> dict:
             verify_model_dir(directory)
             options = ort.SessionOptions()
             options.intra_op_num_threads = max(1, (os.cpu_count() or 2) - 1)
+            if os.environ.get("IMAGE_ORT_LOW_MEMORY", "1") == "1":
+                # ADR 0026 measurement: the default arena and pre-planned
+                # memory patterns hold a second copy of large activations.
+                options.enable_cpu_mem_arena = False
+                options.enable_mem_pattern = False
             providers = ["CPUExecutionProvider"]
             _sessions = {
                 "tokenizer": ClipTokenizer(directory / "tokenizer/vocab.json",

@@ -1,6 +1,9 @@
 # ADR 0026: Local replacement-image generation
 
-- Status: **Implemented; real-model verification PENDING.** The pinned
+- Status: **Accepted; verified with real inference on 2026-12-22** (see
+  "Verification" at the end). The note below describes the earlier
+  download problem.
+- Earlier status: **Implemented; real-model verification PENDING.** The pinned
   model (4.1 GB) had not finished downloading on the development host at the
   time of writing; Hugging Face throughput fell to 30-650 KB/s. Until a real
   run passes `tests/test_image_generation.py -m requires_local_model`, this
@@ -97,3 +100,59 @@ cd backend && IMAGE_MODEL_DIR=../.models/lcm-dreamshaper-v7-onnx NOVAFLOW_REQUIR
 ```
 
 Then record the measurements here and in COMPLETION_MATRIX row 5.
+
+## Verification (2026-12-22)
+
+**Download.** `scripts/fetch_image_model.py` resumed the kept parts with the
+stack stopped. All 6 files matched their pinned SHA-256: text encoder
+492,588,002 B; UNet graph and 3,438,411,520 B of weights; VAE decoder
+198,078,038 B; tokenizer.
+
+**Real tests.** `tests/test_image_generation.py` passed 14 of 14 with
+`NOVAFLOW_REQUIRE_LOCAL_MODEL=1`, including:
+
+- the CLIP tokenizer reproducing the reference ids for "a photo of a cat";
+- a real 512x512 PNG that is not flat and differs by seed.
+
+**Measured on the host** (Ryzen 5 5600H, CPU only, 4 steps, 512x512,
+`backend/measure_image_generation.py`):
+
+| | Value |
+| :-- | :-- |
+| Model load | 11-22 s |
+| One image | 26-44 s (median of 7 runs: about 36 s) |
+| Peak working set, onnxruntime defaults | 6.5-7.2 GB |
+| **Peak working set, arena and memory patterns off (adopted default)** | **5.6 GB**, same speed |
+| Pre-packing disabled as well | 5.6 GB, no gain (not adopted) |
+
+**Inside the Compose stack** (`scripts/image_generation_journey.py`): edit
+to overlay, approve, generate, preview, build, verify.
+
+- Generation answered in 225 s (cold load from the bind mount, sharing the
+  VM's CPU).
+- The asset was stored as `generated` PNG with the model id and
+  instruction.
+- The API container peaked at **5.73 GiB of the 7.43 GiB Docker VM**.
+- The overlay was built and re-analysed by the real local model. The result
+  was **`verification_failed`**, honestly:
+  - the finding's box was smaller than the can, so its edge stayed visible;
+  - the can moves, and the fixed one-second window left it visible
+    elsewhere;
+  - the generated can carries garbled lettering.
+
+  Verification did its job; generation is no guarantee of a successful
+  correction. See `docs/evaluation/image-generation-overlay-preview.jpg`.
+
+**Quality** (`docs/evaluation/image-generation-samples.jpg`):
+
+- Photographic, coherent objects: a fruit bowl and a blank sign board are
+  convincing.
+- **Text cannot be rendered.** "FIZZ" never appears, and "plain unbranded"
+  cans get garbled script-like lettering that could resemble a logo.
+- A generated replacement must be reviewed before building. The workflow
+  already requires the preview and an explicit build.
+
+**Requirements.** About 6 GB free for generation, or a Docker VM of at
+least 8 GB, or 10 GB for headroom while analysis also runs. Generation is
+one at a time, and the model is released after each image unless
+`IMAGE_MODEL_KEEP_LOADED=true`.

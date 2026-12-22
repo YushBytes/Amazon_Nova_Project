@@ -502,10 +502,11 @@ These are current and deliberate to state plainly.
   Similarity is not proof. PDFs without a text layer are not OCR'd.
 - **On-screen text and speech are recognised locally** (ADR 0020): OCR on
   analysed frames only, and English-only transcription. Both can miss or
-  misread text and words; neither is exhaustive. Local replacement-image
-  generation (ADR 0026) is implemented but **not verified**: its 4.1 GB
-  model could not be downloaded on the development host. Nova Canvas
-  reached end of life on 2026-09-30.
+  misread text and words; neither is exhaustive. **Local replacement-image
+  generation** (ADR 0026) is verified with real inference: about 36 s per
+  512x512 image on CPU, with a peak of 5.6 GB. It cannot render text, and
+  produces garbled lettering, so every generated asset must be previewed
+  before building. Nova Canvas reached end of life on 2026-09-30.
 - **Playback copies.** Uploads browsers cannot decode get an H.264/AAC copy
   (ADR 0027). Analysis always uses the original.
 - **Upload validation does not prove a file is a safe video.** ffprobe must

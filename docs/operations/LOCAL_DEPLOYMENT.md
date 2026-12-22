@@ -61,7 +61,7 @@ Optional, local image generation (4.1 GB, SHA-256-verified when loaded):
 python scripts/fetch_image_model.py ./.models/lcm-dreamshaper-v7-onnx   # resumable, SHA-256-verified
 # (or `python backend/local_image.py --fetch` into the Hugging Face cache)
 # Set NOVAFLOW_MODELS_DIR in .env if the files live elsewhere.
-# Not yet verified on the development host: see ADR 0026.
+# Verified 2026-12-22 (ADR 0026): about 36 s per image, peak 5.6 GB.
 ```
 
 ## 3. Check it is healthy
@@ -127,6 +127,7 @@ To restore:
 | Planning step | mean 5.2 s |
 | Byte-identical frames | analysed once per job (exact reuse) |
 | OCR + transcription | 0.2-1 s per frame; transcription 0.45x real time |
+| Image generation | 26-44 s per 512x512 image, model load 11-22 s, peak 5.6 GB (API container 5.73 GiB); give the Docker VM 8-10 GB |
 | Resident memory | Ollama about 3.2-3.4 GB while loaded (unloads after `LOCAL_MODEL_KEEP_ALIVE`, default 5 min); containers about 3 GB |
 
 On a 15 GB host with desktop applications open, free RAM fell to about

@@ -21,6 +21,8 @@ is tagged or published until the owner approves.
 - **Tracking corrections.** A correction can follow a moving object, and the
   build is refused where tracking fails (ADR 0025).
 - **Browser playback copies** for uploads browsers cannot decode (ADR 0027).
+- **Local replacement-image generation** (LCM Dreamshaper v7, ONNX, CPU),
+  verified with real inference and the full workflow (ADR 0026).
 - **Spoken-phrase normalization**, so "twelve" matches "12" and "flavour"
   matches "flavor" (ADR 0020 addendum).
 - **Bounded resources:** smaller context window, idle model unload,
@@ -43,8 +45,8 @@ is tagged or published until the owner approves.
 
 ## Known limitations
 
-- Local image generation (ADR 0026) is implemented but **not verified**. The
-  4.1 GB model download could not complete on the development host.
+- Local image generation (ADR 0026) is verified but slow (about 36 s per
+  image on CPU, 5.6 GB peak) and cannot render text.
 - The local model confuses similar soda brands. It flagged 3 of 6 decoys in
   real-v1, so brand findings need human confirmation.
 - The evaluation sets are small (43 synthetic frames, 19 real photographs).
