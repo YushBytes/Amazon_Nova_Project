@@ -1,59 +1,67 @@
 AWSTemplateFormatVersion: "2010-09-09"
 
+# Template notes (kept as comments: CloudFormation limits Description to
+# 1024 characters, and the original prose was 2587 - cfn-lint E1003).
+#
+# NovaFlow / Brand Guardian - S3 bucket and DynamoDB tables for the video
+# compliance pipeline. Phase 4.1.
+#
+# WHAT THIS IS
+# ------------
+# Before this template there was no infrastructure-as-code for the resources
+# the application requires: the DynamoDB tables had to be created by hand from
+# a prose description, and a legacy bootstrap script created two
+# differently-named buckets with no public-access block, no encryption, and no
+# TLS enforcement. Everything here is derived from the boto3 calls the code
+# actually makes and from backend/aws_resources.py, which is the single place
+# resource names and object prefixes are defined.
+#
+# NO NEW RESOURCES FOR THE PHASE 6 WORKER
+# ---------------------------------------
+# The durable worker added in Phase 6 needs nothing here. Its queue is the
+# existing MongoDB `videos` collection, not SQS, so there is no queue, no
+# dead-letter queue and no new IAM resource to declare - the worker is a second
+# process over the same storage this template already creates. See
+# docs/PIPELINE_ARCHITECTURE.md section 8.6 for why SQS was rejected, and
+# infra/iam_policy_least_privilege.json for the API-versus-worker role split
+# (both roles are SUBSETS of the single-process policy; neither gains a
+# permission).
+#
+# THIS IS THE ONLY SUPPORTED PROVISIONING PATH. Phase 5 removed the legacy
+# script (infra/init_s3.py) and the superseded IAM role template
+# (infra/iam_policy.yaml); both provisioned or granted brand-guardian-* buckets
+# that no application code has ever read. Apply the identity policy from
+# infra/iam_policy_least_privilege.json alongside this stack.
+#
+# CloudFormation rather than a new framework: the project has no IaC tooling at
+# all, and introducing Terraform or CDK would mean a toolchain, a state store,
+# and a bootstrap process for three resources. This is one declarative file
+# deployable with the AWS CLI already required to use the service.
+#
+# NOT DEPLOYED. No stack was created, no resource was provisioned, and no live
+# AWS call was made while writing this. Every name is a parameter with a
+# placeholder default; nothing here invents an account id or a real bucket
+# name.
+#
+# TO DEPLOY (an operator action, under administrative credentials):
+#
+#   aws cloudformation deploy \
+#     --template-file infra/cloudformation/storage.yaml \
+#     --stack-name novaflow-storage \
+#     --parameter-overrides \
+#         MediaBucketName=<globally-unique-bucket-name> \
+#         Environment=staging \
+#     --capabilities CAPABILITY_NAMED_IAM
+#
+# Then set S3_BUCKET_NAME, DYNAMODB_TABLE_NAME, and DYNAMODB_PROJECTS_TABLE in
+# the application environment to the stack outputs. See
+# docs/PIPELINE_OPERATIONS.md.
+
 Description: >-
-  NovaFlow / Brand Guardian - S3 bucket and DynamoDB tables for the video
-  compliance pipeline. Phase 4.1.
-
-  WHAT THIS IS
-  ------------
-  Before this template there was no infrastructure-as-code for the resources
-  the application requires: the DynamoDB tables had to be created by hand from
-  a prose description, and a legacy bootstrap script created two
-  differently-named buckets with no public-access block, no encryption, and no
-  TLS enforcement. Everything here is derived from the boto3 calls the code
-  actually makes and from backend/aws_resources.py, which is the single place
-  resource names and object prefixes are defined.
-
-  NO NEW RESOURCES FOR THE PHASE 6 WORKER
-  ---------------------------------------
-  The durable worker added in Phase 6 needs nothing here. Its queue is the
-  existing MongoDB `videos` collection, not SQS, so there is no queue, no
-  dead-letter queue and no new IAM resource to declare - the worker is a second
-  process over the same storage this template already creates. See
-  docs/PIPELINE_ARCHITECTURE.md section 8.6 for why SQS was rejected, and
-  infra/iam_policy_least_privilege.json for the API-versus-worker role split
-  (both roles are SUBSETS of the single-process policy; neither gains a
-  permission).
-
-  THIS IS THE ONLY SUPPORTED PROVISIONING PATH. Phase 5 removed the legacy
-  script (infra/init_s3.py) and the superseded IAM role template
-  (infra/iam_policy.yaml); both provisioned or granted brand-guardian-* buckets
-  that no application code has ever read. Apply the identity policy from
-  infra/iam_policy_least_privilege.json alongside this stack.
-
-  CloudFormation rather than a new framework: the project has no IaC tooling at
-  all, and introducing Terraform or CDK would mean a toolchain, a state store,
-  and a bootstrap process for three resources. This is one declarative file
-  deployable with the AWS CLI already required to use the service.
-
-  NOT DEPLOYED. No stack was created, no resource was provisioned, and no live
-  AWS call was made while writing this. Every name is a parameter with a
-  placeholder default; nothing here invents an account id or a real bucket
-  name.
-
-  TO DEPLOY (an operator action, under administrative credentials):
-
-    aws cloudformation deploy \
-      --template-file infra/cloudformation/storage.yaml \
-      --stack-name novaflow-storage \
-      --parameter-overrides \
-          MediaBucketName=<globally-unique-bucket-name> \
-          Environment=staging \
-      --capabilities CAPABILITY_NAMED_IAM
-
-  Then set S3_BUCKET_NAME, DYNAMODB_TABLE_NAME, and DYNAMODB_PROJECTS_TABLE in
-  the application environment to the stack outputs. See
-  docs/PIPELINE_OPERATIONS.md.
+  NovaFlow media bucket (private, SSE-S3, versioned, TLS-only) with optional
+  access logging, plus the retired DynamoDB frame and project tables.
+  Not deployed; an operator action. See the header comment and
+  docs/operations/DEPLOYMENT.md.
 
 Parameters:
 
@@ -176,7 +184,12 @@ Resources:
     UpdateReplacePolicy: Retain
     Properties:
       BucketName: !Sub "${MediaBucketName}-access-logs"
-      AccessControl: LogDeliveryWrite
+      # ACLs disabled (the S3 default for new buckets since 2023); the log
+      # delivery service is granted by AccessLogBucketPolicy instead of the
+      # legacy LogDeliveryWrite ACL, which a new bucket would reject.
+      OwnershipControls:
+        Rules:
+          - ObjectOwnership: BucketOwnerEnforced
       PublicAccessBlockConfiguration:
         BlockPublicAcls: true
         IgnorePublicAcls: true
@@ -307,6 +320,38 @@ Resources:
           Value: novaflow
         - Key: Environment
           Value: !Ref Environment
+
+  AccessLogBucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    Condition: WithAccessLogging
+    Properties:
+      Bucket: !Ref AccessLogBucket
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          # Only S3 server access logging, only for this stack's media bucket
+          # and account, may write logs.
+          - Sid: AllowS3ServerAccessLogs
+            Effect: Allow
+            Principal:
+              Service: logging.s3.amazonaws.com
+            Action: "s3:PutObject"
+            Resource: !Sub "arn:${AWS::Partition}:s3:::${AccessLogBucket}/media-access/*"
+            Condition:
+              ArnLike:
+                "aws:SourceArn": !Sub "arn:${AWS::Partition}:s3:::${MediaBucketName}"
+              StringEquals:
+                "aws:SourceAccount": !Ref AWS::AccountId
+          - Sid: DenyUnencryptedTransport
+            Effect: Deny
+            Principal: "*"
+            Action: "s3:*"
+            Resource:
+              - !Sub "arn:${AWS::Partition}:s3:::${AccessLogBucket}"
+              - !Sub "arn:${AWS::Partition}:s3:::${AccessLogBucket}/*"
+            Condition:
+              Bool:
+                "aws:SecureTransport": "false"
 
   MediaBucketPolicy:
     Type: AWS::S3::BucketPolicy
