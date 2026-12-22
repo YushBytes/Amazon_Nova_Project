@@ -1,0 +1,22 @@
+{
+ "label": "off",
+ "state": "completed",
+ "frames_audited": 6,
+ "analysis_seconds": 51.2,
+ "video_id": "vid_34633635c5a997ff",
+ "project_id": "28ece5f1-d4a2-41c9-b8e6-b27dc5d6cda8",
+ "findings": [
+  {
+   "t": 4.0,
+   "category": "competitor_branding",
+   "rule_id": "r_00000000a1",
+   "close_up_text": null
+  },
+  {
+   "t": 5.0,
+   "category": "competitor_branding",
+   "rule_id": "r_00000000a1",
+   "close_up_text": null
+  }
+ ]
+}

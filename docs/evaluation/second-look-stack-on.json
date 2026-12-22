@@ -1,0 +1,22 @@
+{
+ "label": "on",
+ "state": "completed",
+ "frames_audited": 6,
+ "analysis_seconds": 57.3,
+ "video_id": "vid_ab9feb64a2f18f84",
+ "project_id": "17767c5d-3686-467e-a39c-4b4f95733af2",
+ "findings": [
+  {
+   "t": 4.0,
+   "category": "competitor_branding",
+   "rule_id": "r_00000000a1",
+   "close_up_text": "Coca-Cola"
+  },
+  {
+   "t": 5.0,
+   "category": "competitor_branding",
+   "rule_id": "r_00000000a1",
+   "close_up_text": "Coca-Cola"
+  }
+ ]
+}

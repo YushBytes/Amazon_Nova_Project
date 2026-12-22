@@ -27,6 +27,8 @@ x-backend-env: &backend-env
   AGENT_PLANNER: ${AGENT_PLANNER:-local}
   OLLAMA_URL: ${OLLAMA_URL:-http://host.docker.internal:11434}
   LOCAL_VISION_MODEL: ${LOCAL_VISION_MODEL:-qwen3.5:4b}
+  # Close-up second look on brand findings (ADR 0024): set false for speed.
+  LOCAL_SECOND_LOOK: ${LOCAL_SECOND_LOOK:-true}
   # Optional local replacement-image generation (ADR 0026): the pinned model
   # files are mounted read-only from NOVAFLOW_MODELS_DIR; without them the UI
   # says generation is unavailable and uploads still work.
