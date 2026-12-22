@@ -11,6 +11,7 @@ import agent
 import app as app_module
 import config
 import pipeline
+import video_repo
 from analysis_provider import FixtureProvider
 from conftest import seed_finalized_video, session_headers
 from media import make_video
@@ -55,7 +56,12 @@ def _advance():
 
 
 def _run_analysis(vid):
-    return anyio.run(lambda: pipeline.run_job_async(vid, provider=FixtureProvider("standard", 0)))
+    anyio.run(lambda: pipeline.run_job_async(vid, provider=FixtureProvider("standard", 0)))
+    # Fail HERE, with the job's real state, if the analysis did not publish -
+    # otherwise a slow-host failure surfaces as a confusing planner assertion.
+    record = anyio.run(video_repo.get_video, vid)
+    assert record.get("published_attempt") is not None, (
+        record.get("status"), record.get("stage"), record.get("error_code"))
 
 
 def _get(client, alice, run_id):
