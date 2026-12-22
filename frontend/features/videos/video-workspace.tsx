@@ -253,7 +253,7 @@ function Viewer({
             controls
             playsInline
             preload="metadata"
-            className="size-full object-contain"
+            className="focus-visible:outline-accent size-full object-contain focus-visible:outline-4 focus-visible:-outline-offset-4"
             aria-label={`Video: ${video.original_filename ?? video.video_id}`}
             onTimeUpdate={(e) => setTime(e.currentTarget.currentTime)}
             onSeeked={(e) => setTime(e.currentTarget.currentTime)}

@@ -42,6 +42,7 @@ function VideoRow({ video, projectId }: { video: Video; projectId: string }) {
         <Link
           href={`/projects/${projectId}/videos/${video.video_id}`}
           className="type-h4 hover:text-accent min-w-0 truncate underline-offset-4 hover:underline"
+          title={name}
         >
           {name}
         </Link>

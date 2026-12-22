@@ -1,0 +1,35 @@
+# Accessibility checks (2026-12-22)
+
+Checks were run against the production frontend build and the real local
+backend, in Microsoft Edge, with a signed-in account holding real analysed
+data. Target: WCAG 2.2 AA (CLAUDE.md §11.2).
+
+## Done, with results
+
+| Check | How | Result |
+| :-- | :-- | :-- |
+| Automated rules | axe-core, WCAG 2.2 A/AA tags, 15 page views (desktop, 200% zoom, phone) | **0 violations** after one fix (2026-12-21: a 3.04:1 note in the dark viewer) |
+| Keyboard only | Tab through landing, dashboard, project, video workspace and policies (up to 40 stops each); sign in with Enter | Every stop has a visible indicator. **Fixed:** the video player had none of its own (`a11y-video-focus.png` shows the new 4 px accent ring). First stop is "Skip to content". |
+| Windows High Contrast | Playwright `forcedColors: "active"` (an emulation of forced colours) | No horizontal overflow; no hidden text apart from intentional screen-reader-only labels. Screenshots `a11y-forced-colors-*.png` |
+| Text spacing (WCAG 1.4.12) | Injected line height 1.5, letter spacing 0.12em, word spacing 0.16em, paragraph spacing 2em | No overflow and no newly clipped text |
+| Reflow (WCAG 1.4.10, 400% zoom) | 320 x 256 CSS px viewport | No horizontal scrolling. **Fixed:** truncated video names now carry the full name as a tooltip. |
+| Zoom 200% | 720 CSS px viewport | No overflow; 0 axe violations |
+| Reduced motion | `prefers-reduced-motion: reduce` | All runs used it; the UI has `motion-reduce` variants (unit tested) |
+| Media | Video plays and seeks with the keyboard-accessible native controls | readyState 4; seek to 2.5 s accurate |
+
+Reproduce with `node frontend/scripts/a11y-manual-checks.mjs EMAIL PASSWORD
+PROJECT_ID VIDEO_ID OUT_DIR` against a running stack.
+
+## Not done: needs a person or unavailable software
+
+- **Screen reader pass** (NVDA or JAWS on Windows, VoiceOver on macOS). None
+  is installed on this host, and judging spoken output needs a human. The
+  markup has landmarks, labels and live regions, and axe passes, but that
+  is not a screen-reader test.
+- **Real Windows High Contrast themes.** The emulation approximates forced
+  colours; the OS themes ("Aquatic", "Desert") should be checked by eye.
+- **Real browser zoom and OS text scaling** at 200% and 400% on a physical
+  display. Viewport emulation is equivalent for layout, but not for every
+  font-hinting effect.
+- **Speech recognition and switch control**, for example Windows Voice
+  Access.
