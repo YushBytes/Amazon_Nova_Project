@@ -100,7 +100,8 @@ def test_start_returns_a_grant_pinned_to_one_server_key(client, alice, fake_s3):
     signed = fake_s3.presigned[-1]
     assert signed["Key"].startswith(f"incoming/{vid}/")
     assert {"Content-Type": "video/mp4"} in signed["Conditions"]
-    assert ["content-length-range", 1, app_module.settings.max_upload_bytes] in signed["Conditions"]
+    # The grant is signed for the declared size, never the global limit.
+    assert ["content-length-range", 1, len(DATA)] in signed["Conditions"]
     assert {"x-amz-server-side-encryption": "AES256"} in signed["Conditions"]
     assert signed["ExpiresIn"] <= 3600
     assert body["video"]["upload"]["state"] == "pending"

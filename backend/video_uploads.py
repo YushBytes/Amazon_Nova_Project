@@ -144,7 +144,10 @@ async def start(
             source_store.presign_upload,
             key=staging_key,
             content_type=content_type,
-            max_bytes=settings.max_upload_bytes,
+            # Sign the DECLARED size, not the global limit: storage refuses a
+            # larger body up front (finalize still checks the exact size), so
+            # a grant cannot be used to park up to the limit in staging.
+            max_bytes=int(size_bytes),
             ttl_seconds=settings.upload_url_ttl_seconds,
         )
     except source_store.SourceStoreError:
