@@ -35,6 +35,9 @@ the build; but a cold, network-only build was not timed.
 | **Public production** | **FAIL (blocked)** | Credential rotation/revocation unconfirmed; no deployment target chosen (§9 q9); Amazon Nova never run live; no IAM, bucket policy or TLS tested; no licence adopted; manual assistive-technology checks not done |
 | **Continuous zero-cost hosting** | **FAIL (not viable)** | The product's AI needs a 4B vision model (about 3.4 GB, CPU minutes per video) plus MongoDB, object storage, FFmpeg and a long-running worker. No free tier runs that continuously. The UI alone could be hosted free, but without the backend it would be a fabricated demo, which project rules forbid |
 
+**Exact, ordered public-deployment blockers** (updated after the closure,
+including D-014 and `scripts/preflight.py`): [CLOSURE.md §6](CLOSURE.md).
+
 ## Owner-action checklist
 
 None of these can be done or verified by the agent.

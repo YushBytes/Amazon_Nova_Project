@@ -18,8 +18,8 @@ settings or visibility, history rewrites.
   fixed: D-002 upload grant, D-003/4/5 false UI claims, D-009/10 dead code
   and stale docs, D-011 worker heartbeat during long jobs, D-012 CRLF on
   Windows clones. D-006 brand confusion is **mitigated** by the close-up
-  second look (ADR 0024 addendum). **D-008 is open**: one slow worker
-  recovery, not reproduced. Clean clone from GitHub: 1,780 backend tests
+  second look (ADR 0024 addendum). D-008 was closed after the audit: the
+  host was asleep (see `docs/quality/CLOSURE.md`). Clean clone from GitHub: 1,780 backend tests
   passed with 0 skipped, the frontend passed, and the Compose stack passed
   the smoke test and the 52/52 probe. Local deployment PASS; public
   deployment blocked on owner actions (`docs/quality/DEPLOYMENT_READINESS.md`).

@@ -13,7 +13,8 @@ decisions (§4).
 > - real-v1 brand confusion is mitigated by a close-up second look that
 >   shows the brand text read on each finding's crop (item 6);
 > - the worker heartbeat and LF checkout defects are fixed;
-> - one slow recovery (D-008) is open.
+> - D-008 (slow recovery) was proven to be host sleep; D-014 fixed two
+>   CloudFormation deploy blockers (`docs/quality/CLOSURE.md`).
 
 ## Categories
 

@@ -38,27 +38,49 @@ MIT would also work. Apache-2.0 is preferred for its patent clause.
 - **v1.0.0** after the owner-only items close, live cloud validation is done
   (or AWS mode is explicitly scoped out), and the evaluation is broadened.
 
-## Dependency licence scan (2026-12-22, installed metadata)
+## Dependency licence scan (re-run 2026-12-22 after the cleanup; uncertainty resolved)
 
-- **Python runtime lock:** 90 packages.
-  - MIT 37, BSD 18, Apache-2.0 18; also ISC, MIT-0 and 0BSD.
-  - One **MPL-2.0**, which is weak, file-level copyleft and fine to use
-    unmodified.
-  - Two have empty licence metadata:
-    - `ffmpeg-python` (its classifier says Apache Software License);
-    - `py-rust-stemmers`, a fastembed dependency, **not verified**: confirm
-      its upstream licence before a binary distribution.
+- **Python runtime lock: 73 packages** (was 90 before `strands-agents` was
+  dropped).
+  - MIT 31 (+ MIT-0, MIT-CMU), BSD 17, Apache-2.0 15; also ISC, PSF-2.0 and
+    the dual-licensed `python-dateutil` (BSD or Apache).
+  - **MPL-2.0:** `certifi` (CA bundle) and `tqdm` (MPL-2.0 AND MIT). Weak,
+    file-level copyleft; used unmodified, so no obligation beyond keeping
+    the notices.
+  - **Previously uncertain, now resolved:**
+    - `py-rust-stemmers` 0.1.8 (PyPI metadata empty, no project URL). It
+      is **MIT**: the wheel ships `dist-info/licenses/LICENSE` ("MIT License,
+      Copyright (c) 2024 qdrant"), upstream `qdrant/py-rust-stemmers` reports
+      MIT, and its `Cargo.toml` names the same package and version. Its
+      embedded CycloneDX SBOM lists every statically linked Rust crate as
+      MIT/Apache-2.0/BSD-3-Clause/Unicode-3.0/Apache-2.0 WITH
+      LLVM-exception. All permissive.
+    - `ffmpeg-python` 0.2.0 (license field empty): the PyPI classifier and
+      upstream `kkroening/ffmpeg-python` both say **Apache-2.0**.
+    - `httpx2-jsfetch` (BSD-3-Clause) is locked only for
+      `sys_platform == 'emscripten'`, so it is never installed on a
+      supported platform.
   - No GPL, AGPL or SSPL package.
-- **npm production tree:** 147 packages.
-  - MIT 88, Apache-2.0 7, ISC 3, BSD-3-Clause 1, 0BSD 1.
-  - **CC-BY-4.0** 1 (browser-compatibility data; attribution).
-  - `@img/sharp-win32-x64`: Apache-2.0 AND **LGPL-3.0-or-later** (libvips,
-    dynamically loaded).
-  - The 45 "unknown" entries are optional platform binaries for other
-    operating systems. They are not installed on this host, so their
-    metadata was not inspected; check them before distributing a build for
-    those platforms.
-  - No GPL, AGPL or SSPL package.
-- **Verdict:** Apache-2.0 for NovaFlow's own source is compatible. The
-  LGPL, MPL and CC-BY components are used as distributed, unmodified
-  libraries or data, and the NOTICE draft covers attribution.
+- **npm production tree:** 147 packages; no GPL, AGPL or SSPL.
+  - **CC-BY-4.0:** 1 (browser-compatibility data; attribution).
+  - **The 48 optional platform binaries** (previously "45 unknown") all
+    declare a licence in `package-lock.json`: MIT 21 and Apache-2.0 13.
+    The other 14 carry **LGPL-3.0-or-later**: 10 `@img/sharp-libvips-*`
+    builds, plus the 4 `sharp` builds that include libvips.
+  - libvips is dynamically loaded by `sharp`, which is the usage LGPL
+    permits. Only the build for the target platform is installed.
+- **Models (downloaded by the user, never redistributed by NovaFlow):**
+  - `qwen3.5:4b` (default, retained): Apache-2.0, per `ollama show --license`.
+  - bge-small-en-v1.5 and Whisper base.en: MIT.
+  - LCM Dreamshaper v7 ONNX (optional image generation): the ONNX
+    conversion and the LCM model it came from are both declared MIT. The
+    LCM model card says it was distilled from Lykon/dreamshaper-7, a
+    fine-tune of Stable Diffusion 1.5, which is **CreativeML OpenRAIL-M**.
+  - **Residual uncertainty (legal, not technical):** whether OpenRAIL-M's
+    use restrictions survive distillation. NovaFlow applies them
+    conservatively: no redistribution of weights, and generated images are
+    reviewed before use (ADR 0026). Anyone redistributing the weights or a
+    container that includes them should take legal advice.
+- **Verdict:** Apache-2.0 for NovaFlow's own source stays compatible. No
+  application licence has been adopted (owner decision; the text is
+  prepared in `docs/proposed/`).

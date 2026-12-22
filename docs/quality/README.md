@@ -41,8 +41,11 @@
 | `646e1d3` | worker heartbeat stays fresh during long jobs | D-011 |
 | `1427616` | LF checkout on every platform | D-012 |
 
-**Open:** D-008, one unexplained slow worker recovery, not reproduced in
-three instrumented runs.
+**Post-audit closure (2026-12-22):** see [CLOSURE.md](CLOSURE.md).
+- D-008 is closed: the slow recovery happened while the host was asleep;
+  the Windows power log proves it.
+- D-013 (Compose switch) and D-014 (CloudFormation deploy blockers) were
+  found and fixed.
 
 ## Final regression
 
@@ -59,7 +62,7 @@ Every exit code was checked; every skip is accounted for.
 | `npm run build` (clean clone) | exit 0 |
 | `audit_api.py` | 52/52 on the main stack and on the clean-clone stack |
 | `ui-crawl.mjs` | 60 visits, 0 problems |
-| `compose_smoke.py` | PASS x4 since the fix (30 s lease, 300 s lease, post-fix with health polling, clean clone); 1 earlier FAIL (D-008) |
+| `compose_smoke.py` | PASS x4 since the fix (30 s lease, 300 s lease, post-fix with health polling, clean clone); 1 earlier FAIL while the host slept (D-008, environmental) |
 | real-v1 evaluation, shipped code | P 0.80 / R 0.92 / F1 0.86; second-look readings correct on 3/3 spurious findings |
 | CI and Security (GitHub Actions) | green on `c3979b2` and `0af3e0d`; the final head is reported in DEVELOPMENT_STATE.md |
 
@@ -78,7 +81,7 @@ Not run:
 | Backend | **PASS** | 1,780 tests with real MongoDB and FFmpeg; 0 server errors under load; D-002 and D-011 fixed |
 | AI | **CONDITIONAL PASS** | real local models verified and measured. Brand confusion is mitigated, not fixed; the sets are small; Nova is unmeasured |
 | Security | **CONDITIONAL PASS** | 52/52 probe checks; owner credential rotation and revocation are unconfirmed |
-| Reliability | **CONDITIONAL PASS** | recovery and persistence pass repeatedly; D-008 is open |
+| Reliability | **CONDITIONAL PASS** | recovery and persistence pass repeatedly; D-008 proven environmental (host sleep). Conditional only because nothing has run on real infrastructure |
 | Maintainability | **PASS** | dead code removed, locks hashed, typed API contract, documented ADRs. No Python linter is configured (not claimed) |
 | Repository professionalism | **CONDITIONAL PASS** | clean tree, conventional history, CI and security scans. No licence has been adopted (owner decision) |
 | Local deployment readiness | **PASS** | clean clone builds, tests and runs (DEPLOYMENT_READINESS.md) |

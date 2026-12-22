@@ -52,7 +52,7 @@ Analysis is CPU-bound: one worker processes one frame at a time. Use
 | Same, after the D-011 fix | **PASS**; `/health/worker` never reported 0 live workers in 80 samples |
 | Restart of mongo, s3, api, worker and frontend | account, project, video, result and media bytes all intact (range and full reads): **PASS** in every run |
 | Clean clone, own volumes and secrets | smoke **PASS**, API probe 52/52 |
-| One earlier run at the 300 s lease | reclaimed only after about 28 min: **FAIL**, not reproduced since (D-008, open) |
+| One earlier run at the 300 s lease | reclaimed after about 28 min: the host was **asleep** from 12:55:24 to 13:19:16 (Windows Kernel-Power 42 / Power-Troubleshooter 1); reclaimed 7 s after wake (D-008, closed) |
 | MongoDB unreachable | readiness 503 and session routes 503 (not 401); the integration browser suite covers this with an API whose MongoDB is down (earlier rounds) |
 | Model unavailable | a frame fails with a recoverable `LOCAL_MODEL_*` code and a recovery hint (`test_local_analysis`, ADR 0028) |
 | Queue full | 503 `queue_full`, from an atomic global pool (`job_slots`) |
@@ -65,5 +65,5 @@ Analysis is CPU-bound: one worker processes one frame at a time. Use
 ## Verdict
 
 **Reliability: CONDITIONAL PASS.** Recovery and persistence work in every
-instrumented run. D-008 remains open (one unexplained slow recovery), and
+instrumented run. The one failure was the host sleeping (D-008), and
 nothing has run on real infrastructure.
