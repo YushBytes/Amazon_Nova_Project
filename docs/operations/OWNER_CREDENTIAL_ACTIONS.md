@@ -25,9 +25,19 @@ Steps:
    ```bash
    python -c "import secrets; print(secrets.token_urlsafe(64))"
    ```
-3. Restart the API and worker there. Outstanding playback links stop
+3. Before restarting, verify the new configuration **in that environment**.
+   The command prints setting names and length checks, never the key:
+   ```bash
+   NOVAFLOW_ENV=production python scripts/preflight.py
+   # expect: "... settings checked, 0 refused" and exit code 0
+   ```
+   The historical value and the other 11 blocklisted values are refused
+   with "known-insecure" (`backend/tests/test_preflight.py`). Production
+   also requires `S3_BUCKET_NAME`, `PROJECT_STORE_CUTOVER` and
+   `FRAME_STORE_CUTOVER`; the preflight lists whatever is missing.
+4. Restart the API and worker there. Outstanding playback links stop
    working; signed-in sessions are unaffected.
-4. **The local Compose stack is already done.** `scripts/init_local_env.py`
+5. **The local Compose stack is already done.** `scripts/init_local_env.py`
    generated a fresh 64-character `NOVAFLOW_JWT_SECRET_KEY` (verified
    present; never printed). To rotate it, delete that one line from `.env`,
    rerun the script, then run `docker compose up -d`.
@@ -36,6 +46,12 @@ Steps:
 
 - **Why:** an API key for 21st.dev was exposed earlier in the project's
   history (see `docs/security/AUTHENTICATION.md` §7).
+- **Where it is not:** the key is **not** in this repository's history.
+  Searched 2026-12-22: no 21st.dev key material in any commit's diff, and
+  the full-history gitleaks job passes (Security run 51080796336). GitHub
+  secret scanning (enabled, with push protection) reports 0 alerts. The
+  exposure happened outside Git, so **revocation is the only remedy**:
+  rewriting history would not help.
 - **The app does not need it:** NovaFlow neither uses nor stores a 21st.dev
   key. Design research uses the claude.ai "21st" OAuth connector, which
   needs no key.
@@ -47,18 +63,29 @@ Steps:
    which one leaked, revoke them all.
 2. If any tool on your machine was configured with a key, remove it from
    that configuration rather than replacing it.
-3. Note the date in `docs/security/AUTHENTICATION.md` §7 ("Revocation
+3. Verify: the 21st.dev settings page lists no active API key. The agent's
+   21st tools keep working, because they use OAuth, not a key.
+4. Note the date in `docs/security/AUTHENTICATION.md` §7 ("Revocation
    confirmed by the owner on …").
 
-## 3. Local secrets (no action needed; for reference)
+## 3. Repository secret posture (verified 2026-12-22, read-only)
+
+| Check | Result |
+| :-- | :-- |
+| GitHub Actions secrets and variables | none set (`gh secret list`, `gh variable list`) |
+| GitHub secret scanning | enabled, push protection enabled, **0 alerts** |
+| Full-history gitleaks (Security workflow) | pass |
+| `.env` | git-ignored, never committed |
+
+## 4. Local secrets (no action needed; for reference)
 
 | Variable | Used for | Rotation |
 | :-- | :-- | :-- |
-| `NOVAFLOW_JWT_SECRET_KEY` | media tokens | Any time (step 1.4) |
+| `NOVAFLOW_JWT_SECRET_KEY` | media tokens | Any time (step 1.5) |
 | `NOVAFLOW_S3_ACCESS_KEY`, `NOVAFLOW_S3_SECRET_KEY` | SeaweedFS | Delete both lines, rerun the script, then `docker compose up -d` |
 | `NOVAFLOW_S3_SSE_KEY` | encryption at rest | **Do not rotate.** Stored media would become unreadable. Back it up with `.env` |
 
-## 4. When you are done
+## 5. When you are done
 
 Tell the agent which of 1 and 2 you completed. Only then do the records
 (AUTHENTICATION.md §7, COMPLETION_MATRIX §4, RELEASE_AUDIT) change from
