@@ -12,8 +12,9 @@ export function Closing() {
       title="Follow the build in the open."
       intro={
         <>
-          Current stage: {CURRENT_PHASE}. The workspace, brand policies and live AWS integration
-          arrive in later phases, each verified before it is described here.
+          Current stage — {CURRENT_PHASE}. Every capability on this page is built and tested
+          locally; the live Amazon Nova run waits for authorization. Each claim is backed by
+          evidence in the repository.
         </>
       }
     >

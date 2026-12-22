@@ -301,6 +301,9 @@ describe("Dashboard", () => {
     expect(screen.getByRole("link", { name: "Spring launch" })).toBeInTheDocument();
     // No invented metrics: nothing about analysed videos, scores or findings.
     expect(document.body.textContent).not.toMatch(/videos analy[sz]ed|compliance score|%/i);
+    // Every area is built: the dashboard must not claim otherwise (audit D-003).
+    expect(screen.queryByText(/Not built yet/)).not.toBeInTheDocument();
+    expect(document.body.textContent).not.toMatch(/fixed baseline policy/);
   });
 });
 

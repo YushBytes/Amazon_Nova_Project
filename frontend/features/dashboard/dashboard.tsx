@@ -5,7 +5,7 @@ import Link from "next/link";
 import { ArrowRight, Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { LoadingRegion, Skeleton } from "@/components/ui/skeleton";
-import { EmptyState, ErrorState, UnavailableState } from "@/components/ui/states";
+import { EmptyState, ErrorState } from "@/components/ui/states";
 import { describeError } from "@/lib/api/client";
 import { useAccount } from "@/features/session/session";
 import { formatDateTime, formatRelative } from "@/features/projects/format";
@@ -162,15 +162,7 @@ export function Dashboard() {
 
       <UnassignedVideos />
 
-      <section aria-labelledby="next-heading" className="flex flex-col gap-4">
-        <h2 id="next-heading" className="type-h3">
-          Not built yet
-        </h2>
-        <UnavailableState
-          title="Brand policies"
-          phase="Phase 4"
-          description="Checking videos against your own brand rules. Today every video is checked against one fixed baseline policy."
-        />
+      <section aria-label="System health" className="flex flex-col gap-4">
         <p className="type-small text-ink-2">
           Want to see what the backend is doing?{" "}
           <Link href="/status" className="text-ink underline underline-offset-4">

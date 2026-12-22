@@ -9,7 +9,7 @@ export function SiteFooter() {
         <div className="flex flex-col gap-3">
           <Wordmark />
           <p className="type-small text-muted max-w-sm">
-            Open source and in active development. {CURRENT_PHASE}.
+            Source available on GitHub and in active development. {CURRENT_PHASE}.
           </p>
         </div>
         <nav aria-label="Footer">
