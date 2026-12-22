@@ -24,6 +24,8 @@ settings or visibility, history rewrites.
   the smoke test and the 52/52 probe. Local deployment PASS; public
   deployment blocked on owner actions (`docs/quality/DEPLOYMENT_READINESS.md`).
   Reusable tools: `scripts/audit_api.py`, `frontend/scripts/ui-crawl.mjs`.
+  CI on the audited head `1b13f3f`: all nine hosted jobs green (CI 51079392699,
+  Security 51079392722), including the real-backend browser test.
 
 - **Phase 3:** accepted locally; CI green on `cdcb69b`. Live AWS: blocked.
 - **Phase 4:** accepted locally; all nine hosted jobs green on `32032c3`
