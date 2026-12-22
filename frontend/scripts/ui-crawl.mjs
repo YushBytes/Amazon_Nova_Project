@@ -42,6 +42,7 @@ const expectedConsole = (where, text) =>
 
 const browser = await chromium.launch({ channel: "msedge" });
 const problems = [];
+const timings = [];
 let visits = 0;
 for (const [name, viewport] of Object.entries(viewports)) {
   const ctx = await browser.newContext({ viewport, reducedMotion: "reduce" });
@@ -74,6 +75,17 @@ for (const [name, viewport] of Object.entries(viewports)) {
     await page.goto(base + route, { waitUntil: "networkidle" });
     await page.waitForTimeout(400);
     visits++;
+    if (name === "desktop") {
+      const nav = await page.evaluate(() =>
+        performance.getEntriesByType("navigation")[0]?.toJSON(),
+      );
+      if (nav)
+        timings.push({
+          route: route.replace(projectId, ":project").replace(videoId, ":video"),
+          dcl_ms: Math.round(nav.domContentLoadedEventEnd),
+          load_ms: Math.round(nav.loadEventEnd),
+        });
+    }
     if (name === "tablet" || name === "mobile") {
       const slug = route.replace(/[^a-z0-9]+/gi, "-").replace(/^-|-$/g, "") || "landing";
       if (["landing", "dashboard", "policies"].includes(slug) || route.includes("/videos/"))
@@ -99,5 +111,5 @@ for (const [name, viewport] of Object.entries(viewports)) {
   await ctx.close();
 }
 await browser.close();
-process.stdout.write(`${JSON.stringify({ visits, problems }, null, 1)}\n`);
+process.stdout.write(`${JSON.stringify({ visits, problems, desktopTimings: timings }, null, 1)}\n`);
 process.exit(problems.length ? 1 : 0);
