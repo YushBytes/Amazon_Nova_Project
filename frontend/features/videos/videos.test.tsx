@@ -441,6 +441,22 @@ describe("analysis workspace", () => {
     expect(screen.queryByRole("progressbar")).not.toBeInTheDocument();
   });
 
+  it("shows the close-up reading as evidence, never as a verdict", async () => {
+    workspace({
+      [`GET /videos/${VID}`]: { status: 200, body: video() },
+      [`GET /videos/${VID}/findings`]: findings([
+        finding({ second_look: { read: "diet pepsi" } }),
+        finding({ finding_id: "1:2:0", frame_number: 2, timestamp: 2, second_look: { read: "" } }),
+      ]),
+    });
+    await userEvent.click(await screen.findByRole("button", { name: /0:01.*Competitor branding/ }));
+    expect(screen.getByText("Close-up text")).toBeInTheDocument();
+    expect(screen.getByText(/“diet pepsi”/)).toBeInTheDocument();
+    expect(document.body.textContent).not.toMatch(/confirmed/i);
+    await userEvent.click(screen.getByRole("button", { name: /0:02.*Competitor branding/ }));
+    expect(screen.getByText(/Nothing legible/)).toBeInTheDocument();
+  });
+
   it("lists findings and opens the evidence for one", async () => {
     workspace({
       [`GET /videos/${VID}`]: { status: 200, body: video() },

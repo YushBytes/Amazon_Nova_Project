@@ -252,6 +252,7 @@ export const findingSchema = z.object({
   model_confidence: opt(z.number()),
   bounding_box: opt(z.array(z.number())),
   rule_id: opt(z.string()),
+  second_look: opt(z.object({ read: z.string() })),
   frame_width: opt(z.int()),
   frame_height: opt(z.int()),
   frame_url: opt(z.string()),

@@ -178,3 +178,42 @@ positives), gave every finding a box (33 against 27), and kept mean IoU at
 - 19 images is far too few for an accuracy claim: precision 0.80 rests on
   15 findings. These are indicative only. Synthetic and real results are
   reported separately and never combined.
+
+## Addendum (2026-12-22): close-up second look, and what it did not fix
+
+**Why.** Brand confusion on decoys (above) is the main real-world AI weakness.
+An offline experiment cropped each brand finding and asked the model one
+brand question: "what brand is legible, and is it Coca-Cola?". It
+answered correctly on both decoy findings ("diet pepsi", "Red Bull") and
+on 12 of 13 real ones.
+
+**What shipped** (`LOCAL_PROMPT_REVISION = local-box-v3+look1`,
+`LOCAL_SECOND_LOOK`, default on). For each boxed finding attributed to a
+rule (at most 4 per frame), the local model sees a padded, full-resolution
+crop plus the rule's own title and description. It returns the text it can
+read and a yes/no judgment. Usage counts toward the frame's tokens. A
+failure records nothing and never fails the frame.
+
+**Measured on the shipped path** (real-v1, `real-v1-local-box-v3-look1.jsonl`):
+
+| | Result |
+| :-- | :-- |
+| Detection (unchanged, as designed) | P 0.80 / R 0.92 / F1 0.86, mean IoU 0.737 |
+| Reading on the 3 spurious findings | "diet pepsi", "PEPSI", "Red Bull ENERGY DRINK": **3/3 correct** |
+| Yes/no judgment on spurious findings | **2 of 3 wrongly "matched"**, even though the rule says Pepsi is allowed |
+| Yes/no judgment on real findings | 12 of 17 matched. Misses: personalised "Share a Coke" bottles (read the names), a blurred logo ("Faca"), and one that read "Coca-Cola" yet answered no |
+| Latency per frame | mean 26.8 -> 40.9 s, p95 46.3 -> 69.7 s on this finding-dense set; frames with no finding pay nothing |
+
+**Decision.**
+
+- The API and UI expose only the **reading**: "Close-up text" in the
+  finding detail, stated as what the model read and to be compared with
+  the rule. The judgment is stored for evaluation and never shown.
+- No finding is removed, hidden or re-scored. Brand confusion is therefore
+  **mitigated for the reviewer, not fixed in the detector**, and the
+  precision above is unchanged.
+- The rule-text judgment failed where the brand-specific question worked.
+  Asking a 4B model to reason about a rule is less reliable than asking it
+  to read. A future revision could derive a brand question from the rule;
+  it must be re-measured before it is shown.
+- Set `LOCAL_SECOND_LOOK=false` to trade this evidence for speed.

@@ -1009,6 +1009,8 @@ def _detection_doc(detection) -> dict:
         doc["bounding_box"] = [float(v) for v in detection.bounding_box]
     if detection.rule_id is not None:
         doc["rule_id"] = detection.rule_id
+    if detection.second_look is not None:
+        doc["second_look"] = dict(detection.second_look)
     return doc
 
 

@@ -316,6 +316,12 @@ class AssignProject(BaseModel):
     project_id: str = Field(min_length=1, max_length=64)
 
 
+class SecondLookView(BaseModel):
+    # Text the local model read on a close-up of the region. Its yes/no
+    # judgment is deliberately NOT exposed: it measured unreliable (ADR 0024).
+    read: str
+
+
 class FindingView(BaseModel):
     finding_id: str
     frame_number: int
@@ -330,6 +336,8 @@ class FindingView(BaseModel):
     # The policy rule this finding cites (custom policies only); None for a
     # baseline finding or one the model did not attribute to a known rule.
     rule_id: str | None = None
+    # The local model's crop-level re-reading (ADR 0024); evidence only.
+    second_look: SecondLookView | None = None
     frame_width: int | None = None
     frame_height: int | None = None
     frame_url: str | None = None
@@ -850,6 +858,8 @@ async def list_findings(
                 model_confidence=det.get("confidence"),
                 bounding_box=det.get("bounding_box"),
                 rule_id=det.get("rule_id"),
+                second_look=(SecondLookView(read=str(det["second_look"].get("read") or ""))
+                             if isinstance(det.get("second_look"), dict) else None),
                 frame_width=row.get("width"),
                 frame_height=row.get("height"),
                 frame_url=_frame_url(video_id, number, token),

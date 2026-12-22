@@ -1061,6 +1061,11 @@ def load_local_model_timeout_seconds() -> int:
     return min(_int_env("LOCAL_MODEL_TIMEOUT_SECONDS", 600), 3600)
 
 
+def load_local_second_look() -> bool:
+    """Re-read each boxed, rule-attributed local finding on its crop (ADR 0024)."""
+    return _bool_env("LOCAL_SECOND_LOOK", True)
+
+
 def load_local_model_keep_alive() -> str:
     """How long Ollama keeps a model loaded after a request (e.g. 5m, 0)."""
     raw = (os.getenv("LOCAL_MODEL_KEEP_ALIVE") or "5m").strip()

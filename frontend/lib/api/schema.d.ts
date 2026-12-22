@@ -240,6 +240,7 @@ export interface FindingView {
   model_confidence?: number | null;
   bounding_box?: Array<number> | null;
   rule_id?: string | null;
+  second_look?: SecondLookView | null;
   frame_width?: number | null;
   frame_height?: number | null;
   frame_url?: string | null;
@@ -695,6 +696,10 @@ export interface SearchResult {
   min_score: number;
   retrieval: "hybrid" | "keyword";
   min_similarity?: number | null;
+}
+
+export interface SecondLookView {
+  read: string;
 }
 
 export interface SessionResponse {

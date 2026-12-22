@@ -538,6 +538,19 @@ function FindingDetail({
               ]
             : []),
           ["Description", finding.description || "Not reported"],
+          ...(finding.second_look
+            ? [
+                [
+                  "Close-up text",
+                  <span key="s">
+                    {finding.second_look.read ? `“${finding.second_look.read}”` : "Nothing legible"}{" "}
+                    <span className="text-muted">
+                      — what the model read on a close-up of the region. Compare it with the rule.
+                    </span>
+                  </span>,
+                ],
+              ]
+            : []),
           ["Model’s label", finding.category],
           ["Severity", severityLabel(finding.severity)],
           ["Confidence", confidenceLabel(finding.model_confidence)],

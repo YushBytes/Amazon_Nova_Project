@@ -92,7 +92,7 @@ def run_images(manifest: Path, image_dir: Path, out: Path) -> None:
             started = time.perf_counter()
             outcome = provider.analyze(raw, analysis_provider.FrameContext(
                 f"real-{image['id']}", 1, 1, 0.0, policy=policy))
-            preds = [{"category": d.category_key, "box": d.bounding_box}
+            preds = [{"category": d.category_key, "box": d.bounding_box, "second_look": d.second_look}
                      for d in outcome.analysis.detections] if outcome.ok else None
             sink.write(json.dumps({"clip": image["id"], "t": 0.0, "truths": image["objects"],
                                    "preds": preds, "seconds": round(time.perf_counter() - started, 2),
@@ -105,6 +105,9 @@ def score(path: Path) -> dict:
 
     tp = fp = fn = failed = 0
     ious, centred, seconds = [], [], []
+    # Second look (crop re-reading): confirmed / looked, split by whether the
+    # finding's category is really present in the frame.
+    look = {"real": [0, 0], "spurious": [0, 0]}
     for line in path.read_text(encoding="utf-8").splitlines():
         row = json.loads(line)
         seconds.append(row["seconds"])
@@ -116,6 +119,11 @@ def score(path: Path) -> dict:
         tp += len(truth_cats & pred_cats)
         fn += len(truth_cats - pred_cats)
         fp += len(pred_cats - truth_cats)
+        for p in row["preds"]:
+            if p.get("second_look"):
+                bucket = look["real" if p["category"] in truth_cats else "spurious"]
+                bucket[0] += bool(p["second_look"]["matches"])
+                bucket[1] += 1
         for truth in row["truths"]:
             boxes = [p["box"] for p in row["preds"] if p["category"] == truth["category"] and p["box"]]
             if not boxes:
@@ -135,6 +143,7 @@ def score(path: Path) -> dict:
                              "iou_ge_0_3": r(sum(i >= 0.3 for i in ious), len(ious)),
                              "iou_ge_0_5": r(sum(i >= 0.5 for i in ious), len(ious)),
                              "contains_centre": r(sum(centred), len(centred))},
+            "second_look": {k: f"{c}/{n} confirmed" for k, (c, n) in look.items()},
             "latency": {"mean_seconds": round(statistics.mean(seconds), 2),
                         "p95_seconds": round(sorted(seconds)[int(0.95 * (len(seconds) - 1))], 2)}}
 

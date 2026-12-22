@@ -359,6 +359,8 @@ class CompiledPolicy(BaseModel):
     content_sha256: str
     system_prompt: str
     prohibited: dict[str, str]          # rule id -> category
+    # rule id -> "title: description" (what a prohibited rule looks for).
+    rule_text: dict[str, str] = {}
     required: frozenset[str]
     model_rule_count: int
 
@@ -377,6 +379,8 @@ def compile_version(version_doc: dict) -> CompiledPolicy:
         content_sha256=version_doc["content_sha256"],
         system_prompt=compile_instructions(rules),
         prohibited={r.rule_id: r.category for r in rules if r.kind == "prohibited_visual"},
+        rule_text={r.rule_id: f"{r.title}: {r.description}".strip(": ")
+                   for r in rules if r.kind == "prohibited_visual"},
         required=frozenset(r.rule_id for r in rules if r.kind == "required_visual"),
         model_rule_count=sum(1 for r in rules if r.kind in MODEL_KINDS),
     )

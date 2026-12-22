@@ -70,6 +70,13 @@ class ScriptedChat:
 
 
 @pytest.fixture(autouse=True)
+def _no_second_look_unless_asked(monkeypatch):
+    # The crop re-reading adds one model call per boxed finding; tests that
+    # script a single reply opt out, and the second-look tests opt back in.
+    monkeypatch.setenv("LOCAL_SECOND_LOOK", "0")
+
+
+@pytest.fixture(autouse=True)
 def _offline_identity(request, monkeypatch):
     if request.node.get_closest_marker("requires_local_model") is None:
         monkeypatch.setattr(local_llm, "model_identity",
@@ -446,3 +453,61 @@ def test_the_local_prompt_revision_is_part_of_the_reuse_identity(monkeypatch):
     assert pipeline.frame_fingerprint(**kwargs) != first
     assert "WHOLE object" in native_box_prompt(prompts.SYSTEM_PROMPT)
     assert "legible" in native_box_prompt(prompts.SYSTEM_PROMPT)
+
+
+# --- second look (crop re-reading, ADR 0024 addendum) ---------------------------
+
+_BOXED = {"scene_description": "A can.", "required_observed": [], "recommendation": "",
+          "violations": [{"rule_id": RIVAL, "category": "competitor_branding",
+                          "description": "A cola can.", "risk_level": "high",
+                          "bbox_2d": [640, 160, 860, 800]}]}
+
+
+def _looked(monkeypatch, *second):
+    monkeypatch.setenv("LOCAL_SECOND_LOOK", "1")
+    chat = ScriptedChat(_reply(_BOXED), *second)
+    outcome = OllamaProvider("m", chat=chat).analyze(_frame(), FrameContext(
+        "v", 1, 1, 0.0, policy=_policy()))
+    return outcome, chat
+
+
+def test_a_confirmed_second_look_is_recorded_with_its_usage(monkeypatch):
+    outcome, chat = _looked(monkeypatch, _reply({"read": "Northwind", "matches_rule": True},
+                                                prompt=300, out=20))
+    [finding] = outcome.analysis.detections
+    assert finding.second_look == {"matches": True, "read": "Northwind"}
+    assert outcome.usage() == {"input_tokens": 1200, "output_tokens": 140}
+    messages, kwargs = chat.calls[1]
+    # It asks about the attributed rule, on a crop smaller than the frame.
+    assert "Northwind Cola" in messages[1]["content"] and kwargs["format"]["required"] == ["read", "matches_rule"]
+    assert len(messages[1]["images"][0]) < len(chat.calls[0][0][1]["images"][0])
+
+
+def test_a_rejected_second_look_keeps_the_finding_for_review(monkeypatch):
+    outcome, _ = _looked(monkeypatch, _reply({"read": "diet pepsi", "matches_rule": False}))
+    [finding] = outcome.analysis.detections
+    assert finding.second_look == {"matches": False, "read": "diet pepsi"}
+    assert outcome.ok
+
+
+def test_a_failed_second_look_records_nothing_and_never_fails_the_frame(monkeypatch):
+    outcome, _ = _looked(monkeypatch, local_llm.LocalModelError("down"))
+    [finding] = outcome.analysis.detections
+    assert finding.second_look is None and outcome.ok
+
+
+def test_no_second_look_without_a_policy_rule_or_a_box(monkeypatch):
+    monkeypatch.setenv("LOCAL_SECOND_LOOK", "1")
+    unboxed = json.loads(json.dumps(_BOXED))
+    del unboxed["violations"][0]["bbox_2d"]
+    chat = ScriptedChat(_reply(unboxed))
+    OllamaProvider("m", chat=chat).analyze(_frame(), FrameContext("v", 1, 1, 0.0, policy=_policy()))
+    assert len(chat.calls) == 1
+
+
+def test_the_second_look_is_shown_in_findings():
+    view = video_routes.FindingView(
+        finding_id="1:1:0", frame_number=1, detection_index=0, timestamp=0.0, category="c",
+        category_key="other", description="", second_look={"read": "Red Bull"})
+    # Only the reading is exposed; the model's yes/no judgment measured unreliable.
+    assert view.model_dump()["second_look"] == {"read": "Red Bull"}

@@ -162,6 +162,10 @@ class Detection(BaseModel):
     # when it names a rule of the pinned policy. An unknown or missing id
     # leaves it None (an unattributed finding), never a guessed rule.
     rule_id: str | None = None
+    # ADR 0024 addendum: a second, crop-level reading by the local model -
+    # {"matches": bool, "read": str}. Only "read" is ever shown (the yes/no
+    # judgment measured unreliable); it never removes or re-scores a finding.
+    second_look: dict | None = None
 
     @field_validator("category", "description", mode="before")
     @classmethod
