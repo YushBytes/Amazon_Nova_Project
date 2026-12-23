@@ -708,8 +708,24 @@ export function CorrectionPanel({
       {current.state === "verification_failed" ? (
         <p className="type-small text-danger">
           The corrected video was analysed in its own right and this issue is still reported. It is
-          not compliant; adjust the region or window and try a new correction.
+          not compliant; try another correction, for example a solid mask or a larger region.
         </p>
+      ) : null}
+      {canAct && (current.state === "verification_failed" || current.state === "failed") ? (
+        // A finished, unsuccessful correction stays on record; a new one starts fresh.
+        <Button
+          variant="secondary"
+          size="sm"
+          className="self-start"
+          loading={act.isPending}
+          onClick={() =>
+            act.mutate(() =>
+              proposeRemediation(videoId, finding.frame_number, finding.detection_index),
+            )
+          }
+        >
+          Try another correction
+        </Button>
       ) : null}
       {canAct &&
       !current.execution_requested &&

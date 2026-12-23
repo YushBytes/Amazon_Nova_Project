@@ -243,6 +243,22 @@ describe("correction panel", () => {
     expect(document.body.textContent).not.toMatch(/seamless/i);
   });
 
+  it("after a failed verification it offers another correction, keeping the failed one", async () => {
+    const api = render({
+      [`GET /remediations`]: list([rec({ state: "verification_failed", stage: "Not resolved" })]),
+      "POST /remediations": { status: 201, body: rec() },
+    });
+    expect(await screen.findByText(/this issue is still reported/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Try another correction" }));
+    await waitFor(() =>
+      expect(api.calls.find((c) => c.method === "POST")?.body).toEqual({
+        video_id: VID,
+        frame_number: 1,
+        detection_index: 0,
+      }),
+    );
+  });
+
   it("a read-only viewer cannot edit or approve", async () => {
     render({ [`GET /remediations`]: list([rec({ edit: saved, edit_revision: 1 })]) }, false);
     expect(await screen.findByText("Correction")).toBeInTheDocument();

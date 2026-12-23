@@ -457,19 +457,19 @@ def evaluate(
     target = (target_category or "finding").replace("_", " ")
     if target_resolved and not policy_passed:
         reason = (
-            f"The targeted {target} is no longer "
+            f"The targeted finding (“{target}”) is no longer "
             f"detected, but the corrected video still has "
             f"{len(other)} other finding(s) and the configured policy "
             f"requires a clean output."
         )
     elif target_resolved:
         reason = (
-            f"The targeted {target} is no longer "
+            f"The targeted finding (“{target}”) is no longer "
             f"detected at its place in the corrected video."
         )
     else:
         reason = (
-            f"The targeted {target} is still detected "
+            f"The targeted finding (“{target}”) is still detected "
             f"in the corrected video."
         )
 
