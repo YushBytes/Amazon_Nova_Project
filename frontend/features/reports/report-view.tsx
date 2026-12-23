@@ -29,34 +29,213 @@ export function cost(r: Report): string {
     : `≈ $${c.toFixed(4)} (estimate from operator-set prices)`;
 }
 
+type ReportVideo = Report["videos"][number];
+type ReportIssue = NonNullable<ReportVideo["issues"]>[number];
+
+const RULE_STATUS: Record<string, string> = {
+  findings: "Issues found",
+  no_findings: "None found in samples",
+  observed: "Seen",
+  not_observed: "Not seen",
+  passed: "Passed",
+  failed: "Failed",
+  not_checked: "Not checked",
+};
+
+const CERTAINTY: Record<string, string> = {
+  text_confirmed: "Confirmed by text read on screen",
+  close_up_confirmed: "Confirmed by a close-up reading",
+  needs_confirmation: "Needs human confirmation",
+  allowed_name_read: "An allowed name was read",
+  measured: "Measured from the file",
+  transcript: "From the speech transcript",
+};
+
+function plural(n: number, word: string) {
+  return `${n} ${word}${n === 1 ? "" : "s"}`;
+}
+
+/** The evidence frame with its region, sized by percentages so it prints too. */
+function EvidenceFrame({ issue }: { issue: ReportIssue }) {
+  if (!issue.frame_url || !issue.evidence) return null;
+  const [y0, x0, y1, x1] = issue.evidence.bounding_box ?? [];
+  const boxed = [y0, x0, y1, x1].every((v) => typeof v === "number");
+  return (
+    <figure className="relative w-full max-w-xs shrink-0">
+      {/* eslint-disable-next-line @next/next/no-img-element -- an authorised, token-bound frame */}
+      <img
+        src={issue.frame_url}
+        alt={`Analysed frame at ${issue.time_label}`}
+        className="border-rule block w-full border"
+      />
+      {boxed ? (
+        <span
+          aria-hidden="true"
+          className="border-accent absolute border-2"
+          style={{
+            top: `${(y0 ?? 0) / 10}%`,
+            left: `${(x0 ?? 0) / 10}%`,
+            height: `${((y1 ?? 0) - (y0 ?? 0)) / 10}%`,
+            width: `${((x1 ?? 0) - (x0 ?? 0)) / 10}%`,
+          }}
+        />
+      ) : null}
+    </figure>
+  );
+}
+
+function IssueEntry({ issue }: { issue: ReportIssue }) {
+  return (
+    <li className="border-rule flex flex-col gap-3 border-b py-4 break-inside-avoid sm:flex-row">
+      <div className="flex min-w-0 flex-1 flex-col gap-2">
+        <p className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+          <span className="type-data text-accent">{issue.time_label}</span>
+          <span className="type-label">{issue.title}</span>
+          {issue.severity ? (
+            <span className="type-small text-ink-2">
+              Severity {issue.severity.charAt(0).toUpperCase() + issue.severity.slice(1)}
+            </span>
+          ) : null}
+        </p>
+        <dl className="type-small grid gap-x-4 gap-y-1 sm:grid-cols-[9rem_1fr]">
+          {[
+            ["What was detected", issue.observed],
+            ["Why it matters", issue.why_it_matters],
+            [
+              "How certain",
+              `${CERTAINTY[issue.certainty] ?? issue.certainty}. ${issue.certainty_basis}`,
+            ],
+            ["Recommended action", issue.recommended_action],
+            [
+              "Status",
+              issue.correction
+                ? issue.correction.is_compliance_claim
+                  ? "Correction verified for this issue"
+                  : `Correction: ${issue.correction.stage}`
+                : issue.needs_review
+                  ? "Open; human confirmation required"
+                  : "Open",
+            ],
+          ].map(([t, v]) => (
+            <div key={t} className="contents">
+              <dt className="text-muted">{t}</dt>
+              <dd className="text-ink">{v}</dd>
+            </div>
+          ))}
+        </dl>
+      </div>
+      <EvidenceFrame issue={issue} />
+    </li>
+  );
+}
+
+function VideoSection({ video }: { video: ReportVideo }) {
+  const issues = video.issues ?? [];
+  const analysed = video.status === "analysed";
+  const heading = `video-${video.video_id}`;
+  return (
+    <section aria-labelledby={heading} className="flex flex-col gap-3 break-inside-avoid-page">
+      <h3 id={heading} className="type-h4">
+        {video.filename}
+      </h3>
+      <p className="type-small text-ink-2">
+        {analysed
+          ? [
+              `${known(video.frames_analyzed)} sampled frames`,
+              video.duration_seconds ? `${video.duration_seconds.toFixed(0)} s long` : null,
+              video.policy_name
+                ? `checked against ${video.policy_name}`
+                : "checked against the baseline checks",
+              video.is_test_provider
+                ? "test provider (scripted, not model output)"
+                : video.model_id
+                  ? `analysed by ${modelName(video.model_id)}`
+                  : null,
+            ]
+              .filter(Boolean)
+              .join(" · ")
+          : `Not analysed (${video.status}).`}
+      </p>
+      {analysed && video.rule_checks.length && video.rule_checks[0]?.title !== undefined ? (
+        <table className="type-small w-full">
+          <caption className="type-caption text-muted mb-1 text-left">Rule outcomes</caption>
+          <tbody>
+            {video.rule_checks.map((c) => (
+              <tr key={c.rule_id} className="border-rule border-b align-top">
+                <th scope="row" className="py-1.5 pr-3 text-left font-normal">
+                  {c.title ?? "Rule"}
+                </th>
+                <td className="pr-3 whitespace-nowrap">{RULE_STATUS[c.status] ?? c.status}</td>
+                <td className="text-ink-2">{c.detail}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      ) : null}
+      {analysed ? (
+        issues.length ? (
+          <ol aria-label={`Issues in ${video.filename}`} className="border-ink border-t">
+            {issues.map((i) => (
+              <IssueEntry key={i.issue_id} issue={i} />
+            ))}
+          </ol>
+        ) : (
+          <p className="type-small text-ink-2">
+            No issues detected in the sampled frames. This is not proof that none exist.
+          </p>
+        )
+      ) : null}
+      {video.issues_truncated ? (
+        <p className="type-small text-warning">Only the first 50 issues are listed.</p>
+      ) : null}
+      {video.set_aside ? (
+        <p className="type-small text-ink-2">
+          {plural(video.set_aside, "finding")} set aside because a close-up read only a name the
+          rule allows; see the video in NovaFlow.
+        </p>
+      ) : null}
+    </section>
+  );
+}
+
 export function ReportBody({ report: r }: { report: Report }) {
+  const t = r.totals;
+  const issues = t.issues ?? 0;
+  const resolved = t.issues_resolved ?? 0;
+  const v2 = r.schema_version !== "report-v1";
   return (
     <article className="flex flex-col gap-10">
-      <p className="type-small text-ink-2 border-warning max-w-prose border-l-2 pl-3">
-        {r.limitations}
-      </p>
-      <dl className="border-ink grid grid-cols-2 border-t sm:grid-cols-4">
-        {[
-          ["Videos", String(r.totals.videos ?? 0)],
-          ["Analysed", String(r.totals.analysed ?? 0)],
-          ["Findings", String(r.totals.findings ?? 0)],
-          ["Verified corrections", String(r.totals.verified_corrections ?? 0)],
-          ["Model calls", String(r.totals.provider_calls ?? 0)],
-          [
-            "Tokens",
-            r.totals.tokens_known
-              ? `${r.totals.input_tokens ?? 0} in · ${r.totals.output_tokens ?? 0} out`
-              : "Not reported for every result",
-          ],
-          ["Cost", cost(r)],
-          ["Test-provider results", String(r.totals.test_provider_results ?? 0)],
-        ].map(([t, v]) => (
-          <div key={t} className="border-rule border-b py-2.5 pr-3">
-            <dt className="type-small text-muted">{t}</dt>
-            <dd className="type-small">{v}</dd>
-          </div>
-        ))}
-      </dl>
+      <section aria-labelledby="exec-heading" className="flex flex-col gap-3">
+        <h2 id="exec-heading" className="type-h3">
+          Summary
+        </h2>
+        <p className="type-body text-ink max-w-prose">
+          {`${t.analysed ?? 0} of ${plural(t.videos ?? 0, "video")} analysed. `}
+          {v2
+            ? issues
+              ? `${plural(issues, "issue")} found; ${t.issues_needing_review ?? 0} need human confirmation; ${resolved} resolved by a verified correction; ${issues - resolved} still open.`
+              : "No issues were detected in the sampled frames."
+            : `${plural(t.findings ?? 0, "finding")} recorded. This report predates issue summaries.`}
+        </p>
+        <p className="type-small text-ink-2 border-warning max-w-prose border-l-2 pl-3">
+          {r.limitations}
+        </p>
+      </section>
+
+      {v2 ? (
+        <section aria-labelledby="videos-heading" className="flex flex-col gap-8">
+          <h2 id="videos-heading" className="type-h3">
+            Videos and issues
+          </h2>
+          {r.videos.map((v) => (
+            <VideoSection key={v.video_id} video={v} />
+          ))}
+          {r.truncated ? (
+            <p className="type-small text-warning">Only the newest 200 videos are included.</p>
+          ) : null}
+        </section>
+      ) : null}
+
       <div className="grid gap-8 lg:grid-cols-2">
         <BarTable
           caption="Findings by category"
@@ -77,34 +256,48 @@ export function ReportBody({ report: r }: { report: Report }) {
           }))}
         />
       </div>
-      <section aria-labelledby="videos-heading" className="flex flex-col gap-3">
-        <h2 id="videos-heading" className="type-h3">
-          Videos
-        </h2>
+
+      <details className="border-rule border-t pt-3" open={!v2}>
+        <summary className="type-label cursor-pointer">Technical details and integrity</summary>
+        <dl className="border-ink mt-3 grid grid-cols-2 border-t sm:grid-cols-4">
+          {[
+            ["Videos", String(t.videos ?? 0)],
+            ["Analysed", String(t.analysed ?? 0)],
+            ["Findings (per frame)", String(t.findings ?? 0)],
+            ["Verified corrections", String(t.verified_corrections ?? 0)],
+            ["Model calls", String(t.provider_calls ?? 0)],
+            [
+              "Tokens",
+              t.tokens_known
+                ? `${t.input_tokens ?? 0} in · ${t.output_tokens ?? 0} out`
+                : "Not reported for every result",
+            ],
+            ["Cost", cost(r)],
+            ["Test-provider results", String(t.test_provider_results ?? 0)],
+          ].map(([term, value]) => (
+            <div key={term} className="border-rule border-b py-2.5 pr-3">
+              <dt className="type-small text-muted">{term}</dt>
+              <dd className="type-small">{value}</dd>
+            </div>
+          ))}
+        </dl>
         {/* Focusable so keyboard users can scroll the wide table (WCAG 2.1.1). */}
         <div
           role="region"
-          aria-labelledby="videos-heading"
+          aria-label="Videos, per-video figures"
           tabIndex={0}
-          className="overflow-x-auto"
+          className="mt-4 overflow-x-auto"
         >
-          <table className="type-small w-full min-w-[48rem]">
+          <table className="type-small w-full min-w-[40rem]">
             <thead>
               <tr className="border-ink text-muted border-b text-left">
-                {[
-                  "Video",
-                  "Status",
-                  "Analysed by",
-                  "Policy",
-                  "Frames",
-                  "Findings (H/M/L/?)",
-                  "Corrections verified",
-                  "Tokens",
-                ].map((h) => (
-                  <th key={h} scope="col" className="py-2 pr-3 font-normal">
-                    {h}
-                  </th>
-                ))}
+                {["Video", "Status", "Analysed by", "Frames", "Findings (H/M/L/?)", "Tokens"].map(
+                  (h) => (
+                    <th key={h} scope="col" className="py-2 pr-3 font-normal">
+                      {h}
+                    </th>
+                  ),
+                )}
               </tr>
             </thead>
             <tbody>
@@ -127,27 +320,22 @@ export function ReportBody({ report: r }: { report: Report }) {
                       "—"
                     )}
                   </td>
-                  <td className="pr-3">{v.policy_name ?? (v.policy_version ? "Baseline" : "—")}</td>
                   <td className="type-data pr-3">{known(v.frames_analyzed)}</td>
                   <td className="type-data pr-3">
                     {v.findings} ({v.findings_by_severity.high}/{v.findings_by_severity.medium}/
                     {v.findings_by_severity.low}/{v.findings_by_severity.unreported})
                   </td>
-                  <td className="type-data pr-3">{v.verified_corrections}</td>
                   <td className="type-data">{v.usage ? known(v.usage.input_tokens) : "—"}</td>
                 </tr>
               ))}
             </tbody>
           </table>
         </div>
-        {r.truncated ? (
-          <p className="type-small text-warning">Only the newest 200 videos are included.</p>
-        ) : null}
-      </section>
-      <p className="type-small text-muted">
-        Report {r.report_id} · content SHA-256{" "}
-        <span className="type-data break-all">{r.content_sha256}</span>
-      </p>
+        <p className="type-small text-muted mt-3">
+          Report {r.report_id} · content SHA-256{" "}
+          <span className="type-data break-all">{r.content_sha256}</span>
+        </p>
+      </details>
     </article>
   );
 }

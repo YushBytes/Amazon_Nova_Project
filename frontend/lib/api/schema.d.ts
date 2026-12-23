@@ -291,6 +291,12 @@ export interface IssueList {
   finding_count?: number;
 }
 
+export interface IssueSeverityCounts {
+  high?: number;
+  medium?: number;
+  low?: number;
+}
+
 export interface JobView {
   state: "uploaded" | "queued" | "extracting" | "analyzing" | "completed" | "failed" | "cancelled";
   stage: string;
@@ -531,6 +537,36 @@ export interface RejectedProposalView {
   reason: string;
 }
 
+export interface ReportCorrection {
+  state: string;
+  stage: string;
+  is_compliance_claim: boolean;
+}
+
+export interface ReportEvidence {
+  frame_number: number;
+  timestamp: number;
+  bounding_box?: Array<number> | null;
+}
+
+export interface ReportIssue {
+  issue_id: string;
+  source: string;
+  title: string;
+  rule_title?: string | null;
+  time_label: string;
+  severity?: string | null;
+  observed: string;
+  why_it_matters: string;
+  certainty: string;
+  certainty_basis: string;
+  recommended_action: string;
+  needs_review: boolean;
+  evidence?: ReportEvidence | null;
+  correction?: ReportCorrection | null;
+  frame_url?: string | null;
+}
+
 export interface ReportList {
   items: Array<ReportSummary>;
 }
@@ -544,6 +580,9 @@ export interface ReportProject {
 export interface ReportRuleCheck {
   rule_id: string;
   status: string;
+  title?: string | null;
+  kind?: string | null;
+  detail?: string | null;
 }
 
 export interface ReportSampling {
@@ -571,6 +610,9 @@ export interface ReportTotals {
   output_tokens?: number;
   verified_corrections?: number;
   test_provider_results?: number;
+  issues?: number;
+  issues_needing_review?: number;
+  issues_resolved?: number;
   tokens_known: boolean;
   estimated_cost_usd?: number | null;
 }
@@ -604,6 +646,10 @@ export interface ReportVideo {
   verified_corrections: number;
   usage?: ReportUsage | null;
   cost: CostEstimate;
+  issues?: Array<ReportIssue>;
+  issues_truncated?: boolean;
+  set_aside?: number;
+  issue_counts?: IssueSeverityCounts;
 }
 
 export interface ReportView {

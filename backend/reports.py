@@ -32,7 +32,11 @@ from db import get_database
 COLLECTION = "reports"
 MAX_VIDEOS = 200
 MAX_REPORTS_PER_PROJECT = 100
-SCHEMA_VERSION = "report-v1"
+# report-v2 (ADR 0030) adds each video's reviewable issues and rule outcomes;
+# report-v1 snapshots stay readable and keep their hashes.
+SCHEMA_VERSION = "report-v2"
+# Bounded so a snapshot stays small; a truncated list says so.
+MAX_ISSUES_PER_VIDEO = 50
 LIMITATIONS = (
     "Generated from NovaFlow's stored analysis results. Findings are model judgments on "
     "sampled frames; frames between samples were not examined, and 'no findings' is not a "
@@ -61,17 +65,61 @@ async def _videos(owner: str, project_id: str) -> list[dict]:
     return [v async for v in cursor]
 
 
-async def _published_findings(video: dict) -> list[dict]:
+async def _published_rows(video: dict) -> list[dict]:
     import frame_store
 
     attempt = video.get("published_attempt")
     if attempt is None:
         return []
     rows = await frame_store.attempt_frames(video["video_id"], int(attempt))
+    return [r for r in rows
+            if r.get("owner") in (None, video.get("owner")) and r.get("status") == "audited"]
+
+
+_ISSUE_FIELDS = ("issue_id", "source", "title", "rule_title", "time_label", "severity",
+                 "observed", "why_it_matters", "certainty", "certainty_basis",
+                 "recommended_action", "needs_review")
+_DEAD = {"superseded", "rejected", "cancelled"}
+
+
+def _report_issues(rows: list[dict], policy: dict | None, rems: list[dict]) -> dict:
+    """The video's issues as stored in the snapshot: no URLs, no tokens."""
+    import issues as issue_model
+    from remediation_state import coerce, stage_label
+
+    built = issue_model.build(rows, policy)
+    latest: dict = {}
+    for r in sorted(rems, key=lambda r: _utc(r.get("created_at")) or datetime.min.replace(tzinfo=timezone.utc),
+                    reverse=True):
+        key = (r.get("frame_number"), r.get("detection_index"))
+        if str(r.get("state")) not in _DEAD and key not in latest:
+            latest[key] = r
+
+    def slim(item: dict) -> dict:
+        out = {k: item.get(k) for k in _ISSUE_FIELDS}
+        ev = item.get("evidence")
+        out["evidence"] = ({"frame_number": ev["frame_number"], "timestamp": ev["timestamp"],
+                            "bounding_box": ev.get("bounding_box")} if ev else None)
+        found = [latest[(f["frame_number"], f["detection_index"])] for f in item["findings"]
+                 if (f["frame_number"], f["detection_index"]) in latest]
+        if found:
+            state = coerce(found[0].get("state"))
+            out["correction"] = {"state": state.value, "stage": stage_label(state),
+                                 "is_compliance_claim": state.is_compliance_claim}
+        else:
+            out["correction"] = None
+        return out
+
+    active = built["issues"]
+    return {"issues": [slim(i) for i in active[:MAX_ISSUES_PER_VIDEO]],
+            "issues_truncated": len(active) > MAX_ISSUES_PER_VIDEO,
+            "set_aside": len(built["set_aside"]), "issue_counts": built["counts"]}
+
+
+async def _published_findings(video: dict, rows: list[dict] | None = None) -> list[dict]:
+    rows = rows if rows is not None else await _published_rows(video)
     out = []
     for row in rows:
-        if row.get("owner") not in (None, video.get("owner")) or row.get("status") != "audited":
-            continue
         for det in row.get("detections") or []:
             out.append({"category": det.get("category_key") or "other",
                         "severity": det.get("risk_level"), "rule_id": det.get("rule_id"),
@@ -121,7 +169,8 @@ async def build_snapshot(owner: str, project: dict) -> dict:
     for video in videos:
         published = video.get("published") or {}
         analysed = video.get("published_attempt") is not None
-        findings = await _published_findings(video) if analysed else []
+        frame_rows = await _published_rows(video) if analysed else []
+        findings = await _published_findings(video, frame_rows) if analysed else []
         cats = Counter(f["category"] for f in findings)
         sev = _severity_counts(findings)
         by_category.update(cats)
@@ -133,6 +182,10 @@ async def build_snapshot(owner: str, project: dict) -> dict:
         rems = remediations.get(video["video_id"], [])
         rem_states = Counter(r.get("state") for r in rems)
         policy = published.get("policy") or {}
+        review = (_report_issues(frame_rows, published.get("policy"), rems) if analysed
+                  else {"issues": [], "issues_truncated": False, "set_aside": 0,
+                        "issue_counts": {s: 0 for s in SEVERITIES}})
+        titles = {r["rule_id"]: r for r in policy.get("rules", [])}
         rows.append({
             "video_id": video["video_id"],
             "filename": video.get("original_filename") or video["video_id"],
@@ -153,8 +206,11 @@ async def build_snapshot(owner: str, project: dict) -> dict:
             "findings": len(findings),
             "findings_by_category": dict(cats),
             "findings_by_severity": sev,
-            "rule_checks": [{"rule_id": c["rule_id"], "status": c["status"]}
+            "rule_checks": [{"rule_id": c["rule_id"], "status": c["status"],
+                             "title": (titles.get(c["rule_id"]) or {}).get("title"),
+                             "kind": c.get("kind"), "detail": c.get("detail")}
                             for c in policy.get("rule_checks", [])],
+            **review,
             "remediations": dict(rem_states),
             "verified_corrections": rem_states.get("verified", 0),
             "usage": {"provider_calls": (usage or {}).get("provider_calls"),
@@ -169,6 +225,10 @@ async def build_snapshot(owner: str, project: dict) -> dict:
         totals["input_tokens"] += int((usage or {}).get("input_tokens") or 0)
         totals["output_tokens"] += int((usage or {}).get("output_tokens") or 0)
         totals["verified_corrections"] += rem_states.get("verified", 0)
+        totals["issues"] += len(review["issues"])
+        totals["issues_needing_review"] += sum(1 for i in review["issues"] if i["needs_review"])
+        totals["issues_resolved"] += sum(
+            1 for i in review["issues"] if (i["correction"] or {}).get("is_compliance_claim"))
         totals["test_provider_results"] += int(published.get("provider") == "fixture")
     costs = [r["cost"]["estimated_usd"] for r in rows if r["status"] == "analysed"]
     body = {

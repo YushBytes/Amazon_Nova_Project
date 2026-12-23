@@ -153,3 +153,36 @@ def test_the_report_count_is_bounded(client, alice, monkeypatch):
     pid = _project(client, alice)
     assert client.post(f"/projects/{pid}/reports", headers=alice).status_code == 201
     assert client.post(f"/projects/{pid}/reports", headers=alice).status_code == 409
+
+
+def test_a_v2_report_lists_issues_with_evidence_links_only_at_view_time(client, alice, fake_db):
+    """ADR 0030: issues per video; frame links carry a media token, so they are
+    added when the report is viewed and never stored in the hashed snapshot."""
+    pid = _project(client, alice)
+    box = [100, 100, 400, 400]
+    vid = _published(fake_db, "alice", pid, when=NOW,
+                     findings=[[{**det(), "bounding_box": box}], [{**det(), "bounding_box": box}]])
+    rep = client.post(f"/projects/{pid}/reports", headers=alice).json()
+    assert rep["schema_version"] == "report-v2"
+    video = next(v for v in rep["videos"] if v["video_id"] == vid)
+    assert len(video["issues"]) == 1 and video["issues"][0]["time_label"] == "0:00–0:01"
+    assert video["issues"][0]["frame_url"] and video["issues"][0]["correction"] is None
+    assert rep["totals"]["issues"] == 1 and rep["totals"]["issues_resolved"] == 0
+    stored = next(d for d in fake_db["reports"].docs if d["report_id"] == rep["report_id"])
+    assert "access_token" not in str(stored) and "frame_url" not in str(stored)
+    again = client.get(f"/reports/{rep['report_id']}", headers=alice).json()
+    assert again["content_sha256"] == rep["content_sha256"]
+    assert again["videos"][0]["issues"][0]["frame_url"]
+
+
+def test_a_v1_snapshot_still_reads(client, alice, fake_db):
+    pid = _project(client, alice)
+    _published(fake_db, "alice", pid, findings=[[det()]], when=NOW)
+    rep = client.post(f"/projects/{pid}/reports", headers=alice).json()
+    stored = next(d for d in fake_db["reports"].docs if d["report_id"] == rep["report_id"])
+    for video in stored["videos"]:
+        for key in ("issues", "issues_truncated", "set_aside", "issue_counts"):
+            video.pop(key, None)
+    stored["schema_version"] = "report-v1"
+    old = client.get(f"/reports/{rep['report_id']}", headers=alice)
+    assert old.status_code == 200 and old.json()["videos"][0]["issues"] == []

@@ -166,3 +166,73 @@ describe("report cost", () => {
     expect(cost(report)).toMatch(/^Unknown/);
   });
 });
+
+describe("report-v2 (ADR 0030)", () => {
+  const base = report.videos[0] as Report["videos"][number];
+  const v2: Report = {
+    ...report,
+    schema_version: "report-v2",
+    videos: [
+      {
+        ...base,
+        is_test_provider: false,
+        provider: "ollama",
+        model_id: "qwen3.5:4b@d8b0f5e9760c",
+        rule_checks: [
+          {
+            rule_id: "r_1",
+            status: "not_observed",
+            title: "Show Terms apply",
+            kind: "required_visual",
+            detail: "None of the listed text was recognised on screen.",
+          },
+        ],
+        issues: [
+          {
+            issue_id: "iss_1",
+            source: "visual",
+            title: "Possible competitor branding",
+            rule_title: "No rival cola",
+            time_label: "0:03–0:05",
+            severity: "high",
+            observed: "A red can reading RIVALCOLA.",
+            why_it_matters: "Your rule “No rival cola”: Any rival cola brand.",
+            certainty: "text_confirmed",
+            certainty_basis: "The listed text was read on screen at 0:03.",
+            recommended_action: "Review the highlighted region.",
+            needs_review: true,
+            evidence: { frame_number: 3, timestamp: 3, bounding_box: [100, 200, 300, 400] },
+            correction: { state: "verified", stage: "Verified", is_compliance_claim: true },
+            frame_url: "/videos/vid_1/frames/3/image?access_token=t",
+          },
+        ],
+        issue_counts: { high: 1, medium: 0, low: 0 },
+        set_aside: 0,
+        issues_truncated: false,
+      },
+    ],
+    totals: { ...report.totals, issues: 1, issues_needing_review: 1, issues_resolved: 1 },
+  };
+
+  it("leads with a summary, then each issue with its reason, action and evidence", () => {
+    render(<ReportBody report={v2} />);
+    expect(
+      screen.getByText(
+        /1 issue found; 1 need human confirmation; 1 resolved by a verified correction; 0 still open/,
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Why it matters")).toBeInTheDocument();
+    expect(screen.getByText("Correction verified for this issue")).toBeInTheDocument();
+    expect(screen.getByRole("img", { name: "Analysed frame at 0:03–0:05" })).toBeInTheDocument();
+    expect(screen.getByRole("row", { name: /Show Terms apply Not seen/ })).toBeInTheDocument();
+    // Model digests and integrity data are not in the main reading flow.
+    expect(
+      screen.getByText("Technical details and integrity").closest("details"),
+    ).not.toHaveAttribute("open");
+  });
+
+  it("a v1 snapshot still renders and says it predates issue summaries", () => {
+    render(<ReportBody report={report} />);
+    expect(screen.getByText(/predates issue summaries/)).toBeInTheDocument();
+  });
+});

@@ -11,6 +11,32 @@ const opt = <T extends z.ZodMiniType>(schema: T) => z.optional(z.nullable(schema
 const n = z.int().check(z.nonnegative());
 const severity = z.object({ high: n, medium: n, low: n, unreported: n });
 
+const reportIssueSchema = z.object({
+  issue_id: z.string(),
+  source: z.string(),
+  title: z.string(),
+  rule_title: opt(z.string()),
+  time_label: z.string(),
+  severity: opt(z.string()),
+  observed: z.string(),
+  why_it_matters: z.string(),
+  certainty: z.string(),
+  certainty_basis: z.string(),
+  recommended_action: z.string(),
+  needs_review: z.boolean(),
+  evidence: opt(
+    z.object({
+      frame_number: z.int(),
+      timestamp: z.number(),
+      bounding_box: opt(z.array(z.number())),
+    }),
+  ),
+  correction: opt(
+    z.object({ state: z.string(), stage: z.string(), is_compliance_claim: z.boolean() }),
+  ),
+  frame_url: opt(z.string()),
+});
+
 const reportVideo = z.object({
   video_id: z.string(),
   filename: z.string(),
@@ -36,7 +62,15 @@ const reportVideo = z.object({
   findings: n,
   findings_by_category: z.record(z.string(), z.int()),
   findings_by_severity: severity,
-  rule_checks: z.array(z.object({ rule_id: z.string(), status: z.string() })),
+  rule_checks: z.array(
+    z.object({
+      rule_id: z.string(),
+      status: z.string(),
+      title: opt(z.string()),
+      kind: opt(z.string()),
+      detail: opt(z.string()),
+    }),
+  ),
   remediations: z.record(z.string(), z.int()),
   verified_corrections: n,
   usage: opt(
@@ -47,6 +81,12 @@ const reportVideo = z.object({
     }),
   ),
   cost: z.object({ basis: z.string(), estimated_usd: opt(z.number()) }),
+  issues: z.optional(z.array(reportIssueSchema)),
+  issues_truncated: z.optional(z.boolean()),
+  set_aside: z.optional(z.int()),
+  issue_counts: z.optional(
+    z.object({ high: z.optional(z.int()), medium: z.optional(z.int()), low: z.optional(z.int()) }),
+  ),
 });
 
 export const reportSchema = z.object({
@@ -70,6 +110,9 @@ export const reportSchema = z.object({
     output_tokens: z.optional(n),
     verified_corrections: z.optional(n),
     test_provider_results: z.optional(n),
+    issues: z.optional(n),
+    issues_needing_review: z.optional(n),
+    issues_resolved: z.optional(n),
     tokens_known: z.boolean(),
     estimated_cost_usd: opt(z.number()),
   }),

@@ -56,6 +56,47 @@ class ReportSampling(BaseModel):
 class ReportRuleCheck(BaseModel):
     rule_id: str
     status: str
+    # report-v2 (ADR 0030); absent on report-v1 snapshots.
+    title: str | None = None
+    kind: str | None = None
+    detail: str | None = None
+
+
+class ReportEvidence(BaseModel):
+    frame_number: int
+    timestamp: float
+    bounding_box: list[float] | None = None
+
+
+class ReportCorrection(BaseModel):
+    state: str
+    stage: str
+    is_compliance_claim: bool
+
+
+class ReportIssue(BaseModel):
+    issue_id: str
+    source: str
+    title: str
+    rule_title: str | None = None
+    time_label: str
+    severity: str | None = None
+    observed: str
+    why_it_matters: str
+    certainty: str
+    certainty_basis: str
+    recommended_action: str
+    needs_review: bool
+    evidence: ReportEvidence | None = None
+    correction: ReportCorrection | None = None
+    # Added when the report is VIEWED (short-lived media token); never stored.
+    frame_url: str | None = None
+
+
+class IssueSeverityCounts(BaseModel):
+    high: int = 0
+    medium: int = 0
+    low: int = 0
 
 
 class ReportVideo(BaseModel):
@@ -81,6 +122,10 @@ class ReportVideo(BaseModel):
     verified_corrections: int
     usage: ReportUsage | None = None
     cost: CostEstimate
+    issues: list[ReportIssue] = []
+    issues_truncated: bool = False
+    set_aside: int = 0
+    issue_counts: IssueSeverityCounts = IssueSeverityCounts()
 
 
 class ReportTotals(BaseModel):
@@ -92,6 +137,9 @@ class ReportTotals(BaseModel):
     output_tokens: int = 0
     verified_corrections: int = 0
     test_provider_results: int = 0
+    issues: int = 0
+    issues_needing_review: int = 0
+    issues_resolved: int = 0
     tokens_known: bool
     estimated_cost_usd: float | None = None
 
@@ -162,10 +210,24 @@ def _unavailable() -> ApiError:
     return ApiError(503, "store_unavailable", "Reports are temporarily unavailable. Try again shortly.")
 
 
-def _view(doc: dict) -> ReportView:
+def _view(doc: dict, user: dict | None = None) -> ReportView:
     data = {k: v for k, v in doc.items() if k not in ("_id", "owner")}
     data["generated_at"] = projects._utc(data["generated_at"])
-    return ReportView(**data)
+    view = ReportView(**data)
+    if user is not None:
+        # Evidence links carry a short-lived media token, so they are made per
+        # view and never written into the hashed snapshot.
+        from auth import create_media_token
+
+        for video in view.videos:
+            if not any(i.evidence for i in video.issues):
+                continue
+            token = create_media_token(user["sub"], video.video_id, user["sid"])
+            for issue in video.issues:
+                if issue.evidence:
+                    issue.frame_url = video_routes._frame_url(
+                        video.video_id, issue.evidence.frame_number, token)
+    return view
 
 
 @router.post("/projects/{project_id}/reports", response_model=ReportView, status_code=201,
@@ -181,7 +243,7 @@ async def create_report(project_id: str, user: dict = Depends(get_current_user))
     except PyMongoError:
         logger.exception("Report generation failed")
         raise _unavailable()
-    return _view(doc)
+    return _view(doc, user)
 
 
 @router.get("/projects/{project_id}/reports", response_model=ReportList, responses=_ERRORS)
@@ -214,7 +276,7 @@ async def _owned_report(report_id: str, user: dict) -> dict:
 
 @router.get("/reports/{report_id}", response_model=ReportView, responses=_ERRORS)
 async def get_report(report_id: str, user: dict = Depends(get_current_user)):
-    return _view(await _owned_report(report_id, user))
+    return _view(await _owned_report(report_id, user), user)
 
 
 @router.get("/reports/{report_id}/export.csv", responses={**_ERRORS, 200: {"content": {"text/csv": {}}}})
