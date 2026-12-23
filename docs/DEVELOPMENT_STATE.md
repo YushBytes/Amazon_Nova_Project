@@ -13,6 +13,19 @@ settings or visibility, history rewrites.
 
 ## Current checkpoint
 
+- **Customer-facing UI refinement (2026-12-23): closed.** Internal terms
+  (endpoint paths, worker/lease/attempt wording, model digests, raw keys,
+  phase labels) removed from app pages; Evaluation keeps its evidence with
+  identifiers in a collapsed "Technical details" section; the evaluation API
+  stays a server-side allowlist (tested). A real browser run (local model,
+  synthetic 4 s clip) found and fixed two backend defects: blur failed on
+  thin regions (chroma radius) and the proposal approval misstated its
+  severity threshold. Local cost is no longer shown as a priced estimate.
+  Verified: backend 1828 passed / 2 skipped (image model not downloaded),
+  Vitest 286, mocked Playwright 56 (+2 device skips), real-backend
+  Playwright 40/40. Commits `9be6206`, `7483732`, `b5dfd55` (all nine hosted jobs green: CI 51394198765, Security 51394198695). The temporary
+  test account and its data were removed from the local stack.
+
 - **Secure hybrid deployment (2026-12-23): implemented and verified LOCALLY;
   not exposed.**
   - ADR 0029: the `compose.demo.yaml` overlay behind the
