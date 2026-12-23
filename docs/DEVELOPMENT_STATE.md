@@ -13,6 +13,23 @@ settings or visibility, history rewrites.
 
 ## Current checkpoint
 
+- **Secure hybrid deployment (2026-12-23): implemented and verified LOCALLY;
+  not exposed.**
+  - ADR 0029: the `compose.demo.yaml` overlay behind the
+    `infra/demo/Caddyfile` proxy (loopback 8080 only), production mode,
+    `SELF_HOSTED_STORAGE` opt-in, same-origin frontend, 90 MiB uploads;
+    `scripts/demo_session.py` (fail-closed); `site/` portfolio;
+    `pages.yml` (manual).
+  - Evidence is in `docs/operations/DEMO_SESSIONS.md` §Verification record:
+    52/52 and 28/28 probes, the real AI journey PASS through the proxy, the
+    crawl, accessibility, expiry, wipe and recovery checks.
+  - **Waiting on the owner:**
+    - credential confirmations;
+    - permission to install `cloudflared` (not installed);
+    - authorization of the first remote session;
+    - enabling GitHub Pages.
+  - Oracle is deferred.
+
 - **Quality audit and pre-deployment certification (2026-12-22): complete.**
   Report and verdicts: `docs/quality/README.md`. 12 defects registered;
   fixed: D-002 upload grant, D-003/4/5 false UI claims, D-009/10 dead code

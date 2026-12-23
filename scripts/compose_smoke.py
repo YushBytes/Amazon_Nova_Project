@@ -80,7 +80,9 @@ def main() -> None:
                      json={"filename": video.name, "size_bytes": video.stat().st_size}).raise_for_status().json()
     vid, grant = started["video"]["video_id"], started["upload"]
     with video.open("rb") as fh:
-        r = httpx.post(grant["url"], data=grant["fields"], files={"file": (video.name, fh, "video/mp4")})
+        # A freshly created store allocates its first volume on the first write.
+        r = httpx.post(grant["url"], data=grant["fields"], files={"file": (video.name, fh, "video/mp4")},
+                       timeout=120)
     assert r.status_code in (200, 201, 204), f"upload to the emulator failed: {r.status_code}"
     c.post(f"/videos/{vid}/upload/complete", json={"start_analysis": True}).raise_for_status()
 
