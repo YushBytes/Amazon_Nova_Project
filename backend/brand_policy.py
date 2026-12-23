@@ -116,21 +116,26 @@ class Rule(BaseModel):
     # Media rules only.
     check: MediaCheck | None = None
     value: float | str | None = None
-    # Audio rules only (ADR 0020): exact phrases to listen for, and whether
-    # hearing one is a finding (prohibited) or the requirement (required).
+    # Audio rules (ADR 0020): exact phrases to listen for, and whether hearing
+    # one is a finding (prohibited) or the requirement (required).
+    # Visual rules (ADR 0030): exact text checked against the recognised
+    # on-screen text; the kind says whether it is prohibited or required.
     phrases: list[str] | None = None
     phrase_mode: PhraseMode | None = None
+    # Prohibited visual rules only (ADR 0030): names that are allowed, e.g. the
+    # advertiser's own brand. Used to flag, never to drop, a brand finding.
+    allowed_phrases: list[str] | None = None
 
     def stored(self) -> dict:
         """The persisted form. Audio-only fields are omitted when unset, so a
         rule saved before ADR 0020 keeps its exact content hash."""
         data = self.model_dump()
-        for key in ("phrases", "phrase_mode"):
+        for key in ("phrases", "phrase_mode", "allowed_phrases"):
             if data[key] is None:
                 del data[key]
         return data
 
-    @field_validator("phrases", mode="before")
+    @field_validator("phrases", "allowed_phrases", mode="before")
     @classmethod
     def _phrases(cls, value: Any) -> list[str] | None:
         if value is None:
@@ -148,7 +153,7 @@ class Rule(BaseModel):
             if text.lower() not in (c.lower() for c in cleaned):
                 cleaned.append(text)
         if len(cleaned) > MAX_PHRASES:
-            raise ValueError(f"an audio rule can list at most {MAX_PHRASES} phrases")
+            raise ValueError(f"a rule can list at most {MAX_PHRASES} phrases")
         return cleaned or None
 
     @field_validator("rule_id")
@@ -195,8 +200,12 @@ class Rule(BaseModel):
                 self.phrase_mode = "prohibited"
             if not self.phrases:
                 self.phrase_mode = None
-        elif self.phrases is not None or self.phrase_mode is not None:
-            raise ValueError("only audio rules take phrases")
+        elif self.phrase_mode is not None:
+            raise ValueError("only audio rules take a phrase mode")
+        elif self.phrases is not None and self.kind not in MODEL_KINDS:
+            raise ValueError("only audio and visual rules take phrases")
+        if self.allowed_phrases is not None and self.kind != "prohibited_visual":
+            raise ValueError("only 'must not appear' rules take allowed names")
         return self
 
 
@@ -462,8 +471,38 @@ def _audio_outcome(rule: Rule, transcript: dict | None) -> tuple[str, str]:
     return "no_findings", f"None of the phrases is in the transcript. {caveat}"
 
 
+NO_TEXT_REASON = ("On-screen text was not recognised for this result, so the listed "
+                  "text was not checked; the outcome is the model's judgment.")
+TEXT_CAVEAT = "Small, stylised, blurred or moving text can be missed."
+
+
+def text_matches(phrases: list[str] | None, on_screen_text: dict | None) -> list[dict]:
+    """Recognised on-screen lines containing a listed phrase, as whole words
+    after media_text.normalize_words. Exact and reproducible, never fuzzy."""
+    import media_text
+
+    out = []
+    for item in (on_screen_text or {}).get("items") or []:
+        for phrase in phrases or []:
+            if media_text.find_phrase(phrase, [item]):
+                out.append({"phrase": phrase, "text": item["text"],
+                            "first_seen": item.get("first_seen"), "last_seen": item.get("last_seen"),
+                            "frame_number": item.get("frame_number"), "box": item.get("box")})
+                break
+    return out
+
+
+def _text_was_read(on_screen_text: dict | None) -> bool:
+    return bool(on_screen_text) and int(on_screen_text.get("frames_read") or 0) > 0
+
+
+def _quoted(matches: list[dict]) -> str:
+    return ", ".join(f"\u201c{m['text'][:80]}\u201d at {float(m['first_seen'] or 0):.1f} s"
+                     for m in matches[:3])
+
+
 def evaluate(rules: list[dict], media: dict | None, frames: list[dict],
-             transcript: dict | None = None) -> list[dict]:
+             transcript: dict | None = None, on_screen_text: dict | None = None) -> list[dict]:
     """One outcome per rule for a COMPLETED analysis of every sampled frame.
 
     Statuses never claim more than was checked:
@@ -476,6 +515,11 @@ def evaluate(rules: list[dict], media: dict | None, frames: list[dict],
       findings / no_findings     audio rule (prohibited phrases), from the
       observed / not_observed    transcript (required phrases) - exact words
       not_checked                no phrases, or the input was not measured
+
+    A visual rule with `phrases` (ADR 0030) is decided by the recognised
+    on-screen text when text recognition ran: a required text is observed only
+    if it was READ, whatever the model reported, because a false "seen" on a
+    mandatory disclaimer is the costliest error. `checked_by` says which.
     """
     found: dict[str, int] = {}
     observed: dict[str, float] = {}
@@ -488,12 +532,30 @@ def evaluate(rules: list[dict], media: dict | None, frames: list[dict],
             ts = float(frame.get("timestamp") or 0)
             observed[rid] = min(observed.get(rid, ts), ts)
     outcomes = []
+    text_read = _text_was_read(on_screen_text)
     for rule in _rules(rules):
         rid = rule.rule_id
+        extra: dict = {}
+        by_text = rule.kind in MODEL_KINDS and bool(rule.phrases) and text_read
+        matches = text_matches(rule.phrases, on_screen_text) if by_text else []
         if rule.kind == "prohibited_visual":
             n = found.get(rid, 0)
-            status, detail = (("findings", f"{n} finding{'' if n == 1 else 's'} in sampled frames.") if n
-                              else ("no_findings", "No finding in the sampled frames."))
+            parts = [f"{n} finding{'' if n == 1 else 's'} in sampled frames."] if n else []
+            if matches:
+                parts.append(f"Listed text recognised: {_quoted(matches)}.")
+            status = "findings" if parts else "no_findings"
+            detail = " ".join(parts) or "No finding in the sampled frames."
+            if by_text and not matches:
+                detail += " None of the listed text was recognised on screen. " + TEXT_CAVEAT
+        elif rule.kind == "required_visual" and by_text:
+            if matches:
+                status, detail = "observed", f"Recognised on screen: {_quoted(matches)}."
+            else:
+                status = "not_observed"
+                detail = "None of the listed text was recognised on screen. " + TEXT_CAVEAT
+                if rid in observed:
+                    detail += (f" The model reported seeing it at {observed[rid]:.1f} s; check "
+                               "that frame by eye before accepting it.")
         elif rule.kind == "required_visual":
             if rid in observed:
                 status, detail = "observed", f"First seen at {observed[rid]:.1f} s."
@@ -503,12 +565,19 @@ def evaluate(rules: list[dict], media: dict | None, frames: list[dict],
             status, detail = _media_outcome(rule, media)
         else:
             status, detail = _audio_outcome(rule, transcript)
-        outcomes.append({"rule_id": rid, "kind": rule.kind, "status": status, "detail": detail})
+        if rule.kind in MODEL_KINDS and rule.phrases:
+            extra["checked_by"] = "recognised_text" if by_text else "model"
+            if not text_read:
+                detail += " " + NO_TEXT_REASON
+            if matches:
+                extra["text_matches"] = matches
+        outcomes.append({"rule_id": rid, "kind": rule.kind, "status": status, "detail": detail,
+                         **extra})
     return outcomes
 
 
 __all__ = (
     "CompiledPolicy", "Issue", "MAX_COMPILED_CHARS", "MAX_RULES", "Rule", "TEMPLATE_VERSION",
     "USER_INSTRUCTION", "classify", "compile_instructions", "compile_version", "content_sha256",
-    "evaluate", "new_rule_id", "validate_rules",
+    "evaluate", "new_rule_id", "text_matches", "validate_rules",
 )

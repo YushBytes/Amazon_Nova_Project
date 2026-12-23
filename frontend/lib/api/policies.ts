@@ -31,6 +31,7 @@ export const ruleSchema = z.object({
   value: opt(z.union([z.number(), z.string()])),
   phrases: opt(z.array(z.string())),
   phrase_mode: opt(z.enum(["prohibited", "required"])),
+  allowed_phrases: opt(z.array(z.string())),
 });
 
 const countsSchema = z.object({

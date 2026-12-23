@@ -757,10 +757,10 @@ async def _run_claimed(record, claim_id, monitor, provider, work_dir: Path) -> d
             "content_sha256": policy.content_sha256,
             "rules": [{k: r.get(k) for k in ("rule_id", "kind", "title", "category",
                                             "severity", "check", "value", "description",
-                                            "phrases", "phrase_mode")}
+                                            "phrases", "phrase_mode", "allowed_phrases")}
                       for r in version_doc["rules"]],
             "rule_checks": brand_policy.evaluate(version_doc["rules"], media.as_fields(), rows,
-                                                 transcript),
+                                                 transcript, on_screen_text),
         }
         await _attach_guidance(policy_summary, owner, record.get("project_id"))
 

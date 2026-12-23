@@ -48,6 +48,19 @@ const NEW_RULE: DraftRule = {
 };
 
 /** Words for a failed change; conflicts say what to do next. */
+/** A rule category from its title: "No rival cola" -> "no_rival_cola". */
+export function categoryFrom(title: string): string {
+  const slug = title
+    .normalize("NFKD")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "_")
+    .replace(/^_+|_+$/g, "")
+    .replace(/^[^a-z]+/, "")
+    .slice(0, 40)
+    .replace(/_+$/, "");
+  return slug.length >= 2 ? slug : "";
+}
+
 function policyErrorMessage(error: unknown): string {
   if (error instanceof ApiError) {
     if (error.code === "revision_conflict")
@@ -94,6 +107,7 @@ function RuleFields({
         "value",
         "phrases",
         "phrase_mode",
+        "allowed_phrases",
       ].includes(i.field),
   );
   const isMedia = rule.kind === "media";
@@ -134,15 +148,25 @@ function RuleFields({
                     description: "",
                     phrases: null,
                     phrase_mode: null,
+                    allowed_phrases: null,
                   }
                 : kind === "audio_content"
-                  ? { kind, check: null, value: null, phrases: [], phrase_mode: "prohibited" }
+                  ? {
+                      kind,
+                      check: null,
+                      value: null,
+                      phrases: [],
+                      phrase_mode: "prohibited",
+                      allowed_phrases: null,
+                    }
                   : {
                       kind: kind as DraftRule["kind"],
                       check: null,
                       value: null,
-                      phrases: null,
+                      phrases: rule.kind === "audio_content" ? null : (rule.phrases ?? null),
                       phrase_mode: null,
+                      allowed_phrases:
+                        kind === "prohibited_visual" ? (rule.allowed_phrases ?? null) : null,
                     },
             )
           }
@@ -161,7 +185,14 @@ function RuleFields({
           label="Title"
           value={rule.title}
           maxLength={POLICY_LIMITS.title}
-          onChange={(e) => set({ title: e.target.value })}
+          onChange={(e) =>
+            // The category follows the title until the reviewer edits it.
+            set(
+              !rule.category || rule.category === categoryFrom(rule.title)
+                ? { title: e.target.value, category: categoryFrom(e.target.value) }
+                : { title: e.target.value },
+            )
+          }
           error={errorFor("title")}
         />
         <Input
@@ -169,7 +200,7 @@ function RuleFields({
           value={rule.category}
           maxLength={40}
           onChange={(e) => set({ category: e.target.value })}
-          help="Lowercase words joined by underscores, e.g. competitor_logo."
+          help="Groups findings in results and reports. Filled in from the title; change it to group several rules together."
           error={errorFor("category")}
         />
       </div>
@@ -262,6 +293,36 @@ function RuleFields({
           error={errorFor("description")}
         />
       )}
+      {rule.kind === "prohibited_visual" || rule.kind === "required_visual" ? (
+        <div className="grid gap-4 md:grid-cols-2">
+          <Textarea
+            label={
+              rule.kind === "required_visual"
+                ? "Required text on screen (optional), one per line"
+                : "Prohibited names or text on screen (optional), one per line"
+            }
+            rows={2}
+            value={(rule.phrases ?? []).join("\n")}
+            onChange={(e) => set({ phrases: e.target.value.split("\n") })}
+            help={
+              rule.kind === "required_visual"
+                ? "Checked as exact words in the text recognised on screen. A listed text that is not read is reported as not seen, even if the model thinks it saw it, so a missing disclaimer cannot pass."
+                : "Checked as exact words in the text recognised on screen, and used to confirm brand findings from a close-up reading."
+            }
+            error={errorFor("phrases")}
+          />
+          {rule.kind === "prohibited_visual" ? (
+            <Textarea
+              label="Allowed names (optional), one per line"
+              rows={2}
+              value={(rule.allowed_phrases ?? []).join("\n")}
+              onChange={(e) => set({ allowed_phrases: e.target.value.split("\n") })}
+              help="For example your own brand. A finding whose close-up shows only an allowed name is flagged for review, never removed."
+              error={errorFor("allowed_phrases")}
+            />
+          ) : null}
+        </div>
+      ) : null}
       {general.map((issue) => (
         <p key={issue.message} className="type-small text-danger">
           {issue.message}

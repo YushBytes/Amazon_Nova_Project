@@ -106,10 +106,10 @@ def test_phrases_are_validated_bounded_and_deduplicated():
     assert issues
     _, issues = brand_policy.validate_rules([_audio_rule(phrases=["<script>"])])
     assert issues
+    # Visual rules take listed text since ADR 0030; file-property rules never do.
     _, issues = brand_policy.validate_rules([{**_audio_rule(phrases=["x y"]),
-                                              "kind": "prohibited_visual",
-                                              "description": "logo"}])
-    assert any("only audio rules" in i.message for i in issues)
+                                              "kind": "media", "check": "audio", "value": "required"}])
+    assert any("only audio and visual rules take phrases" in i.message for i in issues)
 
 
 def test_a_rule_saved_before_adr_0020_keeps_its_content_hash():

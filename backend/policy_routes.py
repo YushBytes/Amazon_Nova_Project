@@ -107,6 +107,7 @@ class RuleView(BaseModel):
     value: float | str | None = None
     phrases: list[str] | None = None
     phrase_mode: brand_policy.PhraseMode | None = None
+    allowed_phrases: list[str] | None = None
 
 
 class RuleCounts(BaseModel):
