@@ -105,3 +105,6 @@ graphify-out/
 
 # Locally downloaded model weights (ADR 0026); never committed
 /.models/
+
+# Demo session state (scripts/demo_session.py): local only, may hold reviewer emails.
+.demo-session.json

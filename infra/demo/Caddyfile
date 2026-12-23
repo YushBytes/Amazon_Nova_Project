@@ -1,0 +1,65 @@
+# NovaFlow remote-demo reverse proxy (ADR 0029). One origin for the browser:
+#   /api/*             -> FastAPI (prefix stripped)
+#   POST /novaflow-local -> SeaweedFS, presigned POST uploads ONLY
+#   everything else    -> Next.js
+# MongoDB, Ollama, the worker and SeaweedFS's other APIs are never routed.
+# Listens only inside the Compose network; Compose publishes it on loopback.
+{
+	admin off
+	auto_https off
+	persist_config off
+}
+
+:8080 {
+	header {
+		-Server
+		X-Content-Type-Options nosniff
+		X-Frame-Options DENY
+		# Media URLs carry a short-lived token in the query string.
+		Referrer-Policy no-referrer
+		Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=()"
+		Cross-Origin-Opener-Policy same-origin
+		# Effective only over HTTPS (the tunnel); ignored by browsers on loopback.
+		Strict-Transport-Security "max-age=31536000"
+	}
+
+	# Presigned POST uploads: the policy the API signed (bucket, exact key,
+	# content type, content-length-range, SSE) is enforced by the store. The
+	# proxy only forwards the form unchanged and caps the body.
+	@upload {
+		method POST
+		path /novaflow-local /novaflow-local/
+	}
+	handle @upload {
+		request_body {
+			# 90 MiB file + form fields; the store enforces the exact signed size.
+			max_size 91MiB
+		}
+		reverse_proxy s3:8333
+	}
+	# Nothing else reaches the store: no listing, no GET, no admin.
+	handle /novaflow-local* {
+		respond 404
+	}
+
+	handle_path /api/* {
+		request_body {
+			# JSON, documents (10 MiB) and replacement images (8 MiB).
+			max_size 12MiB
+		}
+		reverse_proxy api:8000 {
+			# The client address for rate limiting (TRUSTED_PROXY_COUNT=1). Through
+			# the tunnel this is Cloudflare's Cf-Connecting-Ip, which clients
+			# cannot set through Cloudflare; locally it is empty and the API
+			# falls back to the proxy's address. Never the client's own header.
+			header_up X-Forwarded-For {http.request.header.Cf-Connecting-Ip}
+		}
+	}
+
+	handle {
+		request_body {
+			max_size 1MiB
+		}
+		reverse_proxy frontend:3000
+	}
+}

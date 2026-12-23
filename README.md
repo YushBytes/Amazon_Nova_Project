@@ -597,6 +597,7 @@ scripts/            local setup, model download, smoke, journeys, conformance
 | `frontend/README.md` | Frontend commands, structure and rules. |
 | `docs/security/FRONTEND_SECURITY.md` | Frontend headers, CSP (and its inline-script limitation), configuration and bundle checks. |
 | `docs/design/ACCESSIBILITY_REVIEW.md` | Accessibility findings and a screen-reader test script. |
+| `docs/operations/DEMO_SESSIONS.md` | Scheduled remote demos (isolated production-mode stack, email-gated tunnel) and the `site/` portfolio page. |
 | `docs/RELEASE_AUDIT.md` | Release audit: every capability with its evidence label, release blockers and draft notes. |
 | `docs/operations/DEPLOYMENT.md` | Local Docker stack, its verification, the production plan and the cost model. |
 | `docs/PHASE_LEDGER.md` | Verified status of every upgrade phase. |

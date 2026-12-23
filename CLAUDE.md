@@ -425,6 +425,7 @@ Security configuration (Phase 3, all via `backend/config.py`):
 | `EXPOSE_API_DOCS` | No | `false` in production |
 | `MAX_UPLOAD_BYTES` | No | `104857600` (100 MiB) |
 | `ALLOWED_VIDEO_EXTENSIONS` | No | `mp4,mov,avi,webm,mkv` |
+| `SELF_HOSTED_STORAGE` | No | `false`: production refuses `S3_ENDPOINT_URL`. `true` (ADR 0029, demo profile) allows a private-host endpoint and an https/loopback public endpoint |
 | `S3_BUCKET_NAME` | **Yes in production** (Phase 5; validated against the S3 naming rules) | `novaflow-media` in development — a placeholder nobody owns, and **refused in production** |
 
 Pre-existing application configuration:
@@ -1022,6 +1023,22 @@ verified with real inference (ADR 0026, 2026-12-22); it cannot render text,
 so a generated asset is always previewed before a build. Real-model tests are marked
 `requires_local_model` and deselected in CI. **Never** price local tokens at
 Bedrock rates, and never present local-model results as Nova's.
+
+### 11.0.15 Remote demo profile (2026-12-23)
+
+ADR 0029, `docs/operations/DEMO_SESSIONS.md`. `compose.demo.yaml` (overlay;
+project `novaflow-demo`, `.env.demo`, production mode, 90 MiB uploads) behind
+`infra/demo/Caddyfile` on `127.0.0.1:8080` only; `scripts/demo_session.py`
+(`local` / `start` / `status` / `stop`) is the ONLY way to run it. **Never**:
+- expose a tunnel without `--allowed-mail` (the script refuses);
+- publish any demo port but the loopback proxy;
+- route MongoDB, Ollama or SeaweedFS's other APIs;
+- trust a client-sent `X-Forwarded-For`;
+- point the demo at the main project's volumes;
+- start a remote session before the owner authorizes it.
+`site/` is the static portfolio. `pages.yml` is manual-only and needs Pages
+enabled by the owner. Its media must be real app captures on synthetic
+footage; real-v1 photographs are never published.
 
 ### 11.1 Vertical-slice development
 

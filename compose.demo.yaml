@@ -1,0 +1,60 @@
+# NovaFlow remote-demo profile (ADR 0029): an OVERLAY on compose.yaml.
+# Do not run it by hand; scripts/demo_session.py runs it as:
+#   docker compose -p novaflow-demo --env-file .env.demo \
+#     -f compose.yaml -f compose.demo.yaml up -d
+#
+# - Separate project, so separate volumes (isolated demo accounts and data)
+#   and separate secrets (.env.demo, from init_local_env.py --env-file).
+# - Production mode: Secure cookies, Origin guard, CSRF, Argon2id, shared
+#   rate limits, API docs off, configuration validated at startup.
+# - Only Caddy is published, on loopback. Nothing else has a host port.
+# - DEMO_ORIGIN is the browser-facing origin: http://localhost:8080 for local
+#   verification, or the tunnel's https origin during a session.
+
+x-demo-env: &demo-env
+  NOVAFLOW_ENV: production
+  SELF_HOSTED_STORAGE: "true"
+  S3_PUBLIC_ENDPOINT_URL: ${DEMO_ORIGIN:-http://localhost:8080}
+  CORS_ALLOWED_ORIGINS: ${DEMO_ORIGIN:-http://localhost:8080}
+  # Relative: media links work under whatever hostname the tunnel has.
+  API_URL: /api
+  # 90 MiB, below the tunnel's 100 MB request limit. Normal local use keeps
+  # the 100 MiB default.
+  MAX_UPLOAD_BYTES: "94371840"
+  # Caddy is the one trusted hop; it sets X-Forwarded-For itself.
+  TRUSTED_PROXY_COUNT: "1"
+  # A fresh deployment that never used DynamoDB.
+  PROJECT_STORE_CUTOVER: none
+  FRAME_STORE_CUTOVER: none
+  # Bounded work for a shared demo machine.
+  MAX_ACTIVE_JOBS_PER_ACCOUNT: "1"
+  MAX_QUEUED_JOBS: "3"
+  MAX_VIDEO_DURATION_SECONDS: "30"
+  EXPOSE_API_DOCS: "false"
+
+services:
+  mongo:
+    ports: !reset []
+  s3:
+    ports: !reset []
+  api:
+    ports: !reset []
+    environment: *demo-env
+  worker:
+    environment: *demo-env
+  frontend:
+    ports: !reset []
+    build:
+      args:
+        NEXT_PUBLIC_API_URL: /api
+        NEXT_PUBLIC_UPLOAD_ORIGIN: same-origin
+  proxy:
+    image: caddy:2@sha256:ba5419d52b77fc3e52d78418342ed27f009d9d36dbae790d12a5dfbbde1b4ab7
+    ports: ["127.0.0.1:${DEMO_PORT:-8080}:8080"]
+    volumes: ["./infra/demo/Caddyfile:/etc/caddy/Caddyfile:ro"]
+    read_only: true
+    tmpfs: [/data, /config]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    depends_on: [api, frontend, s3]
+    restart: unless-stopped
