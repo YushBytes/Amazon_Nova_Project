@@ -70,3 +70,13 @@ def test_allowed_names_only_on_prohibited_visual_rules_and_old_hashes_hold():
     # A rule with none of the new fields serialises exactly as before.
     plain = brand_policy.Rule.model_validate(_rule("prohibited_visual")).stored()
     assert "allowed_phrases" not in plain and "phrases" not in plain
+
+
+def test_a_heard_prohibited_phrase_records_when_it_was_first_heard():
+    rule = {"rule_id": "r_00000000ab", "kind": "audio_content", "title": "No guarantees",
+            "category": "claims", "severity": "medium", "phrases": ["guaranteed"]}
+    transcript = {"status": "transcribed",
+                  "segments": [{"start": 0.4, "end": 2.0, "text": "Contoso Fizz."},
+                               {"start": 2.1, "end": 4.0, "text": "Guaranteed to cool you down."}]}
+    out = brand_policy.evaluate([rule], None, [], transcript)[0]
+    assert out["status"] == "findings" and out["first_heard"] == 2.1

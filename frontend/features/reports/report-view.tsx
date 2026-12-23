@@ -45,6 +45,7 @@ const RULE_STATUS: Record<string, string> = {
 const CERTAINTY: Record<string, string> = {
   text_confirmed: "Confirmed by text read on screen",
   close_up_confirmed: "Confirmed by a close-up reading",
+  text_not_found: "Not found in the text read on screen",
   needs_confirmation: "Needs human confirmation",
   allowed_name_read: "An allowed name was read",
   measured: "Measured from the file",

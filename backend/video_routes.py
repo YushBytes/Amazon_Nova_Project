@@ -167,6 +167,8 @@ class RuleCheckView(BaseModel):
     detail: str
     # Visual rules with listed text (ADR 0030): what decided the outcome.
     checked_by: Literal["recognised_text", "model"] | None = None
+    # Spoken-phrase rules: seconds at which a listed phrase was first heard.
+    first_heard: float | None = None
     text_matches: list[TextMatchView] = []
     # Guideline passages supporting the rule, if the project has any that
     # clear the relevance threshold. Empty is "no supporting passage".
@@ -395,8 +397,8 @@ class IssueView(BaseModel):
     severity: Literal["high", "medium", "low"] | None = None
     observed: str
     why_it_matters: str
-    certainty: Literal["text_confirmed", "close_up_confirmed", "needs_confirmation",
-                       "allowed_name_read", "measured", "transcript"]
+    certainty: Literal["text_confirmed", "close_up_confirmed", "text_not_found",
+                       "needs_confirmation", "allowed_name_read", "measured", "transcript"]
     certainty_basis: str
     recommended_action: str
     needs_review: bool

@@ -565,6 +565,14 @@ def evaluate(rules: list[dict], media: dict | None, frames: list[dict],
             status, detail = _media_outcome(rule, media)
         else:
             status, detail = _audio_outcome(rule, transcript)
+        if rule.kind == "audio_content" and rule.phrases and status in ("findings", "observed"):
+            import media_text
+
+            segs = (transcript or {}).get("segments") or []
+            starts = [float(seg["start"]) for p in rule.phrases
+                      if (seg := media_text.find_phrase(p, segs)) and seg.get("start") is not None]
+            if starts:
+                extra["first_heard"] = min(starts)  # when the issue begins (ADR 0030)
         if rule.kind in MODEL_KINDS and rule.phrases:
             extra["checked_by"] = "recognised_text" if by_text else "model"
             if not text_read:

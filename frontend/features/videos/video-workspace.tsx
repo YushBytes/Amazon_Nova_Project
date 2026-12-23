@@ -604,8 +604,8 @@ function PolicyChecks({ policy, projectId }: { policy: ResultPolicy; projectId: 
           >
             {policy.name} v{policy.version}
           </Link>
-          . File rules are measured exactly; visual rules are model judgments on sampled frames, so
-          “none found” is not a guarantee.
+          . File rules are measured exactly; visual rules are model judgments on sampled frames,
+          except listed text, which is read on screen. “None found” is not a guarantee.
         </p>
       </div>
       <ul className="border-ink border-t" aria-label="Outcome per rule">
@@ -619,7 +619,11 @@ function PolicyChecks({ policy, projectId }: { policy: ResultPolicy; projectId: 
                 <StatusIndicator tone={status.tone} label={status.label} />
               </span>
               <span className="type-small text-ink-2">{check.detail}</span>
-              <span className="type-small text-muted">{KIND_LABELS[check.kind].decidedBy}</span>
+              <span className="type-small text-muted">
+                {check.checked_by === "recognised_text"
+                  ? "Listed text, read on screen in sampled frames"
+                  : KIND_LABELS[check.kind].decidedBy}
+              </span>
               {check.evidence?.length ? (
                 <div className="mt-2 flex flex-col gap-2">
                   <span className="type-caption text-muted">From your guidelines</span>

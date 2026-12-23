@@ -708,6 +708,7 @@ export interface RuleCheckView {
   status: "findings" | "no_findings" | "observed" | "not_observed" | "passed" | "failed" | "not_checked";
   detail: string;
   checked_by?: "recognised_text" | "model" | null;
+  first_heard?: number | null;
   text_matches?: Array<TextMatchView>;
   evidence?: Array<CitationView>;
 }
@@ -976,7 +977,7 @@ export interface video_routes__IssueView {
   severity?: "high" | "medium" | "low" | null;
   observed: string;
   why_it_matters: string;
-  certainty: "text_confirmed" | "close_up_confirmed" | "needs_confirmation" | "allowed_name_read" | "measured" | "transcript";
+  certainty: "text_confirmed" | "close_up_confirmed" | "text_not_found" | "needs_confirmation" | "allowed_name_read" | "measured" | "transcript";
   certainty_basis: string;
   recommended_action: string;
   needs_review: boolean;

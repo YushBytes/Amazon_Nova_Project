@@ -341,6 +341,13 @@ describe("policy outcomes in the workspace", () => {
             status: "passed",
             detail: "Duration 4.0 s; the limit is 30 s.",
           },
+          {
+            rule_id: "r_00000000cc",
+            kind: "required_visual",
+            status: "not_observed",
+            detail: "None of the listed text was recognised on screen.",
+            checked_by: "recognised_text",
+          },
         ],
       },
     };
@@ -398,6 +405,10 @@ describe("policy outcomes in the workspace", () => {
     expect(within(checks).getByText("Findings")).toBeInTheDocument();
     expect(within(checks).getByText("Passed")).toBeInTheDocument();
     expect(within(checks).getByText("Measured exactly from the file")).toBeInTheDocument();
+    // A text-checked rule says so, not "model judgment" (ADR 0030).
+    expect(
+      within(checks).getByText("Listed text, read on screen in sampled frames"),
+    ).toBeInTheDocument();
     expect(document.body.textContent).not.toMatch(/compliant/i);
     const list = await screen.findByRole("list", { name: "Findings, in time order" });
     expect(within(list).getByText("No rival logos")).toBeInTheDocument();

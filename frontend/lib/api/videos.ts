@@ -106,6 +106,7 @@ export const resultPolicySchema = z.object({
       ]),
       detail: z.string(),
       checked_by: opt(z.enum(["recognised_text", "model"])),
+      first_heard: opt(z.number()),
       text_matches: z.optional(
         z.array(
           z.object({
@@ -298,6 +299,7 @@ const issueSchema = z.object({
   certainty: z.enum([
     "text_confirmed",
     "close_up_confirmed",
+    "text_not_found",
     "needs_confirmation",
     "allowed_name_read",
     "measured",

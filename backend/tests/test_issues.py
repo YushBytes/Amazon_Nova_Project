@@ -83,7 +83,7 @@ def test_a_missing_required_text_and_a_failed_file_rule_are_issues():
               {"rule_id": "r_00000000c3", "kind": "media", "status": "failed", "detail": "Duration 40 s."}]
     out = issues.build([], {"rules": rules, "rule_checks": checks})
     by_source = {i["source"]: i for i in out["issues"]}
-    assert by_source["missing"]["certainty"] == "text_confirmed"
+    assert by_source["missing"]["certainty"] == "text_not_found"   # absence is never "confirmed"
     assert by_source["file"]["certainty"] == "measured" and not by_source["file"]["needs_review"]
     assert out["counts"] == {"high": 1, "medium": 0, "low": 1}
 
@@ -100,3 +100,34 @@ def test_no_findings_means_no_issues_and_says_nothing_more():
     out = issues.build(frames([], []), policy())
     assert out == {"issues": [], "set_aside": [], "counts": {"high": 0, "medium": 0, "low": 0},
                    "finding_count": 0}
+
+
+def test_a_change_of_close_up_reading_splits_the_issue():
+    """Found on a real advert: a rival can (4-8 s) then an allowed bottle (9-12 s)
+    in the same place had become one 'confirmed' issue spanning both."""
+    rival = [det(read="Coca-Cola") for _ in range(5)]
+    allowed = [det(read="PEPSI") for _ in range(4)]
+    cola = {"rules": [{**RULE, "phrases": ["Coca-Cola", "Coke"], "allowed_phrases": ["Pepsi"]}],
+            "rule_checks": []}
+    out = issues.build(frames(*[[d] for d in rival + allowed]), cola)
+    assert [i["time_label"] for i in out["issues"]] == ["0:00–0:04"]
+    assert out["issues"][0]["certainty"] == "close_up_confirmed"
+    assert [i["time_label"] for i in out["set_aside"]] == ["0:05–0:08"]
+    # An unreadable frame in between does not split a track.
+    mixed = issues.build(frames([det(read="Coca-Cola")], [det(read="")], [det(read="Coke")]), cola)
+    assert len(mixed["issues"]) == 1
+
+
+def test_a_rule_finding_is_titled_by_its_rule():
+    out = issues.build(frames([det()]), policy())
+    assert out["issues"][0]["title"] == "Potential issue under “No rival cola”"
+
+
+def test_a_heard_phrase_issue_starts_when_it_was_heard():
+    rule = {"rule_id": "r_00000000d4", "kind": "audio_content", "title": "No guarantees",
+            "description": "", "category": "claims", "severity": "medium",
+            "phrases": ["guaranteed"], "phrase_mode": "prohibited"}
+    check = {"rule_id": "r_00000000d4", "kind": "audio_content", "status": "findings",
+             "detail": "Heard.", "first_heard": 3.2}
+    out = issues.build([], {"rules": [rule], "rule_checks": [check]})
+    assert out["issues"][0]["time_label"] == "Heard at 0:03" and out["issues"][0]["start"] == 3.2

@@ -30,7 +30,8 @@ from typing import Any
 MAX_GAP_SECONDS = 2.0
 MIN_LINK_IOU = 0.1
 SET_ASIDE = "allowed_name_read"
-CERTAINTY_ORDER = ("text_confirmed", "close_up_confirmed", "needs_confirmation", SET_ASIDE)
+CERTAINTY_ORDER = ("text_confirmed", "close_up_confirmed", "text_not_found",
+                   "needs_confirmation", SET_ASIDE)
 
 
 def _norm(text: str) -> str:
@@ -78,14 +79,36 @@ def _why(rule: dict | None, category_key: str) -> str:
     return f"Flagged by the baseline check for {_words(category_key)}."
 
 
-def _track(findings: list[dict]) -> list[list[dict]]:
-    """Chain findings of one rule into tracks by time gap and region overlap."""
+def _read_class(finding: dict, rule: dict | None) -> str | None:
+    """What the close-up read, against the rule: a listed name, an allowed name,
+    other text, or nothing legible (None)."""
+    read = str((finding.get("second_look") or {}).get("read") or "")
+    if not read.strip():
+        return None
+    if any(_contains(read, p) for p in (rule or {}).get("phrases") or []):
+        return "listed"
+    if any(_contains(read, a) for a in (rule or {}).get("allowed_phrases") or []):
+        return "allowed"
+    return "other"
+
+
+def _track(findings: list[dict], rule: dict | None = None) -> list[list[dict]]:
+    """Chain findings of one rule into tracks by time gap and region overlap.
+
+    A different close-up reading breaks the chain: a rival can followed by an
+    allowed bottle in the same place is two objects, not one long issue (found
+    on a real advert, ADR 0030).
+    """
     tracks: list[list[dict]] = []
     for f in sorted(findings, key=lambda x: (x["timestamp"], x["detection_index"])):
         best, best_score = None, -1.0
+        mine = _read_class(f, rule)
         for track in tracks:
             last = track[-1]
             if f["timestamp"] - last["timestamp"] > MAX_GAP_SECONDS or last["timestamp"] == f["timestamp"]:
+                continue
+            theirs = next((c for c in (_read_class(m, rule) for m in reversed(track)) if c), None)
+            if mine and theirs and mine != theirs:
                 continue
             score = _iou(last.get("bounding_box"), f.get("bounding_box"))
             boxes = last.get("bounding_box") and f.get("bounding_box")
@@ -163,7 +186,7 @@ def build(frames: list[dict], policy: dict | None, sampling_gap: float | None = 
     for key, members_all in groups.items():
         rule = rules.get(key)
         matches = (checks.get(key) or {}).get("text_matches") or []
-        for members in _track(members_all):
+        for members in _track(members_all, rule):
             start, end = members[0]["timestamp"], members[-1]["timestamp"]
             certainty, basis = _certainty(rule, members, matches, start, end)
             if certainty == "text_confirmed":
@@ -174,7 +197,9 @@ def build(frames: list[dict], policy: dict | None, sampling_gap: float | None = 
             boxed = any(m.get("bounding_box") for m in members)
             issues.append({
                 "issue_id": _issue_id(key, members[0]["frame_number"], members[0]["detection_index"]),
-                "source": "visual", "title": f"Possible {_words(members[0]['category_key'])}",
+                "source": "visual",
+                "title": (f"Potential issue under \u201c{rule['title']}\u201d" if rule
+                          else f"Possible {_words(members[0]['category_key'])}"),
                 "rule_id": rule["rule_id"] if rule else None,
                 "rule_title": rule["title"] if rule else None,
                 "category_key": members[0]["category_key"],
@@ -204,7 +229,8 @@ def build(frames: list[dict], policy: dict | None, sampling_gap: float | None = 
             issues.append({**base, "issue_id": _issue_id(rid, "missing"), "source": "missing",
                            "title": f"Required item not found: {rule['title']}",
                            "start": None, "end": None, "time_label": "Whole video",
-                           "certainty": "text_confirmed" if check.get("checked_by") == "recognised_text" else "needs_confirmation",
+                           # Absence is never "confirmed": it was not READ (ADR 0030).
+                           "certainty": "text_not_found" if check.get("checked_by") == "recognised_text" else "needs_confirmation",
                            "certainty_basis": ("None of the listed text was read in any analysed frame."
                                                if check.get("checked_by") == "recognised_text"
                                                else "The model did not see it in any sampled frame. A person should confirm it."),
@@ -220,10 +246,11 @@ def build(frames: list[dict], policy: dict | None, sampling_gap: float | None = 
                            "recommended_action": "Export the video again so that it meets this requirement, then upload it."})
         elif kind == "audio_content" and status in ("findings", "not_observed"):
             heard = status == "findings"
+            at = check.get("first_heard")
             issues.append({**base, "issue_id": _issue_id(rid, "audio"), "source": "audio",
                            "title": (f"Prohibited phrase heard: {rule['title']}" if heard
                                      else f"Required phrase not heard: {rule['title']}"),
-                           "start": None, "end": None, "time_label": "Soundtrack",
+                           "start": at, "end": at, "time_label": (f"Heard at {clock(at)}" if at is not None else "Soundtrack"),
                            "certainty": "transcript", "certainty_basis": "Matched as exact words in the English transcript, which can mishear words.",
                            "recommended_action": ("Remove or re-record the line, then upload the new version."
                                                   if heard else "Add the required line to the soundtrack, or confirm by listening.")})

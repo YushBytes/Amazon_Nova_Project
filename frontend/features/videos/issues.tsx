@@ -22,6 +22,7 @@ const SEVERITY: Record<string, { tone: Tone; label: string }> = {
 export const CERTAINTY_LABELS: Record<Issue["certainty"], string> = {
   text_confirmed: "Confirmed by text read on screen",
   close_up_confirmed: "Confirmed by a close-up reading",
+  text_not_found: "Not found in the text read on screen",
   needs_confirmation: "Needs your confirmation",
   allowed_name_read: "An allowed name was read: check",
   measured: "Measured from the file",
