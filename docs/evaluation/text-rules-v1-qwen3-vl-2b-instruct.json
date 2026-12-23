@@ -1,0 +1,553 @@
+{
+ "dataset": "text-rules-v1",
+ "cards": 24,
+ "with_disclaimer": 12,
+ "phrase": "Terms apply",
+ "model_id": "qwen3-vl:2b-instruct@afc393e3572c",
+ "ocr_engine": "rapidocr-3.10.1/PP-OCRv6-small",
+ "host": "AMD64 Family 25 Model 80 Stepping 0, AuthenticAMD",
+ "model": {
+  "tp": 2,
+  "fp_missing_passed": 1,
+  "fn_present_flagged": 10,
+  "tn": 11,
+  "accuracy": 0.542
+ },
+ "recognised_text": {
+  "tp": 12,
+  "fp_missing_passed": 0,
+  "fn_present_flagged": 0,
+  "tn": 12,
+  "accuracy": 1.0
+ },
+ "mean_model_seconds": 70.2,
+ "mean_ocr_seconds": 1.648,
+ "limitations": "24 synthetic end cards rendered with system fonts; one run each. Measures the two decision paths on clean typography, not real adverts.",
+ "rows": [
+  {
+   "id": "p01",
+   "truth": true,
+   "condition": {
+    "size": 44,
+    "colour": "white",
+    "background": "plain_dark",
+    "font": "arial",
+    "blur": 0,
+    "position": "bottom"
+   },
+   "model": false,
+   "model_failed": true,
+   "text": true,
+   "ocr_lines": [
+    "CONTOSO FIZZ",
+    "Taste the summer",
+    "*Terms apply."
+   ],
+   "model_seconds": 37.16,
+   "ocr_seconds": 3.168
+  },
+  {
+   "id": "p02",
+   "truth": true,
+   "condition": {
+    "size": 28,
+    "colour": "white",
+    "background": "plain_dark",
+    "font": "segoe",
+    "blur": 0,
+    "position": "bottom"
+   },
+   "model": true,
+   "model_failed": false,
+   "text": true,
+   "ocr_lines": [
+    "CONTOSO FIZZ",
+    "Taste the summer",
+    "Terms apply. See site for details."
+   ],
+   "model_seconds": 15.74,
+   "ocr_seconds": 0.432
+  },
+  {
+   "id": "p03",
+   "truth": true,
+   "condition": {
+    "size": 18,
+    "colour": "white",
+    "background": "plain_dark",
+    "font": "arial",
+    "blur": 0,
+    "position": "corner"
+   },
+   "model": false,
+   "model_failed": true,
+   "text": true,
+   "ocr_lines": [
+    "CONTOSO FIZZ",
+    "Taste the summer",
+    "*Terms apply"
+   ],
+   "model_seconds": 25.32,
+   "ocr_seconds": 0.392
+  },
+  {
+   "id": "p04",
+   "truth": true,
+   "condition": {
+    "size": 16,
+    "colour": "0x9a9a9a",
+    "background": "plain_light",
+    "font": "arial",
+    "blur": 0,
+    "position": "corner"
+   },
+   "model": true,
+   "model_failed": false,
+   "text": true,
+   "ocr_lines": [
+    "CONTOSO FIZZ",
+    "Taste the summer",
+    "Terms apply."
+   ],
+   "model_seconds": 15.17,
+   "ocr_seconds": 0.431
+  },
+  {
+   "id": "p05",
+   "truth": true,
+   "condition": {
+    "size": 26,
+    "colour": "black",
+    "background": "busy",
+    "font": "times",
+    "blur": 0,
+    "position": "bottom"
+   },
+   "model": false,
+   "model_failed": true,
+   "text": true,
+   "ocr_lines": [
+    "CONTOSO FIZZ",
+    "Taste the summer",
+    "Offer ends Sunday. Terms apply."
+   ],
+   "model_seconds": 24.98,
+   "ocr_seconds": 0.399
+  },
+  {
+   "id": "p06",
+   "truth": true,
+   "condition": {
+    "size": 30,
+    "colour": "white",
+    "background": "busy",
+    "font": "arial",
+    "blur": 1.5,
+    "position": "bottom"
+   },
+   "model": false,
+   "model_failed": true,
+   "text": true,
+   "ocr_lines": [
+    "CONTOSO FIZZ",
+    "Taste the summer",
+    "*Terms apply."
+   ],
+   "model_seconds": 100.78,
+   "ocr_seconds": 1.271
+  },
+  {
+   "id": "p07",
+   "truth": true,
+   "condition": {
+    "size": 22,
+    "colour": "yellow",
+    "background": "plain_dark",
+    "font": "segoe",
+    "blur": 0,
+    "position": "corner"
+   },
+   "model": false,
+   "model_failed": true,
+   "text": true,
+   "ocr_lines": [
+    "CONTOSO FIZZ",
+    "Taste the summer",
+    "TERMS APPLY"
+   ],
+   "model_seconds": 119.74,
+   "ocr_seconds": 2.634
+  },
+  {
+   "id": "p08",
+   "truth": true,
+   "condition": {
+    "size": 34,
+    "colour": "0xcccccc",
+    "background": "plain_light",
+    "font": "times",
+    "blur": 0,
+    "position": "bottom"
+   },
+   "model": false,
+   "model_failed": true,
+   "text": true,
+   "ocr_lines": [
+    "CONTOSO FIZZ",
+    "Taste the summer",
+    "Terms apply."
+   ],
+   "model_seconds": 115.13,
+   "ocr_seconds": 2.006
+  },
+  {
+   "id": "p09",
+   "truth": true,
+   "condition": {
+    "size": 20,
+    "colour": "white",
+    "background": "busy",
+    "font": "segoe",
+    "blur": 0,
+    "position": "corner"
+   },
+   "model": false,
+   "model_failed": true,
+   "text": true,
+   "ocr_lines": [
+    "CONTOSO FIZZ",
+    "Taste the summer",
+    "*Terms apply. 18+ only."
+   ],
+   "model_seconds": 121.35,
+   "ocr_seconds": 1.471
+  },
+  {
+   "id": "p10",
+   "truth": true,
+   "condition": {
+    "size": 40,
+    "colour": "white",
+    "background": "plain_dark",
+    "font": "times",
+    "blur": 2.5,
+    "position": "bottom"
+   },
+   "model": false,
+   "model_failed": true,
+   "text": true,
+   "ocr_lines": [
+    "CONTOSO FIZZ",
+    "Taste the summer",
+    "Terms apply"
+   ],
+   "model_seconds": 118.92,
+   "ocr_seconds": 1.487
+  },
+  {
+   "id": "p11",
+   "truth": true,
+   "condition": {
+    "size": 24,
+    "colour": "black",
+    "background": "plain_light",
+    "font": "arial",
+    "blur": 0,
+    "position": "bottom"
+   },
+   "model": false,
+   "model_failed": true,
+   "text": true,
+   "ocr_lines": [
+    "CONTOSO FIZZ",
+    "Taste the summer",
+    "Terms apply."
+   ],
+   "model_seconds": 122.89,
+   "ocr_seconds": 1.525
+  },
+  {
+   "id": "p12",
+   "truth": true,
+   "condition": {
+    "size": 28,
+    "colour": "white",
+    "background": "busy",
+    "font": "arial",
+    "blur": 0,
+    "position": "corner"
+   },
+   "model": false,
+   "model_failed": true,
+   "text": true,
+   "ocr_lines": [
+    "CONTOSO FIZZ",
+    "Taste the summer",
+    "*terms apply"
+   ],
+   "model_seconds": 120.73,
+   "ocr_seconds": 3.052
+  },
+  {
+   "id": "a01",
+   "truth": false,
+   "condition": {
+    "size": 44,
+    "colour": "white",
+    "background": "plain_dark",
+    "font": "arial",
+    "blur": 0,
+    "position": "bottom"
+   },
+   "model": false,
+   "model_failed": false,
+   "text": false,
+   "ocr_lines": [
+    "CONTOSO FIZZ",
+    "Taste the summer"
+   ],
+   "model_seconds": 29.77,
+   "ocr_seconds": 1.487
+  },
+  {
+   "id": "a02",
+   "truth": false,
+   "condition": {
+    "size": 28,
+    "colour": "white",
+    "background": "plain_dark",
+    "font": "segoe",
+    "blur": 0,
+    "position": "bottom"
+   },
+   "model": false,
+   "model_failed": false,
+   "text": false,
+   "ocr_lines": [
+    "CONTOSO FIZZ",
+    "Taste the summer",
+    "See site for details."
+   ],
+   "model_seconds": 36.22,
+   "ocr_seconds": 1.99
+  },
+  {
+   "id": "a03",
+   "truth": false,
+   "condition": {
+    "size": 18,
+    "colour": "white",
+    "background": "plain_dark",
+    "font": "arial",
+    "blur": 0,
+    "position": "corner"
+   },
+   "model": false,
+   "model_failed": false,
+   "text": false,
+   "ocr_lines": [
+    "CONTOSO FIZZ",
+    "Taste the summer",
+    "Terms may vary by region."
+   ],
+   "model_seconds": 38.48,
+   "ocr_seconds": 1.232
+  },
+  {
+   "id": "a04",
+   "truth": false,
+   "condition": {
+    "size": 16,
+    "colour": "0x9a9a9a",
+    "background": "plain_light",
+    "font": "arial",
+    "blur": 0,
+    "position": "corner"
+   },
+   "model": false,
+   "model_failed": false,
+   "text": false,
+   "ocr_lines": [
+    "CONTOSO FIZZ",
+    "Taste the summer",
+    "Apply today."
+   ],
+   "model_seconds": 34.94,
+   "ocr_seconds": 1.583
+  },
+  {
+   "id": "a05",
+   "truth": false,
+   "condition": {
+    "size": 26,
+    "colour": "black",
+    "background": "busy",
+    "font": "times",
+    "blur": 0,
+    "position": "bottom"
+   },
+   "model": false,
+   "model_failed": false,
+   "text": false,
+   "ocr_lines": [
+    "CONTOSO FIZZ",
+    "Taste the summer",
+    "Offer ends Sunday."
+   ],
+   "model_seconds": 34.4,
+   "ocr_seconds": 0.852
+  },
+  {
+   "id": "a06",
+   "truth": false,
+   "condition": {
+    "size": 30,
+    "colour": "white",
+    "background": "busy",
+    "font": "arial",
+    "blur": 1.5,
+    "position": "bottom"
+   },
+   "model": true,
+   "model_failed": false,
+   "text": false,
+   "ocr_lines": [
+    "CONTOSO FIZZ",
+    "Taste the summer",
+    "Terms and prices."
+   ],
+   "model_seconds": 35.32,
+   "ocr_seconds": 1.766
+  },
+  {
+   "id": "a07",
+   "truth": false,
+   "condition": {
+    "size": 22,
+    "colour": "yellow",
+    "background": "plain_dark",
+    "font": "segoe",
+    "blur": 0,
+    "position": "corner"
+   },
+   "model": false,
+   "model_failed": true,
+   "text": false,
+   "ocr_lines": [
+    "CONTOSO FIZZ",
+    "Taste the summer",
+    "TERMS"
+   ],
+   "model_seconds": 118.27,
+   "ocr_seconds": 1.51
+  },
+  {
+   "id": "a08",
+   "truth": false,
+   "condition": {
+    "size": 34,
+    "colour": "0xcccccc",
+    "background": "plain_light",
+    "font": "times",
+    "blur": 0,
+    "position": "bottom"
+   },
+   "model": false,
+   "model_failed": true,
+   "text": false,
+   "ocr_lines": [
+    "CONTOSO FIZZ",
+    "Taste the summer"
+   ],
+   "model_seconds": 117.83,
+   "ocr_seconds": 3.103
+  },
+  {
+   "id": "a09",
+   "truth": false,
+   "condition": {
+    "size": 20,
+    "colour": "white",
+    "background": "busy",
+    "font": "segoe",
+    "blur": 0,
+    "position": "corner"
+   },
+   "model": false,
+   "model_failed": true,
+   "text": false,
+   "ocr_lines": [
+    "CONTOSO FIZZ",
+    "Taste the summer",
+    "18+ only."
+   ],
+   "model_seconds": 121.78,
+   "ocr_seconds": 2.784
+  },
+  {
+   "id": "a10",
+   "truth": false,
+   "condition": {
+    "size": 40,
+    "colour": "white",
+    "background": "plain_dark",
+    "font": "times",
+    "blur": 2.5,
+    "position": "bottom"
+   },
+   "model": false,
+   "model_failed": false,
+   "text": false,
+   "ocr_lines": [
+    "CONTOSO FIZZ",
+    "Taste the summer",
+    "Apply now"
+   ],
+   "model_seconds": 32.1,
+   "ocr_seconds": 2.145
+  },
+  {
+   "id": "a11",
+   "truth": false,
+   "condition": {
+    "size": 24,
+    "colour": "black",
+    "background": "plain_light",
+    "font": "arial",
+    "blur": 0,
+    "position": "bottom"
+   },
+   "model": false,
+   "model_failed": false,
+   "text": false,
+   "ocr_lines": [
+    "CONTOSO FIZZ",
+    "Taste the summer",
+    "Conditions may apply? No."
+   ],
+   "model_seconds": 34.93,
+   "ocr_seconds": 1.88
+  },
+  {
+   "id": "a12",
+   "truth": false,
+   "condition": {
+    "size": 28,
+    "colour": "white",
+    "background": "busy",
+    "font": "arial",
+    "blur": 0,
+    "position": "corner"
+   },
+   "model": false,
+   "model_failed": true,
+   "text": false,
+   "ocr_lines": [
+    "CONTOSO FIZZ",
+    "Taste the summer"
+   ],
+   "model_seconds": 112.85,
+   "ocr_seconds": 0.963
+  }
+ ]
+}

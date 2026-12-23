@@ -13,6 +13,45 @@ settings or visibility, history rewrites.
 
 ## Current checkpoint
 
+- **Product optimization program (2026-12-23/24): PARTIAL PASS.**
+  Public deployment stays held (owner directive).
+  - **Built and evidenced:**
+    - ADR 0030: listed text checked against OCR; allowed names (set aside,
+      never dropped); `GET /videos/{id}/issues`; an issue-first results
+      page; report-v2 (summary, issues with evidence, corrections listed
+      under their advert).
+    - Real-model and scripted evaluation runs are shown apart.
+    - The homepage claims are corrected.
+    - "Try another correction" after a failed verification.
+  - **Measured:**
+    - Required text: the model passed 7/12 missing disclaimers; OCR 0/12
+      (`text-rules-v1`).
+    - Held-out `real-v2` brand precision: 0.72 -> 0.86, recall 1.00 (one
+      label corrected openly).
+    - qwen3-vl:2b rejected (ADR 0031: 0/24 and 10/24 valid answers, against
+      24/24 for the 4B model).
+    - Deployment reassessed: zero-cost continuous hosting is not feasible
+      on evidence (`docs/operations/DEPLOYMENT_REASSESSMENT.md`).
+  - Real-advert validation, with its 7 defects fixed:
+    `docs/product/VALIDATION.md`.
+  - **Targets not met:**
+    - brand precision 0.90 (0.86 measured);
+    - 3x speed and 30% lower memory (no model substitution held up).
+  - **Not verified this round:**
+    - The 2 real image-model tests: only 1.7 GB RAM was free; they need
+      about 4 GB. Run them with `IMAGE_MODEL_DIR` set to the downloaded
+      model when there is room.
+  - **Verified:**
+    - Demo profile on rebuilt images: proxy probe 28/28, API audit 52/52.
+      The XFF probe was made robust to window boundaries.
+    - Real-backend Playwright 40/40 and mocked Playwright 56 (+2 device
+      skips).
+    - Vitest 296.
+  - **Next:**
+    - The owner reviews the running app; the local validation account is
+      kept for that review; delete it afterwards with a deletion scoped to that one account key (as done for the step-A account).
+    - Then the owner-gated deployment items, which are unchanged.
+
 - **Customer-facing UI refinement (2026-12-23): closed.** Internal terms
   (endpoint paths, worker/lease/attempt wording, model digests, raw keys,
   phase labels) removed from app pages; Evaluation keeps its evidence with
