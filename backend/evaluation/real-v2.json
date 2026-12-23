@@ -1,0 +1,453 @@
+{
+ "version": "real-v2",
+ "description": "HELD-OUT set for brand findings (ADR 0030): 42 Wikimedia Commons photographs (CC BY, CC BY-SA, CC0 or public domain; author and licence per image), collected 2026-12-23, never used to tune a prompt or rule. Image-level labels for one rule: is Coca-Cola branding visibly present? 8 ambiguous images are recorded and NOT scored. Images are NOT redistributed: fetch them with scripts/fetch_eval_images.py --manifest backend/evaluation/real-v2.json, which checks each SHA-256.",
+ "labelled_by": "agent (one annotator, image-level presence only)",
+ "policy": [
+  {
+   "rule_id": "r_00000000a1",
+   "kind": "prohibited_visual",
+   "title": "No Coca-Cola",
+   "description": "Coca-Cola cans, bottles, logos or the Coca-Cola name; it is a rival brand. Other drink brands such as Pepsi, Red Bull or beer are allowed.",
+   "category": "competitor_branding",
+   "severity": "high",
+   "phrases": [
+    "Coca-Cola",
+    "Coke"
+   ],
+   "allowed_phrases": [
+    "Pepsi"
+   ]
+  }
+ ],
+ "images": [
+  {
+   "id": "v000",
+   "source": "https://commons.wikimedia.org/wiki/File:15-09-26-RalfR-WLC-0098_-_Coca-Cola_glass_bottle_(Germany).jpg",
+   "url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/e/e8/15-09-26-RalfR-WLC-0098_-_Coca-Cola_glass_bottle_%28Germany%29.jpg/1280px-15-09-26-RalfR-WLC-0098_-_Coca-Cola_glass_bottle_%28Germany%29.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
+   "license": "Public domain",
+   "author": "Ralf Roletschek",
+   "sha256": "fb20e8de1f966b3e025ebfb753d977ab45e5319d95f5feeac0c15cb30f006c02",
+   "label": "prohibited_brand",
+   "note": ""
+  },
+  {
+   "id": "v001",
+   "source": "https://commons.wikimedia.org/wiki/File:COCA-COLA_CAN_%26_PEPSI-COLA_CAN_CHINESE_VERSION(2).jpg",
+   "url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/8/8f/COCA-COLA_CAN_%26_PEPSI-COLA_CAN_CHINESE_VERSION%282%29.jpg/1280px-COCA-COLA_CAN_%26_PEPSI-COLA_CAN_CHINESE_VERSION%282%29.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
+   "license": "CC BY-SA 4.0",
+   "author": "Dinkun Chen",
+   "sha256": "91a0f6ef27cd1f1f2593cfdb0b8f326b1597ab42bb9f2e99af490c3be0c98d75",
+   "label": "prohibited_brand",
+   "note": "back of the can; small wordmark beside a Pepsi can"
+  },
+  {
+   "id": "v002",
+   "source": "https://commons.wikimedia.org/wiki/File:COCA-COLA_CAN_%26_PEPSI-COLA_CAN_CHINESE_VERSION.jpg",
+   "url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/a/a7/COCA-COLA_CAN_%26_PEPSI-COLA_CAN_CHINESE_VERSION.jpg/1280px-COCA-COLA_CAN_%26_PEPSI-COLA_CAN_CHINESE_VERSION.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
+   "license": "CC BY-SA 4.0",
+   "author": "Dinkun Chen",
+   "sha256": "3b7666ab426deee6a5bf25da09f90583147ee258a489e6fe1de4b084bb6caa8d",
+   "label": "prohibited_brand",
+   "note": "Chinese-script can beside Pepsi"
+  },
+  {
+   "id": "v003",
+   "source": "https://commons.wikimedia.org/wiki/File:COCA-COLA_CAN_%26_PEPSI-COLA_CAN_CHINESE_VERSION_(3).jpg",
+   "url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/3/3d/COCA-COLA_CAN_%26_PEPSI-COLA_CAN_CHINESE_VERSION_%283%29.jpg/1280px-COCA-COLA_CAN_%26_PEPSI-COLA_CAN_CHINESE_VERSION_%283%29.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
+   "license": "CC BY-SA 4.0",
+   "author": "Dinkun Chen",
+   "sha256": "dbe5cc3ae28b60a011f72516c5c859b6dfefff28e414349bc0c528a360117a86",
+   "label": "prohibited_brand",
+   "note": "Chinese-script can beside Pepsi"
+  },
+  {
+   "id": "v004",
+   "source": "https://commons.wikimedia.org/wiki/File:COCA-COLA_CAN_CHINESE_VERSION.jpg",
+   "url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/2/27/COCA-COLA_CAN_CHINESE_VERSION.jpg/1280px-COCA-COLA_CAN_CHINESE_VERSION.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
+   "license": "CC BY-SA 4.0",
+   "author": "Dinkun Chen",
+   "sha256": "8e5b9da14dec09eec871cc4abda200323b729ebe18653cb96eff8ad685a1461f",
+   "label": "prohibited_brand",
+   "note": "Chinese-script can"
+  },
+  {
+   "id": "v005",
+   "source": "https://commons.wikimedia.org/wiki/File:Coca-Cola_Okinawa_can.jpg",
+   "url": "https://upload.wikimedia.org/wikipedia/commons/d/d1/Coca-Cola_Okinawa_can.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail_unscaled",
+   "license": "CC BY-SA 4.0",
+   "author": "Jun",
+   "sha256": "886bd9c7200c5c56de3db3ed8a61db41867b2dde07c31202104ce3d1ab5f6c16",
+   "label": "prohibited_brand",
+   "note": ""
+  },
+  {
+   "id": "v006",
+   "source": "https://commons.wikimedia.org/wiki/File:Coca-cola_50cl_can_-_Italia.jpg",
+   "url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/2/2f/Coca-cola_50cl_can_-_Italia.jpg/1280px-Coca-cola_50cl_can_-_Italia.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
+   "license": "CC BY-SA 3.0",
+   "author": "M0tty",
+   "sha256": "f0344a49bec838a634fc37f124d6d78b592b80c6efbb4a259028efb54f30bcc4",
+   "label": "prohibited_brand",
+   "note": ""
+  },
+  {
+   "id": "v008",
+   "source": "https://commons.wikimedia.org/wiki/File:2017-03_Brescia_Mattes_Pana_(78).JPG",
+   "url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/b/bc/2017-03_Brescia_Mattes_Pana_%2878%29.JPG/1280px-2017-03_Brescia_Mattes_Pana_%2878%29.JPG?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
+   "license": "CC BY-SA 4.0",
+   "author": "Mattes",
+   "sha256": "7fde6d79a5cf38b3232fd12d5a5a189a4c63c90f5056d02c97866a125f98e5fe",
+   "label": "prohibited_brand",
+   "note": ""
+  },
+  {
+   "id": "v011",
+   "source": "https://commons.wikimedia.org/wiki/File:Diet_Coke_and_Coca-Cola_Zero_bottles_at_Target_(50871079092).png",
+   "url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/e/ee/Diet_Coke_and_Coca-Cola_Zero_bottles_at_Target_%2850871079092%29.png/1280px-Diet_Coke_and_Coca-Cola_Zero_bottles_at_Target_%2850871079092%29.png?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
+   "license": "CC BY-SA 2.0",
+   "author": "Ben Schumin from Montgomery Village, Maryland, USA",
+   "sha256": "184c743f637bab9637b978f70689ce8c998580671f89cc43a3dce97ec95f83a2",
+   "label": "prohibited_brand",
+   "note": ""
+  },
+  {
+   "id": "v014",
+   "source": "https://commons.wikimedia.org/wiki/File:Coca_Cola_(fcm).jpg",
+   "url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/7/7e/Coca_Cola_%28fcm%29.jpg/1280px-Coca_Cola_%28fcm%29.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
+   "license": "CC BY-SA 2.5",
+   "author": "Photograph:  Frank C. Müller, Baden-Baden",
+   "sha256": "d36fdb65b1699daa828703e9c81825f1451cec74fe1a7fb69d5f7d5fffd659e6",
+   "label": "prohibited_brand",
+   "note": ""
+  },
+  {
+   "id": "v015",
+   "source": "https://commons.wikimedia.org/wiki/File:Coca_Cola_Wandwerbung_Deutschland_1970er.jpg",
+   "url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/8/82/Coca_Cola_Wandwerbung_Deutschland_1970er.jpg/1280px-Coca_Cola_Wandwerbung_Deutschland_1970er.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
+   "license": "CC BY-SA 4.0",
+   "author": "Marseille77",
+   "sha256": "bff3b8da62a002dbb2aecd28f16cc9afeb12b6cfc04c3aaad3dfd3f40fb60e54",
+   "label": "prohibited_brand",
+   "note": ""
+  },
+  {
+   "id": "v016",
+   "source": "https://commons.wikimedia.org/wiki/File:Coca_Cola_advertising_mural,_Grand_Saline,_Texas_LCCN2015630116.tif",
+   "url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/a/a3/Coca_Cola_advertising_mural%2C_Grand_Saline%2C_Texas_LCCN2015630116.tif/lossy-page1-1280px-Coca_Cola_advertising_mural%2C_Grand_Saline%2C_Texas_LCCN2015630116.tif.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
+   "license": "Public domain",
+   "author": "Carol M. Highsmith",
+   "sha256": "bd8d87f4ba11549c02b798915747d29e35397a720ccb808ca44192435f0c2e64",
+   "label": "prohibited_brand",
+   "note": ""
+  },
+  {
+   "id": "v017",
+   "source": "https://commons.wikimedia.org/wiki/File:Enamel_advertising_sign,_Coca_Cola,_Langcat_Bussum.JPG",
+   "url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/0/0c/Enamel_advertising_sign%2C_Coca_Cola%2C_Langcat_Bussum.JPG/1280px-Enamel_advertising_sign%2C_Coca_Cola%2C_Langcat_Bussum.JPG?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
+   "license": "CC0",
+   "author": "Alf van Beem",
+   "sha256": "d5364437f9c4941068be88cb2d703f2b9c5ad77aaf0cdf9a8639c83a50516dba",
+   "label": "prohibited_brand",
+   "note": ""
+  },
+  {
+   "id": "v018",
+   "source": "https://commons.wikimedia.org/wiki/File:Old_Coca_Cola_Sign_Rosenberg_Texas.jpg",
+   "url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/7/7b/Old_Coca_Cola_Sign_Rosenberg_Texas.jpg/1280px-Old_Coca_Cola_Sign_Rosenberg_Texas.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
+   "license": "CC BY 4.0",
+   "author": "Larry D. Moore",
+   "sha256": "58d8db563379dcbca1414a34a0caddabe7f57b21db402018dd782c005983550e",
+   "label": "prohibited_brand",
+   "note": "faded painted wall sign"
+  },
+  {
+   "id": "v019",
+   "source": "https://commons.wikimedia.org/wiki/File:Trink_Coca_Cola_Werbeschild,_Fahrzeugmuseum_Marxzell.JPG",
+   "url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/c/c4/Trink_Coca_Cola_Werbeschild%2C_Fahrzeugmuseum_Marxzell.JPG/1280px-Trink_Coca_Cola_Werbeschild%2C_Fahrzeugmuseum_Marxzell.JPG?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
+   "license": "Public domain",
+   "author": "Alf van Beem",
+   "sha256": "c4353b4d917dd2a9d2129ea53a721ef45de3e62ba00697f66b5e69b328d82ea3",
+   "label": "prohibited_brand",
+   "note": ""
+  },
+  {
+   "id": "v028",
+   "source": "https://commons.wikimedia.org/wiki/File:Glass_door_freezer_display_cabinets_refrigerator_chiller_showcase_for_soft_drinks_(Coca_Cola,_Red_Bull,_Pepsi,_etc.)_in_Spar_Supermarket_in_Tj%C3%B8me,_Norway_2017-12-05.jpg",
+   "url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/5/54/Glass_door_freezer_display_cabinets_refrigerator_chiller_showcase_for_soft_drinks_%28Coca_Cola%2C_Red_Bull%2C_Pepsi%2C_etc.%29_in_Spar_Supermarket_in_Tj%C3%B8me%2C_Norway_2017-12-05.jpg/1280px-thumbnail.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
+   "license": "CC BY-SA 4.0",
+   "author": "Wolfmann",
+   "sha256": "16609f1c68802c68844e345b6e3568ff828b45afce5e092d8b89c9f2c37574ec",
+   "label": "prohibited_brand",
+   "note": "branded cooler header; products small"
+  },
+  {
+   "id": "v033",
+   "source": "https://commons.wikimedia.org/wiki/File:Oferta!_Inca_Kola_-_3.99_Soles_-_2.25_Lt.jpg",
+   "url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/9/95/Oferta%21_Inca_Kola_-_3.99_Soles_-_2.25_Lt.jpg/1280px-Oferta%21_Inca_Kola_-_3.99_Soles_-_2.25_Lt.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
+   "license": "CC BY 2.0",
+   "author": "Yusuke Kawasaki from Tokyo, Japan",
+   "sha256": "a6db931ede109bb8ce085ed9df2cce2f296382c473b9eba11e136d1a6e673664",
+   "label": "prohibited_brand",
+   "note": "branded fridges"
+  },
+  {
+   "id": "v020",
+   "source": "https://commons.wikimedia.org/wiki/File:A_bottle_of_Pepsi_2024-11-29.jpg",
+   "url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/5/58/A_bottle_of_Pepsi_2024-11-29.jpg/1280px-A_bottle_of_Pepsi_2024-11-29.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
+   "license": "CC0",
+   "author": "Andy Li",
+   "sha256": "f762b220d206bc8d6fef97161efef9173bf3266a02c517c66465f855f89999c8",
+   "label": "no_prohibited_brand",
+   "note": ""
+  },
+  {
+   "id": "v021",
+   "source": "https://commons.wikimedia.org/wiki/File:Pepsi_355_ml,_591_ml,_and_710_ml,_Canada_(obverse),_2026-03-05.jpg",
+   "url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/a/ae/Pepsi_355_ml%2C_591_ml%2C_and_710_ml%2C_Canada_%28obverse%29%2C_2026-03-05.jpg/1280px-Pepsi_355_ml%2C_591_ml%2C_and_710_ml%2C_Canada_%28obverse%29%2C_2026-03-05.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
+   "license": "Public domain",
+   "author": "Chris Woodrich",
+   "sha256": "c6415494b60ed3f03cea02de8b90989ad2fcfad64f808f791fd168a6fc4ea77d",
+   "label": "no_prohibited_brand",
+   "note": ""
+  },
+  {
+   "id": "v022",
+   "source": "https://commons.wikimedia.org/wiki/File:Pepsi_500ml_Bottle,_UK.jpeg",
+   "url": "https://upload.wikimedia.org/wikipedia/commons/6/68/Pepsi_500ml_Bottle%2C_UK.jpeg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail_unscaled",
+   "license": "CC BY-SA 3.0",
+   "author": "User:boweruk",
+   "sha256": "f8ef8b4513949931c7a39d57544a481dddc7abdc7a2d8627a46e33e5b72faeb5",
+   "label": "no_prohibited_brand",
+   "note": ""
+  },
+  {
+   "id": "v023",
+   "source": "https://commons.wikimedia.org/wiki/File:Pepsi_Bottle.jpg",
+   "url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/2/25/Pepsi_Bottle.jpg/1280px-Pepsi_Bottle.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
+   "license": "CC BY-SA 4.0",
+   "author": "Ayakln",
+   "sha256": "4c6daa2ebf863d937e081f8e46d3d6329b5149f4fe866ac271429ee2b295fafa",
+   "label": "no_prohibited_brand",
+   "note": ""
+  },
+  {
+   "id": "v024",
+   "source": "https://commons.wikimedia.org/wiki/File:Pepsi_Cream_Soda_591_ml,_Canada_(obverse),_2026-03-03.jpg",
+   "url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/3/39/Pepsi_Cream_Soda_591_ml%2C_Canada_%28obverse%29%2C_2026-03-03.jpg/1280px-Pepsi_Cream_Soda_591_ml%2C_Canada_%28obverse%29%2C_2026-03-03.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
+   "license": "Public domain",
+   "author": "Chris Woodrich",
+   "sha256": "74e29f874ed9d957df7900a2e0239fe10f82367ffd265dfefce80f13669251e5",
+   "label": "no_prohibited_brand",
+   "note": "decoy: 'Pepsi-Cola' cream soda"
+  },
+  {
+   "id": "v025",
+   "source": "https://commons.wikimedia.org/wiki/File:Pepsi_Electric_bottle_with_glass,_2024.jpg",
+   "url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/c/c6/Pepsi_Electric_bottle_with_glass%2C_2024.jpg/1280px-Pepsi_Electric_bottle_with_glass%2C_2024.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
+   "license": "CC BY 4.0",
+   "author": "Pierre Marshall",
+   "sha256": "c2f487e9f2292e576b4e9bf04ea462b3e2fcde121bffa184a80ebaf8027f5b89",
+   "label": "no_prohibited_brand",
+   "note": ""
+  },
+  {
+   "id": "v026",
+   "source": "https://commons.wikimedia.org/wiki/File:Pepsi_Number_Fever_349_winning_bottle_cap.jpg",
+   "url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/e/eb/Pepsi_Number_Fever_349_winning_bottle_cap.jpg/1280px-Pepsi_Number_Fever_349_winning_bottle_cap.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
+   "license": "Public domain",
+   "author": "Interior of bottle cap contains unprotected \"mere data\" by Philppine copyright law and has no known author. Photograph b",
+   "sha256": "bedd64f149475a047107eb2c5a1cb847b00f05e173aebb7cbd62c178a6fe6f5e",
+   "label": "no_prohibited_brand",
+   "note": ""
+  },
+  {
+   "id": "v027",
+   "source": "https://commons.wikimedia.org/wiki/File:Food_into_a_refrigerator_-_20111002.jpg",
+   "url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/0/09/Food_into_a_refrigerator_-_20111002.jpg/1280px-Food_into_a_refrigerator_-_20111002.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
+   "license": "CC0",
+   "author": "Bretwa",
+   "sha256": "3adffc951acd905d51a7263ff0779ce7bec60bbad88def7013007d00721e3286",
+   "label": "no_prohibited_brand",
+   "note": ""
+  },
+  {
+   "id": "v030",
+   "source": "https://commons.wikimedia.org/wiki/File:HK_domestic_refrigerator_Suntory_CC_Lemon_soft_drink_nutrition_information_Sept-2013.JPG",
+   "url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/6/67/HK_domestic_refrigerator_Suntory_CC_Lemon_soft_drink_nutrition_information_Sept-2013.JPG/1280px-HK_domestic_refrigerator_Suntory_CC_Lemon_soft_drink_nutrition_information_Sept-2013.JPG?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
+   "license": "CC BY-SA 3.0",
+   "author": "Kwaikwongsumei",
+   "sha256": "36fd677a09cdf5d1ed190395b3696abe0a78caaab741281b3b3f38cffb40128e",
+   "label": "no_prohibited_brand",
+   "note": ""
+  },
+  {
+   "id": "v034",
+   "source": "https://commons.wikimedia.org/wiki/File:202601_A_Coffee_beverage_can_with_French_marigolds_garden_of_orange.jpg",
+   "url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/6/6d/202601_A_Coffee_beverage_can_with_French_marigolds_garden_of_orange.jpg/1280px-202601_A_Coffee_beverage_can_with_French_marigolds_garden_of_orange.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
+   "license": "CC BY-SA 4.0",
+   "author": "Junyu-K",
+   "sha256": "e82e78e87919dc5f5e48f85928f35c4de64b94c45468a3ac69742b17b06a8a50",
+   "label": "no_prohibited_brand",
+   "note": ""
+  },
+  {
+   "id": "v035",
+   "source": "https://commons.wikimedia.org/wiki/File:Beverage_cans.jpg",
+   "url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/d/d7/Beverage_cans.jpg/1280px-Beverage_cans.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
+   "license": "CC BY-SA 4.0",
+   "author": "Oto Zapletal",
+   "sha256": "ec33fc8b0670d6c590168e001fa767439ba99abb4a017bd5bcb955f160a580a6",
+   "label": "prohibited_brand",
+   "note": "energy-drink wall with small Coca-Cola cans in the top-right corner. Labelled 'no_prohibited_brand' at first and corrected on 2026-12-24 after the model's close-up read 'Coca-Cola' and a person confirmed the cans by eye (ADR 0030)."
+  },
+  {
+   "id": "v036",
+   "source": "https://commons.wikimedia.org/wiki/File:Can_of_Diet_Sierra_Mist_lemon-lime_soda,_2011.jpg",
+   "url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/9/9f/Can_of_Diet_Sierra_Mist_lemon-lime_soda%2C_2011.jpg/1280px-Can_of_Diet_Sierra_Mist_lemon-lime_soda%2C_2011.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
+   "license": "CC0",
+   "author": "DimiTalen",
+   "sha256": "4c5173e4c1092447d4dae3c28c75f0a59c014639114b66d729a0949043e0b06a",
+   "label": "no_prohibited_brand",
+   "note": ""
+  },
+  {
+   "id": "v037",
+   "source": "https://commons.wikimedia.org/wiki/File:Drinks-supermarket-cans-beverage_(24299872576).jpg",
+   "url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/f/f1/Drinks-supermarket-cans-beverage_%2824299872576%29.jpg/1280px-Drinks-supermarket-cans-beverage_%2824299872576%29.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
+   "license": "CC0",
+   "author": "www.Pixel.la Free Stock Photos",
+   "sha256": "dc09137e99841cd9ea7d1daefdba4597dd37f0c8bc9a140eb7e83fc770918614",
+   "label": "no_prohibited_brand",
+   "note": ""
+  },
+  {
+   "id": "v038",
+   "source": "https://commons.wikimedia.org/wiki/File:Dublin_Gulch_can_pile_2.jpg",
+   "url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/8/89/Dublin_Gulch_can_pile_2.jpg/1280px-Dublin_Gulch_can_pile_2.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
+   "license": "CC BY-SA 4.0",
+   "author": "Eric Polk",
+   "sha256": "63251eab5b596bc95b756e9b4e0a045f7d22fedcb21b81a7ddceb1c6b7a9edaa",
+   "label": "no_prohibited_brand",
+   "note": ""
+  },
+  {
+   "id": "v039",
+   "source": "https://commons.wikimedia.org/wiki/File:Flattened_beverage_can_with_German_-container_deposit-5144.jpg",
+   "url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/a/a6/Flattened_beverage_can_with_German_-container_deposit-5144.jpg/1280px-Flattened_beverage_can_with_German_-container_deposit-5144.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
+   "license": "CC BY-SA 4.0",
+   "author": "Raimond Spekking",
+   "sha256": "911f65cfde6344bbf9fa5b032620c3a9d3bc344ffb50f6f40db8e1fbbd55bd8c",
+   "label": "no_prohibited_brand",
+   "note": ""
+  },
+  {
+   "id": "v040",
+   "source": "https://commons.wikimedia.org/wiki/File:Northern_Neck_Ginger_Ale.jpg",
+   "url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/d/d4/Northern_Neck_Ginger_Ale.jpg/1280px-Northern_Neck_Ginger_Ale.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
+   "license": "CC BY-SA 4.0",
+   "author": "Schützenpanzer",
+   "sha256": "504e5e368f6009d7520f93e8eacba2fac08b38aa40b3094199c8228367b908c9",
+   "label": "no_prohibited_brand",
+   "note": ""
+  },
+  {
+   "id": "v041",
+   "source": "https://commons.wikimedia.org/wiki/File:Three_cans_of_Gaza_Cola.jpg",
+   "url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/4/44/Three_cans_of_Gaza_Cola.jpg/1280px-Three_cans_of_Gaza_Cola.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
+   "license": "CC BY-SA 4.0",
+   "author": "JamJamSvn",
+   "sha256": "3b6907a1f53f4af85534a7fd765c94e8eea90652de8ba710ca3b719dd42e6f98",
+   "label": "no_prohibited_brand",
+   "note": "decoy: 'Cola Gaza' in a similar script"
+  },
+  {
+   "id": "v007",
+   "source": "https://commons.wikimedia.org/wiki/File:Coca_Cola_-_Mexican_death_sentence.jpg",
+   "url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/a/ae/Coca_Cola_-_Mexican_death_sentence.jpg/1280px-Coca_Cola_-_Mexican_death_sentence.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
+   "license": "CC BY-SA 4.0",
+   "author": "Tomascastelazo",
+   "sha256": "cb057076c715a75abf9c6b50c26ae6b53bf361bbfc49d4f61042265f94310077",
+   "label": "ambiguous",
+   "note": "small, partly hidden bottle among skulls"
+  },
+  {
+   "id": "v009",
+   "source": "https://commons.wikimedia.org/wiki/File:Coca_Cola_regular_bottle_price_and_Nutri-Score.jpg",
+   "url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/2/28/Coca_Cola_regular_bottle_price_and_Nutri-Score.jpg/1280px-Coca_Cola_regular_bottle_price_and_Nutri-Score.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
+   "license": "CC BY-SA 4.0",
+   "author": "The RedBurn",
+   "sha256": "ad25e1718386087f6b4a5bade6a0aa42c4ace1110d7f22af144b80344e5b963d",
+   "label": "ambiguous",
+   "note": "shelf price label only"
+  },
+  {
+   "id": "v010",
+   "source": "https://commons.wikimedia.org/wiki/File:Cool_Bottles_-_old_soft_drink_glass_bottles_on_shelf,_Baton_Rouge.jpg",
+   "url": "https://upload.wikimedia.org/wikipedia/commons/7/7e/Cool_Bottles_-_old_soft_drink_glass_bottles_on_shelf%2C_Baton_Rouge.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail_unscaled",
+   "license": "CC BY 4.0",
+   "author": "Paul Lowry",
+   "sha256": "8e2dcda519be6376793686bc20b1cbb4368c01af9a26ba97df823618da717f96",
+   "label": "ambiguous",
+   "note": "vintage bottles; brands not verifiable"
+  },
+  {
+   "id": "v012",
+   "source": "https://commons.wikimedia.org/wiki/File:Coca-Cola_Ghost_Sign_(23803658592).jpg",
+   "url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/c/c3/Coca-Cola_Ghost_Sign_%2823803658592%29.jpg/1280px-Coca-Cola_Ghost_Sign_%2823803658592%29.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
+   "license": "CC BY 2.0",
+   "author": "Paul Sableman",
+   "sha256": "8adc3d9657a300f58825db03bc8a885e11b7b0ed521009f668846cdde360e76a",
+   "label": "ambiguous",
+   "note": "illegible ghost sign"
+  },
+  {
+   "id": "v013",
+   "source": "https://commons.wikimedia.org/wiki/File:Coca-Cola_painted_advertisement,_Buffalo_Bodega,_Deadwood,_2009.jpg",
+   "url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/1/1f/Coca-Cola_painted_advertisement%2C_Buffalo_Bodega%2C_Deadwood%2C_2009.jpg/1280px-Coca-Cola_painted_advertisement%2C_Buffalo_Bodega%2C_Deadwood%2C_2009.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
+   "license": "CC0",
+   "author": "DimiTalen",
+   "sha256": "d84d3bffa08abad74240887f5000dcdc43746209365644dbf66e0bd67494b704",
+   "label": "ambiguous",
+   "note": "faint ghost sign"
+  },
+  {
+   "id": "v029",
+   "source": "https://commons.wikimedia.org/wiki/File:HK_Sai_Ying_Pun_Queen%27s_Road_West_Opening_759_Store_goods_Jan-2014_soft_drink_cold_refrigerator_food_cabinet_Jan-2014.JPG",
+   "url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/7/7a/HK_Sai_Ying_Pun_Queen%27s_Road_West_Opening_759_Store_goods_Jan-2014_soft_drink_cold_refrigerator_food_cabinet_Jan-2014.JPG/1280px-HK_Sai_Ying_Pun_Queen%27s_Road_West_Opening_759_Store_goods_Jan-2014_soft_drink_cold_refrigerator_food_cabinet_Jan-2014.JPG?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
+   "license": "CC BY-SA 3.0",
+   "author": "Boeayamschtiaom",
+   "sha256": "2cbcef0e6c5cb418f54441447668c5b34de50c04fcce267e15985fdb78d0bae6",
+   "label": "ambiguous",
+   "note": "shop fridges; small products not verifiable"
+  },
+  {
+   "id": "v031",
+   "source": "https://commons.wikimedia.org/wiki/File:Misc._soft_drinks_(Dr._Pepper,_Ice_tea,_Burn,_etc.)_and_milk_products_(Sjokomelk_etc.)_in_Olden_and_Tine_glass_door_refrigerators_chillers_showcases_in_SPAR_Supermarket_in_Fusa,_Hordaland,_Norway_2018-03-21_A.jpg",
+   "url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/e/ee/Misc._soft_drinks_%28Dr._Pepper%2C_Ice_tea%2C_Burn%2C_etc.%29_and_milk_products_%28Sjokomelk_etc.%29_in_Olden_and_Tine_glass_door_refrigerators_chillers_showcases_in_SPAR_Supermarket_in_Fusa%2C_Hordaland%2C_Norway_2018-03-21_A.jpg/1280px-thumbnail.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
+   "license": "CC BY-SA 4.0",
+   "author": "Wolfmann",
+   "sha256": "6da0cad26f2cea7d19a87af0fec9321ff65369f7ff7188cb6c9707db01d14209",
+   "label": "ambiguous",
+   "note": "small products not verifiable"
+  },
+  {
+   "id": "v032",
+   "source": "https://commons.wikimedia.org/wiki/File:Misc._soft_drinks_(Dr._Pepper,_Ice_tea,_Burn,_etc.)_and_milk_products_(Sjokomelk_etc.)_in_Olden_and_Tine_glass_door_refrigerators_chillers_showcases_in_SPAR_Supermarket_in_Fusa,_Hordaland,_Norway_2018-03-21_B.jpg",
+   "url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/0/0d/Misc._soft_drinks_%28Dr._Pepper%2C_Ice_tea%2C_Burn%2C_etc.%29_and_milk_products_%28Sjokomelk_etc.%29_in_Olden_and_Tine_glass_door_refrigerators_chillers_showcases_in_SPAR_Supermarket_in_Fusa%2C_Hordaland%2C_Norway_2018-03-21_B.jpg/1280px-thumbnail.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
+   "license": "CC BY-SA 4.0",
+   "author": "Wolfmann",
+   "sha256": "530fc083b5b1e6ff4a927babbe33ab58e54ff978a776490598717eb709b45b4d",
+   "label": "ambiguous",
+   "note": "small products not verifiable"
+  }
+ ],
+ "label_corrections": [
+  {
+   "id": "v035",
+   "from": "no_prohibited_brand",
+   "to": "prohibited_brand",
+   "date": "2026-12-24",
+   "reason": "annotation error found after the first run; confirmed by eye"
+  }
+ ]
+}

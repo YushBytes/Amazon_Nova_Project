@@ -1,6 +1,7 @@
-"""Fetch the real-v1 evaluation photographs (ADR 0024) without redistributing them.
+"""Fetch the real evaluation photographs (ADR 0024, 0030) without redistributing them.
 
-    python scripts/fetch_eval_images.py [DEST]     # default ~/novaflow-eval-images
+    python scripts/fetch_eval_images.py [DEST]                                  # real-v1
+    python scripts/fetch_eval_images.py DEST --manifest backend/evaluation/real-v2.json
 
 Downloads each Wikimedia Commons file listed in backend/evaluation/real-v1.json
 and checks it against the recorded SHA-256 (the exact bytes that were
@@ -22,10 +23,16 @@ HEADERS = {"User-Agent": "NovaFlowEvaluation/1.0 (research; local evaluation dat
 
 
 def main() -> int:
-    dest = Path(sys.argv[1]) if len(sys.argv) > 1 else Path.home() / "novaflow-eval-images"
+    args = sys.argv[1:]
+    manifest = MANIFEST
+    if "--manifest" in args:
+        i = args.index("--manifest")
+        manifest = Path(args[i + 1]).resolve()
+        del args[i:i + 2]
+    dest = Path(args[0]) if args else Path.home() / "novaflow-eval-images"
     dest.mkdir(parents=True, exist_ok=True)
     bad = 0
-    for image in json.loads(MANIFEST.read_text(encoding="utf-8"))["images"]:
+    for image in json.loads(manifest.read_text(encoding="utf-8"))["images"]:
         path = dest / f"{image['id']}.jpg"
         if not path.exists():
             request = urllib.request.Request(image["url"], headers=HEADERS)

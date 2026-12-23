@@ -97,3 +97,40 @@ precision. real-v1 was used to tune earlier prompts, so these numbers are
 - Allowed names help only when the close-up reading is legible.
 - Issues inherit every limit of the findings beneath them: sampled frames,
   model judgment, loose boxes.
+
+## Addendum (2026-12-24): held-out check of the allowed-name set-aside
+
+**Dataset.** `real-v2` (`backend/evaluation/real-v2.json`): 42 new Wikimedia
+Commons photographs, collected after the decision above and **never used for
+tuning**. 17 show Coca-Cola, 17 do not (five Pepsi settings including a
+"Pepsi-Cola" cream soda, "Cola Gaza" in a Coke-like script, Sierra Mist,
+ginger ale, an energy-drink wall, plain cans), and 8 ambiguous images are
+analysed but not scored. Policy: no Coca-Cola (listed names "Coca-Cola",
+"Coke"); allowed "Pepsi". Shipped path: `qwen3.5:4b`, local-box-v3 + close-up,
+896 px. Raw rows: `docs/evaluation/real-v2-brand-check.jsonl`.
+
+**Label correction, stated openly.** v035 (the energy-drink wall) was
+labelled "no Coca-Cola". The run flagged it, and the close-up read
+"Coca-Cola". A person then checked by eye and found small Coca-Cola cans in
+the top-right corner. The label was wrong and is corrected in the manifest
+(`label_corrections`). The JSONL keeps the run-time label, and both scores
+are reported.
+
+| Image-level, brand rule | Precision | Recall |
+| :-- | :-- | :-- |
+| Raw findings, run-time labels | 17/25 = 0.68 (95% CI 0.48-0.83) | 17/17 = 1.00 |
+| Issues (set-aside), run-time labels | 17/21 = 0.81 (0.60-0.92) | 17/17 = 1.00 |
+| Raw findings, corrected label | 18/25 = 0.72 (0.52-0.86) | 18/18 = 1.00 (0.82-1.00) |
+| **Issues (set-aside), corrected label** | **18/21 = 0.86 (0.65-0.95)** | **18/18 = 1.00 (0.82-1.00)** |
+
+- Four of the seven raw false positives were set aside, each because the
+  close-up read the allowed name "Pepsi". **No true finding was set aside.**
+- The remaining false positives: a partial read "PEP", which is not a whole
+  word, so the finding is kept; a bottle with no close-up reading; and
+  "Cola Gaza", which no rule allows and which is a fair look-alike for a
+  person to judge.
+- **The 0.90 precision target is not met.** At this sample size the
+  interval still spans 0.65-0.95. Recall holds at 1.00, because set-aside
+  never removes anything.
+- Latency was a mean of 30.6 s per image (p95 52.9 s) on this host. That
+  includes the close-up second look on every brand finding.
