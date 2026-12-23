@@ -184,3 +184,44 @@ describe("verdict evidence", () => {
     expect(screen.getByText("Same policy version for both")).toBeInTheDocument();
   });
 });
+
+describe("model and scripted runs are kept apart", () => {
+  it("opens a real-model run by default and lists scripted runs separately", async () => {
+    const real = {
+      ...run,
+      run_id: "eval_real",
+      provider: "ollama",
+      is_test_provider: false,
+      model_id: "qwen3.5:4b@d8b0f5e9760c",
+    };
+    const summary = (r: typeof run) => ({
+      run_id: r.run_id,
+      dataset_version: "dataset-v2",
+      split: "test",
+      provider: r.provider,
+      is_test_provider: r.is_test_provider,
+      model_id: r.model_id,
+      sampling_profile: "fixed",
+      clips: 4,
+      frames: 19,
+      precision: 0.8,
+      recall: 0.8,
+      f1: 0.8,
+      started_at: r.started_at,
+    });
+    fakeApi({
+      "GET /auth/session": { status: 200, body: SESSION },
+      "GET /evaluations": { status: 200, body: { items: [summary(run), summary(real)] } },
+      "GET /evaluations/eval_real": { status: 200, body: real },
+      "GET /evaluations/eval_1": { status: 200, body: run },
+    });
+    renderApp(
+      <RequireSession>
+        <EvaluationDashboard />
+      </RequireSession>,
+    );
+    expect(await screen.findByRole("heading", { name: "Model evaluations" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Software test runs" })).toBeInTheDocument();
+    expect(await screen.findByText(/Local model analysed 19 frames/)).toBeInTheDocument();
+  });
+});

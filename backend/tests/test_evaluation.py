@@ -224,3 +224,19 @@ def test_stored_operational_fields_never_reach_the_client(fake_db):
     for url in ("/evaluations", f"/evaluations/{doc['run_id']}"):
         body = client.get(url, headers=alice).text
         assert "build-box-01" not in body and "C:/private" not in body and "Traceback" not in body
+
+
+def test_a_committed_real_model_run_imports_once_and_is_validated(fake_db, tmp_path):
+    import anyio
+    from pathlib import Path as _P
+
+    recorded = _P(__file__).resolve().parents[2] / "docs" / "evaluation" / "dataset-v2-test-qwen3.5-4b.json"
+    doc = evaluation.load_recorded(recorded)
+    assert doc["is_test_provider"] is False and doc["provider"] == "ollama"
+    anyio.run(evaluation.save_recorded, doc)
+    anyio.run(evaluation.save_recorded, evaluation.load_recorded(recorded))
+    assert sum(1 for d in fake_db["evaluation_runs"].docs if d["run_id"] == doc["run_id"]) == 1
+    broken = tmp_path / "broken.json"
+    broken.write_text('{"run_id": "eval_x"}', encoding="utf-8")
+    with pytest.raises(Exception):
+        evaluation.load_recorded(broken)

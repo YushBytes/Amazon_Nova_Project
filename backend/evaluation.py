@@ -389,6 +389,29 @@ async def save(doc: dict) -> None:
     await database[COLLECTION].insert_one(dict(doc))
 
 
+def load_recorded(path: Path) -> dict:
+    """A committed run (docs/evaluation/*.json), validated exactly as the API
+    serves it, so a malformed or hand-edited file is refused, not shown."""
+    from datetime import datetime
+
+    import evaluation_routes
+
+    doc = json.loads(Path(path).read_text(encoding="utf-8"))
+    for key in ("started_at", "finished_at"):
+        if isinstance(doc.get(key), str):
+            doc[key] = datetime.fromisoformat(doc[key].replace("Z", "+00:00"))
+    evaluation_routes.EvaluationRun(**doc)
+    return doc
+
+
+async def save_recorded(doc: dict) -> None:
+    """Idempotent: importing the same run twice keeps one copy."""
+    database = await get_database()
+    # shortcut: not atomic; fine for a one-shot operator CLI, never an API path.
+    await database[COLLECTION].delete_many({"run_id": doc["run_id"]})
+    await database[COLLECTION].insert_one(dict(doc))
+
+
 async def list_runs(limit: int = 20) -> list[dict]:
     database = await get_database()
     cursor = database[COLLECTION].find({}).sort("started_at", -1).limit(limit)
@@ -413,8 +436,16 @@ if __name__ == "__main__":
     parser.add_argument("--allow-billing", action="store_true",
                         help="permit a billed provider (needs authorization)")
     parser.add_argument("--no-save", action="store_true")
+    parser.add_argument("--import", dest="import_path",
+                        help="store a committed run file (docs/evaluation/*.json) instead of running")
     args = parser.parse_args()
     logging.basicConfig(level=logging.INFO)
+    if args.import_path:
+        doc = load_recorded(Path(args.import_path))
+        anyio.run(save_recorded, doc)
+        print(json.dumps({"imported": doc["run_id"], "provider": doc["provider"],
+                          "is_test_provider": doc["is_test_provider"]}))
+        sys.exit(0)
     try:
         result = run(args.split, allow_billing=args.allow_billing, dataset_path=Path(args.dataset))
     except PermissionError as exc:

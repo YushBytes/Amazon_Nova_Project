@@ -296,7 +296,46 @@ export function EvaluationDashboard() {
     queryFn: ({ signal }) => listEvaluations(signal),
   });
   const [selected, setSelected] = useState<string | null>(null);
-  const current = selected ?? runs.data?.items[0]?.run_id ?? null;
+  // Real-model runs first: a scripted run must never be the default reading.
+  const items = runs.data?.items ?? [];
+  const model = items.filter((r) => !r.is_test_provider);
+  const scripted = items.filter((r) => r.is_test_provider);
+  const current = selected ?? model[0]?.run_id ?? scripted[0]?.run_id ?? null;
+  const list = (group: typeof items, label: string, id: string, intro: string) =>
+    group.length ? (
+      <section aria-labelledby={id} className="flex flex-col gap-2">
+        <h2 id={id} className="type-h4">
+          {label}
+        </h2>
+        <p className="type-small text-ink-2 max-w-prose">{intro}</p>
+        <ul className="border-ink border-t">
+          {group.map((run) => (
+            <li key={run.run_id} className="border-rule border-b">
+              <button
+                type="button"
+                aria-pressed={current === run.run_id}
+                onClick={() => setSelected(run.run_id)}
+                className={cn(
+                  "flex w-full flex-wrap items-center justify-between gap-2 px-2 py-3 text-left",
+                  current === run.run_id ? "bg-sunken" : "hover:bg-sunken",
+                )}
+              >
+                <span className="flex flex-wrap items-center gap-2">
+                  <span className="type-label">{formatDateTime(run.started_at)}</span>
+                  <span className="type-small text-muted">
+                    {analysedBy(run)} · {run.frames} frames
+                  </span>
+                  {run.is_test_provider ? <Badge tone="warning">Not a model</Badge> : null}
+                </span>
+                <span className="type-data text-ink-2">
+                  P {pct(run.precision)} · R {pct(run.recall)} · F1 {pct(run.f1)}
+                </span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      </section>
+    ) : null;
   return (
     <>
       <WorkspaceHeader
@@ -322,37 +361,24 @@ export function EvaluationDashboard() {
         />
       ) : (
         <div className="flex flex-col gap-10">
-          <section aria-labelledby="runs-heading" className="flex flex-col gap-3">
-            <h2 id="runs-heading" className="type-caption text-muted">
-              Runs
-            </h2>
-            <ul className="border-ink border-t">
-              {runs.data.items.map((run) => (
-                <li key={run.run_id} className="border-rule border-b">
-                  <button
-                    type="button"
-                    aria-pressed={current === run.run_id}
-                    onClick={() => setSelected(run.run_id)}
-                    className={cn(
-                      "flex w-full flex-wrap items-center justify-between gap-2 px-2 py-3 text-left",
-                      current === run.run_id ? "bg-sunken" : "hover:bg-sunken",
-                    )}
-                  >
-                    <span className="flex flex-wrap items-center gap-2">
-                      <span className="type-label">{formatDateTime(run.started_at)}</span>
-                      <span className="type-small text-muted">
-                        {analysedBy(run)} · {run.frames} frames
-                      </span>
-                      {run.is_test_provider ? <Badge tone="warning">Not a model</Badge> : null}
-                    </span>
-                    <span className="type-data text-ink-2">
-                      P {pct(run.precision)} · R {pct(run.recall)} · F1 {pct(run.f1)}
-                    </span>
-                  </button>
-                </li>
-              ))}
-            </ul>
-          </section>
+          {model.length === 0 ? (
+            <p className="type-small border-warning text-ink-2 border-l-2 pl-3">
+              No real-model evaluation is recorded on this installation. The runs below use the
+              scripted test provider and say nothing about any model&apos;s accuracy.
+            </p>
+          ) : null}
+          {list(
+            model,
+            "Model evaluations",
+            "model-runs-heading",
+            "Real inference by an analysis model on a labelled synthetic set. Small samples: read the intervals, not just the headline figures.",
+          )}
+          {list(
+            scripted,
+            "Software test runs",
+            "scripted-runs-heading",
+            "The scripted test provider returns pre-written findings. These runs check the evaluation software itself and are never model accuracy.",
+          )}
           {current ? <RunDetail key={current} runId={current} /> : null}
         </div>
       )}
