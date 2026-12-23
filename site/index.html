@@ -1,0 +1,227 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NovaFlow — video compliance with local, reviewable AI</title>
+<meta name="description" content="NovaFlow checks videos against your brand rules with local AI, shows the evidence frame by frame, and lets a person approve, apply and verify every correction.">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self'; media-src 'self'; style-src 'self'; font-src 'self'; script-src 'none'; object-src 'none'; base-uri 'self'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="styles.css">
+<link rel="preload" href="fonts/newsreader-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/ibm-plex-sans-latin.woff2" as="font" type="font/woff2" crossorigin>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="bar">
+  <div class="wrap">
+    <a class="wordmark" href="#top">NovaFlow</a>
+    <nav aria-label="Sections">
+      <a href="#problem">Problem</a>
+      <a href="#demo">Demo</a>
+      <a href="#architecture">Architecture</a>
+      <a href="#evaluation">Evaluation</a>
+      <a href="#run">Run it</a>
+      <a href="#live">Live sessions</a>
+    </nav>
+  </div>
+</header>
+
+<main id="main">
+  <div class="wrap hero" id="top">
+    <p class="caption">Project showcase · video compliance · local AI</p>
+    <h1 class="display">Every frame checked. Every correction <em>approved</em>.</h1>
+    <p class="lede">NovaFlow examines a video against your own brand rules, marks where and when a problem appears, explains it from your guideline documents, and lets a person approve the correction, which is then checked again by the AI. It runs entirely on local, open models; Amazon Nova is an optional cloud provider.</p>
+    <div class="actions">
+      <a class="button primary" href="https://github.com/YushBytes/Amazon_Nova_Project">View the source on GitHub</a>
+      <a class="button secondary" href="#live">Request a live session</a>
+      <span class="status" role="status">Live app: offline between scheduled sessions</span>
+    </div>
+    <figure class="viewer">
+      <video controls preload="metadata" poster="media/walkthrough-poster.png" width="1600" height="1000">
+        <source src="media/walkthrough.webm" type="video/webm">
+        Your browser cannot play this recording. <a href="media/walkthrough.webm">Download the walkthrough</a>.
+      </video>
+      <figcaption>Recorded walkthrough of the real application and results produced by a real run (recorded 2026-12-23 on the isolated demo configuration; the analysis itself, 4 frames in 127 s on qwen3.5:4b, happened before recording and is not shown in real time). No narration; nothing simulated.</figcaption>
+    </figure>
+  </div>
+
+  <section id="problem" aria-labelledby="problem-h">
+    <div class="wrap split">
+      <header><span class="num">§ 01</span><h2 id="problem-h">The problem</h2></header>
+      <div class="prose">
+        <p>Brands, agencies and platforms publish more video than anyone can review frame by frame. A rival's logo in the background, a prohibited object, a missing end card or a forbidden phrase can slip through, and finding it means scrubbing footage by hand.</p>
+        <p>Automated checks usually stop at a verdict. NovaFlow keeps a person in charge: every finding shows the frame, the region, the rule it cites and the passage of your own guideline that explains it, and nothing changes a video until someone approves it.</p>
+      </div>
+    </div>
+  </section>
+
+  <section id="features" aria-labelledby="features-h">
+    <div class="wrap split">
+      <header><span class="num">§ 02</span><h2 id="features-h">What it does</h2></header>
+      <ul class="features">
+        <li><h3>Your rules, versioned</h3><p>Brand policies with prohibited and required visuals, media and audio rules. Each video is checked against an immutable published version.</p></li>
+        <li><h3>Frame-level evidence</h3><p>A local vision model (qwen3.5:4b) reports each finding with its frame, a bounding box and the rule it cites. A close-up re-reading shows the brand text it can read.</p></li>
+        <li><h3>Grounded in your guidelines</h3><p>Upload PDF guidelines; hybrid keyword and semantic retrieval cites the exact passage under each rule outcome.</p></li>
+        <li><h3>Text and speech</h3><p>Local OCR on analysed frames and English transcription, with phrase rules checked as exact words.</p></li>
+        <li><h3>Bounded agentic workflows</h3><p>The local model proposes review steps; fixed rules validate them, and any step that spends compute or changes data waits for a person's approval.</p></li>
+        <li><h3>Approved corrections, verified</h3><p>Overlay, blur or mask a region (optionally tracked), or generate a replacement image locally. The corrected video is new, and it is re-analysed before anything is called fixed.</p></li>
+        <li><h3>Reports</h3><p>Immutable, hashed report snapshots, formula-safe CSV and analytics, with unknown values shown as unknown.</p></li>
+        <li><h3>Secure by default</h3><p>Server-side sessions, CSRF and origin checks, Argon2id, shared rate limits, private projects and scoped media tokens.</p></li>
+      </ul>
+    </div>
+  </section>
+
+  <section id="demo" aria-labelledby="demo-h">
+    <div class="wrap split">
+      <header><span class="num">§ 03</span><h2 id="demo-h">See it working</h2></header>
+      <div>
+        <p class="prose">Screenshots of the application itself, taken from the isolated demo configuration. The footage is synthetic and owned by the project; no third-party media is shown.</p>
+        <div class="gallery">
+          <figure class="viewer"><img src="media/workspace-desktop.png" alt="The video workspace: the player with a finding box, the evidence timeline and the list of findings with severity and cited rule." width="1600" height="1000" loading="lazy"><figcaption>Video workspace: player, evidence timeline, findings</figcaption></figure>
+          <figure class="viewer"><img src="media/workspace-mobile.png" alt="The same workspace on a phone-sized screen." width="390" height="844" loading="lazy"><figcaption>The same workspace at 390 px</figcaption></figure>
+        </div>
+        <div class="gallery gallery-next">
+          <figure class="viewer"><img src="media/policy-desktop.png" alt="A brand policy with its rules and published versions." width="1600" height="1000" loading="lazy"><figcaption>A versioned brand policy</figcaption></figure>
+          <figure class="viewer"><img src="media/dashboard-mobile.png" alt="The dashboard on a phone-sized screen." width="390" height="844" loading="lazy"><figcaption>Dashboard at 390 px</figcaption></figure>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="architecture" aria-labelledby="architecture-h">
+    <div class="wrap split">
+      <header><span class="num">§ 04</span><h2 id="architecture-h">Architecture</h2></header>
+      <div>
+        <div class="diagram" tabindex="0" role="img" aria-label="Browser to a Next.js frontend and FastAPI API; the API and a durable worker share MongoDB and S3-compatible storage; the worker runs FFmpeg, OCR, transcription and calls a local Ollama model, or optionally Amazon Nova on Bedrock.">
+          <svg viewBox="0 0 960 300" xmlns="http://www.w3.org/2000/svg" font-family="IBM Plex Mono, monospace" font-size="13" fill="#15140F">
+            <g fill="#FBFAF7" stroke="#15140F" stroke-width="1">
+              <rect x="10" y="120" width="120" height="56"/><rect x="190" y="60" width="160" height="56"/><rect x="190" y="180" width="160" height="56"/>
+              <rect x="420" y="120" width="170" height="56"/><rect x="660" y="30" width="170" height="56"/><rect x="660" y="120" width="170" height="56"/>
+              <rect x="660" y="210" width="170" height="56"/>
+            </g>
+            <rect x="880" y="120" width="70" height="56" fill="#FBFAF7" stroke="#807A6E" stroke-dasharray="4 3"/>
+            <g text-anchor="middle">
+              <text x="70" y="152">Browser</text>
+              <text x="270" y="84">Next.js 16</text><text x="270" y="102" fill="#625E54" font-size="11">nonce CSP, SSR</text>
+              <text x="270" y="204">FastAPI</text><text x="270" y="222" fill="#625E54" font-size="11">sessions, CSRF, limits</text>
+              <text x="505" y="144">Durable worker</text><text x="505" y="162" fill="#625E54" font-size="11">leases, retries, recovery</text>
+              <text x="745" y="54">MongoDB</text><text x="745" y="72" fill="#625E54" font-size="11">accounts, jobs, results</text>
+              <text x="745" y="144">S3-compatible store</text><text x="745" y="162" fill="#625E54" font-size="11">SeaweedFS / Amazon S3</text>
+              <text x="745" y="234">Ollama qwen3.5:4b</text><text x="745" y="252" fill="#625E54" font-size="11">+ OCR, Whisper, embeddings</text>
+              <text x="915" y="144" font-size="11">Nova</text><text x="915" y="160" fill="#625E54" font-size="10">optional</text>
+            </g>
+            <g stroke="#15140F" stroke-width="1" fill="none">
+              <path d="M130 140 H190 M130 156 C160 156 160 208 190 208"/>
+              <path d="M350 208 C390 208 390 150 420 150"/>
+              <path d="M590 140 C620 140 620 58 660 58 M590 148 H660 M590 156 C620 156 620 238 660 238"/>
+              <path d="M350 196 C500 196 560 100 660 70"/>
+              <path d="M830 148 H880" stroke="#807A6E" stroke-dasharray="4 3"/>
+            </g>
+          </svg>
+        </div>
+        <div class="prose after-diagram">
+          <p>The API accepts work durably and returns; a separate worker claims each job under a lease, runs FFmpeg sampling, OCR, transcription and the vision model, and publishes results only when every stage finished. Interrupted jobs are reclaimed and re-run. Uploads go straight from the browser to storage under a signed, size-pinned policy.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="ai" aria-labelledby="ai-h">
+    <div class="wrap split">
+      <header><span class="num">§ 05</span><h2 id="ai-h">AI and agentic workflow</h2></header>
+      <div>
+        <ol class="steps">
+          <li><p><strong>Analyse.</strong> Frames are sampled (fixed rate plus scene changes), read by OCR and the vision model, and every finding is validated against a strict schema; a missing confidence stays missing.</p></li>
+          <li><p><strong>Ground.</strong> Each rule outcome cites passages retrieved from the project's own guideline documents. Document and frame text is treated as data, never as instructions.</p></li>
+          <li><p><strong>Plan.</strong> The local model proposes the next review step from an allowlist of typed tools; deterministic validation accepts or rejects it, with a rule-based fallback.</p></li>
+          <li><p><strong>Approve.</strong> Any step that spends compute or changes data pauses for a person, bound to a hash of the exact state that was approved.</p></li>
+          <li><p><strong>Correct and verify.</strong> The approved correction builds a new video, which is analysed again; only evidence from that re-analysis can mark a finding resolved.</p></li>
+        </ol>
+      </div>
+    </div>
+  </section>
+
+  <section id="evaluation" aria-labelledby="evaluation-h">
+    <div class="wrap split">
+      <header><span class="num">§ 06</span><h2 id="evaluation-h">Measured results and limits</h2></header>
+      <div>
+        <p class="prose">Every figure comes from a real run of the local model or engine, recorded in the repository (<code>docs/quality/AI_EVALUATION.md</code>). The datasets are small: these numbers are indicative, not accuracy claims.</p>
+        <div class="table-scroll" role="region" aria-label="Measured results, scrollable" tabindex="0">
+          <table>
+            <thead><tr><th scope="col">Measure</th><th scope="col">Result</th><th scope="col">Basis</th></tr></thead>
+            <tbody>
+              <tr><td>Brand and weapon findings, real photographs</td><td class="data">P 0.80 · R 0.92 · F1 0.86</td><td>19 licensed photographs, one annotator</td></tr>
+              <tr><td>Box placement, real photographs</td><td class="data">mean IoU 0.74</td><td>same set</td></tr>
+              <tr><td>Synthetic scenes</td><td class="data">33 / 33 detected</td><td>rendered test scenes</td></tr>
+              <tr><td>Agent planner</td><td class="data">14 / 14 valid plans</td><td>scenario set</td></tr>
+              <tr><td>OCR · transcription</td><td class="data">CER 0 · WER 3%</td><td>test sets</td></tr>
+              <tr><td>One analysed frame, this laptop</td><td class="data">≈ 24 s (iGPU-assisted) · 32 s CPU-only</td><td>Ryzen 5 5600H</td></tr>
+              <tr><td>Automated tests</td><td class="data">1,818 backend · 282 unit · 56 browser</td><td>CI on every push</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="note"><strong>Known limitations.</strong> The model confuses look-alike drinks with the named brand (3 of 6 decoys flagged); the close-up re-reading shows the true brand text to the reviewer but does not remove findings. Sampling at about one frame per second can miss very brief events. Image generation cannot render text. Amazon Nova has not been run against the live service.</div>
+      </div>
+    </div>
+  </section>
+
+  <section id="stack" aria-labelledby="stack-h">
+    <div class="wrap split">
+      <header><span class="num">§ 07</span><h2 id="stack-h">Technology</h2></header>
+      <div class="table-scroll" role="region" aria-label="Technology table, scrollable" tabindex="0">
+        <table>
+          <thead><tr><th scope="col">Layer</th><th scope="col">Technology</th></tr></thead>
+          <tbody>
+            <tr><td>Frontend</td><td>Next.js 16, React 19, TypeScript (strict), Tailwind CSS 4, Radix UI</td></tr>
+            <tr><td>Backend</td><td>Python, FastAPI, PyMongo async, durable worker over MongoDB</td></tr>
+            <tr><td>Local AI</td><td>Ollama qwen3.5:4b (vision), bge-small embeddings, RapidOCR, Whisper base.en, LCM ONNX image generation</td></tr>
+            <tr><td>Media</td><td>FFmpeg sampling, overlay, blur, mask and tracked corrections</td></tr>
+            <tr><td>Storage</td><td>MongoDB; SeaweedFS locally, Amazon S3 in AWS mode</td></tr>
+            <tr><td>Cloud (optional)</td><td>Amazon Bedrock (Nova), S3, CloudFormation template</td></tr>
+            <tr><td>Quality</td><td>pytest, Vitest, Playwright and axe, GitHub Actions, pip-audit, npm audit, gitleaks, cfn-lint</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <section id="run" aria-labelledby="run-h">
+    <div class="wrap split">
+      <header><span class="num">§ 08</span><h2 id="run-h">Run it locally</h2></header>
+      <div>
+        <p class="prose">Needs Docker and <a href="https://ollama.com/">Ollama</a>. Everything runs on your machine; no cloud account is required.</p>
+<pre tabindex="0" aria-label="Install commands"><code>git clone https://github.com/YushBytes/Amazon_Nova_Project.git
+cd Amazon_Nova_Project
+python scripts/init_local_env.py   # random secrets into .env, never printed
+ollama pull qwen3.5:4b             # the local model, about 3.4 GB
+docker compose up --build -d       # then open http://localhost:3000</code></pre>
+        <p class="prose">The full guide, configuration and test commands are in the <a href="https://github.com/YushBytes/Amazon_Nova_Project#readme">README</a>.</p>
+      </div>
+    </div>
+  </section>
+
+  <section id="live" aria-labelledby="live-h">
+    <div class="wrap split">
+      <header><span class="num">§ 09</span><h2 id="live-h">Live sessions</h2></header>
+      <div class="prose">
+        <p><span class="status">Offline between scheduled sessions</span></p>
+        <p>The full application runs on the developer's own machine with real local AI, so it is available only during scheduled sessions. A session is opened for named reviewers: access needs a one-time code sent to an invited email address, and then a NovaFlow account. Sessions use an isolated demo database and storage, and end automatically.</p>
+        <p>To request one, contact the author through <a href="https://github.com/YushBytes">GitHub</a>. Between sessions, the recording and screenshots above show the real application.</p>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <p><span class="wordmark small-mark" aria-hidden="true">NovaFlow</span></p>
+    <p>Source available on <a href="https://github.com/YushBytes/Amazon_Nova_Project">GitHub</a> for review. No licence has been adopted, so all rights are reserved.</p>
+    <p>Typefaces: Newsreader (© The Newsreader Project Authors) and IBM Plex (© IBM Corp.), both under the SIL Open Font License 1.1; licences in <a href="fonts/OFL-Newsreader.txt">fonts/</a>. Screens and recordings: the NovaFlow application, with synthetic footage made by the project.</p>
+    <p>Page built 2026-12-23. The live-session status above is maintained by hand; it is not a live health check.</p>
+  </div>
+</footer>
+</body>
+</html>
