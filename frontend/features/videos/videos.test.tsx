@@ -535,7 +535,7 @@ describe("analysis workspace", () => {
       },
     });
     expect(
-      await screen.findByText(/The result of attempt 1 is still shown below/),
+      await screen.findByText(/The result of analysis run 1 is still shown below/),
     ).toBeInTheDocument();
     expect(screen.getByText("Re-run failed")).toBeInTheDocument();
     await userEvent.click(
@@ -597,7 +597,7 @@ describe("analysis workspace", () => {
       [`GET /videos/${VID}/findings`]: findings([]),
     });
     expect(
-      await screen.findByText("Restarted automatically 1× after a worker stopped"),
+      await screen.findByText("Restarted automatically 1× after an interruption"),
     ).toBeInTheDocument();
   });
 

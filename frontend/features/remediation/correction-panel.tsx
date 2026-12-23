@@ -225,10 +225,12 @@ export function VerdictEvidence({ record }: { record: Remediation }) {
     ["Other findings in the output", String(v.other_finding_count ?? "Not recorded")],
     [
       "Policy (original → corrected)",
-      `${String(v.source_policy_version ?? "unknown")} → ${String(v.output_policy_version ?? "unknown")}`,
+      v.source_policy_version != null && v.source_policy_version === v.output_policy_version
+        ? "Same policy version for both"
+        : `${String(v.source_policy_version ?? "unknown")} → ${String(v.output_policy_version ?? "unknown")}`,
     ],
     [
-      "Analysis attempts (original → corrected)",
+      "Analysis runs (original → corrected)",
       `${String(v.source_published_attempt ?? "?")} → ${String(v.output_published_attempt ?? "?")}`,
     ],
   ];
@@ -700,7 +702,7 @@ export function CorrectionPanel({
       {current.execution_requested &&
       (current.state === "approved" || current.state === "asset_ready") ? (
         <p role="status" className="type-small text-ink-2">
-          Build requested; waiting for a worker to start it.
+          Build requested; it will start shortly.
         </p>
       ) : null}
       {current.state === "verification_failed" ? (

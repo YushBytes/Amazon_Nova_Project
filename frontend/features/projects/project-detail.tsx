@@ -200,12 +200,6 @@ export function ProjectOverview({ projectId }: { projectId: string }) {
                   ["Brand policy", <ProjectPolicySummary key="p" project={project} />],
                   ["Created", formatDateTime(project.created_at)],
                   ["Last updated", formatDateTime(project.updated_at)],
-                  [
-                    "Project ID",
-                    <span key="i" className="type-data break-all">
-                      {project.project_id}
-                    </span>,
-                  ],
                 ].map(([term, value]) => (
                   <div
                     key={String(term)}

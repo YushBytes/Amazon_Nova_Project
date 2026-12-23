@@ -33,6 +33,7 @@ export const JOB_STATE_ORDER = [
   "analyzing",
   "completed",
   "failed",
+  "cancelled",
 ] as const;
 
 function failedRow(name: string, source: string, error: ApiError): CheckRow {
@@ -56,7 +57,7 @@ function failedRow(name: string, source: string, error: ApiError): CheckRow {
 }
 
 export function liveRow(outcome: Outcome<Liveness>): CheckRow {
-  const name = "API process";
+  const name = "Application";
   const source = "/health/live";
   if (!outcome.ok) return failedRow(name, source, outcome.error);
   return {
@@ -64,9 +65,24 @@ export function liveRow(outcome: Outcome<Liveness>): CheckRow {
     source,
     tone: "success",
     label: "Responding",
-    detail: `Execution mode: ${outcome.data.mode}`,
+    detail: "Accepting requests",
   };
 }
+
+// Internal check names (and their raw details) stay out of the UI.
+const CHECK_LABELS: Record<string, string> = { configuration: "Settings", mongodb: "Database" };
+const checkLabel = (name: string) => CHECK_LABELS[name] ?? "Dependency";
+
+/** Plain-language names for job states. */
+export const JOB_STATE_LABELS: Record<string, string> = {
+  uploaded: "Uploaded",
+  queued: "Queued",
+  extracting: "Preparing",
+  analyzing: "Analysing",
+  completed: "Completed",
+  failed: "Failed",
+  cancelled: "Cancelled",
+};
 
 export function readyRow(outcome: Outcome<Readiness>): CheckRow {
   const name = "Readiness";
@@ -80,7 +96,7 @@ export function readyRow(outcome: Outcome<Readiness>): CheckRow {
       tone: "success",
       label: "Ready",
       detail:
-        checks.map((check) => `${check.name}: ${check.detail}`).join(" · ") || "No checks reported",
+        checks.map((check) => `${checkLabel(check.name)}: ok`).join(" · ") || "No checks reported",
     };
   }
   const failing = checks.filter((check) => !check.ok);
@@ -90,8 +106,8 @@ export function readyRow(outcome: Outcome<Readiness>): CheckRow {
     tone: "danger",
     label: "Not ready",
     detail:
-      failing.map((check) => `${check.name}: ${check.detail}`).join(" · ") ||
-      "The backend reported it is not ready",
+      failing.map((check) => `${checkLabel(check.name)}: not ready`).join(" · ") ||
+      "The service reported it is not ready",
   };
 }
 
@@ -106,7 +122,7 @@ export function workerRow(outcome: Outcome<WorkerHealth>): CheckRow {
       source,
       tone: "warning",
       label: "Unknown",
-      detail: `The backend reported: ${data.detail}`,
+      detail: "Job processing could not be checked right now.",
     };
   }
   const jobs = (n: number) => `${n} job${n === 1 ? "" : "s"}`;
@@ -116,7 +132,7 @@ export function workerRow(outcome: Outcome<WorkerHealth>): CheckRow {
       source,
       tone: "warning",
       label: "Degraded",
-      detail: `${jobs(data.abandoned)} abandoned (lease lapsed) · ${data.active} active`,
+      detail: `${jobs(data.abandoned)} stalled · ${data.active} active`,
     };
   }
   return {
@@ -124,7 +140,7 @@ export function workerRow(outcome: Outcome<WorkerHealth>): CheckRow {
     source,
     tone: "success",
     label: "Healthy",
-    detail: `${data.active} active · 0 abandoned`,
+    detail: `${data.active} active · none stalled`,
   };
 }
 
@@ -139,30 +155,29 @@ export function summarize(snapshot: HealthSnapshot): Summary {
   if (unreachable) {
     return {
       tone: "danger",
-      title: "Backend unreachable",
-      description:
-        "The NovaFlow API did not respond. Check that it is running and that its CORS settings allow this site.",
+      title: "Service unreachable",
+      description: "NovaFlow did not respond. Try again in a moment.",
     };
   }
   const rows = rowsFor(snapshot);
   if (rows.some((row) => row.tone === "danger")) {
     return {
       tone: "danger",
-      title: "Backend needs attention",
+      title: "Service needs attention",
       description: "At least one check failed. Details are below.",
     };
   }
   if (rows.some((row) => row.tone === "warning" || row.tone === "neutral")) {
     return {
       tone: "warning",
-      title: "Backend reachable, degraded",
-      description: "The API responds, but not every check passes.",
+      title: "Service reachable, degraded",
+      description: "NovaFlow responds, but not every check passes.",
     };
   }
   return {
     tone: "success",
     title: "All reported checks pass",
-    description: "The API, its configuration and MongoDB respond, and no job has been abandoned.",
+    description: "NovaFlow and its database respond, and no job has stalled.",
   };
 }
 
@@ -170,9 +185,14 @@ export function summarize(snapshot: HealthSnapshot): Summary {
 export function queueCounts(snapshot: HealthSnapshot): Array<[string, number]> | null {
   if (!snapshot.worker.ok || snapshot.worker.data.status === "unknown") return null;
   const counts = snapshot.worker.data.counts;
-  const known = JOB_STATE_ORDER.map((state): [string, number] => [state, counts[state] ?? 0]);
-  const extra = Object.entries(counts).filter(
-    ([state]) => !(JOB_STATE_ORDER as readonly string[]).includes(state),
-  );
+  const label = (state: string) =>
+    JOB_STATE_LABELS[state] ?? state.charAt(0).toUpperCase() + state.slice(1).replace(/_/g, " ");
+  const known = JOB_STATE_ORDER.map((state): [string, number] => [
+    label(state),
+    counts[state] ?? 0,
+  ]);
+  const extra = Object.entries(counts)
+    .filter(([state]) => !(JOB_STATE_ORDER as readonly string[]).includes(state))
+    .map(([state, n]): [string, number] => [label(state), n]);
   return [...known, ...extra];
 }

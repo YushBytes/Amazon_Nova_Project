@@ -58,7 +58,7 @@ function ProcessingPanel({ video }: { video: Video }) {
     >
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h2 id="processing-heading" className="type-h3">
-          {job.state === "queued" ? "Waiting for a worker" : "Analysis in progress"}
+          {job.state === "queued" ? "Queued for analysis" : "Analysis in progress"}
         </h2>
         <Button
           variant="secondary"
@@ -120,15 +120,13 @@ function ProcessingPanel({ video }: { video: Video }) {
           </div>
           <p className="type-data text-ink-2">
             {progress.done} of {progress.total} sampled frames analysed
-            {job.frames_reused
-              ? ` · ${job.frames_reused} reused (identical frames or an interrupted attempt)`
-              : ""}
+            {job.frames_reused ? ` · ${job.frames_reused} reused from earlier work` : ""}
           </p>
         </div>
       ) : (
         <p className="type-small text-ink-2">
           {job.state === "queued"
-            ? "The job is saved and will start when a worker picks it up."
+            ? "The analysis is saved and will start shortly."
             : "The number of frames is known once extraction finishes."}
         </p>
       )}
@@ -177,7 +175,7 @@ function OutcomeNotice({ video, readOnly }: { video: Video; readOnly: boolean })
   }
   if (job.state !== "failed" && job.state !== "cancelled") return null;
   const kept = video.result
-    ? ` The result of attempt ${video.result.attempt} is still shown below.`
+    ? ` The result of analysis run ${video.result.attempt} is still shown below.`
     : "";
   return (
     <section className="flex flex-col items-start gap-3">
@@ -401,7 +399,7 @@ function FindingsRail({
           Findings
         </h2>
         <p className="type-small text-ink-2">
-          From attempt {video.result.attempt}, {video.result.frames_analyzed} sampled frames.
+          From analysis run {video.result.attempt}, {video.result.frames_analyzed} sampled frames.
         </p>
       </div>
       <FilterChips
@@ -678,7 +676,7 @@ function Metadata({ video }: { video: Video }) {
     // Kept after completion: a recovered run is part of the result's history.
     rows.push([
       "Interruptions",
-      `Restarted automatically ${video.job.recovered_count}× after a worker stopped`,
+      `Restarted automatically ${video.job.recovered_count}× after an interruption`,
     ]);
   }
   if (result) {
@@ -703,7 +701,6 @@ function Metadata({ video }: { video: Video }) {
           "Baseline (four fixed categories)"
         ),
       ],
-      ["Prompt", result.prompt_version ?? "Not reported"],
       [
         "Sampling",
         `${result.sample_fps ?? 1} frame per second${

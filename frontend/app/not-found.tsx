@@ -13,8 +13,7 @@ export default function NotFound() {
       <p className="type-caption text-muted">404</p>
       <h1 className="type-h1">This page does not exist.</h1>
       <p className="type-body text-ink-2">
-        The address may be mistyped, or the page belongs to a part of NovaFlow that is not built
-        yet.
+        The address may be mistyped, or the page may have moved.
       </p>
       <div>
         <Button asChild>

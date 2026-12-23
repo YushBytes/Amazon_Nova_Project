@@ -11,8 +11,8 @@ test.describe("system status (mocked backend)", () => {
     await expect(page.getByText("Responding")).toBeVisible();
     // The result is also announced to screen readers through the live region.
     await expect(page.getByRole("status")).toContainText("All reported checks pass.");
-    await expect(page.getByText("Execution mode: worker").first()).toBeAttached();
-    await expect(page.getByText("completed", { exact: true })).toBeVisible();
+    await expect(page.getByText("Accepting requests").first()).toBeAttached();
+    await expect(page.getByText("Completed", { exact: true })).toBeVisible();
   });
 
   test("reports an unreachable backend and recovers when asked to check again", async ({
@@ -20,7 +20,7 @@ test.describe("system status (mocked backend)", () => {
   }) => {
     await mockBackend(page, "offline");
     await page.goto("/status");
-    await expect(page.getByText("Backend unreachable", { exact: true })).toBeVisible();
+    await expect(page.getByText("Service unreachable", { exact: true })).toBeVisible();
 
     await mockBackend(page, "healthy");
     await page.getByRole("button", { name: /check again/i }).click();
@@ -30,8 +30,8 @@ test.describe("system status (mocked backend)", () => {
   test("shows a degraded backend instead of an error page", async ({ page }) => {
     await mockBackend(page, "degraded");
     await page.goto("/status");
-    await expect(page.getByText("Backend needs attention", { exact: true })).toBeVisible();
-    await expect(page.getByText("Not ready")).toBeVisible();
+    await expect(page.getByText("Service needs attention", { exact: true })).toBeVisible();
+    await expect(page.getByText("Not ready", { exact: true })).toBeVisible();
   });
 
   test("passes automated accessibility checks", async ({ page }) => {
@@ -48,7 +48,7 @@ test.describe("system status (mocked backend)", () => {
     for (const width of [320, 640, 1024]) {
       await page.setViewportSize({ width, height: 640 });
       await page.goto("/status");
-      await expect(page.getByText("completed", { exact: true })).toBeVisible();
+      await expect(page.getByText("Completed", { exact: true })).toBeVisible();
       const overflowing = await page
         .locator("dl dt")
         .evaluateAll((terms) =>

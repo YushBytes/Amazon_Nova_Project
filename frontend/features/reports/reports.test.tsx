@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { SESSION, fakeApi, project, renderApp } from "@/test-utils/app";
 import { RequireSession } from "@/features/session/require-session";
 import { AnalyticsBody, ProjectReports, known } from "./project-reports";
-import { ReportBody } from "./report-view";
+import { ReportBody, cost } from "./report-view";
 import type { Analytics, Report } from "@/lib/api/reports";
 
 const push = vi.fn();
@@ -134,5 +134,35 @@ describe("report", () => {
       expect(push).toHaveBeenCalledWith(`/projects/${PID}/reports/rpt_0000000000000001`),
     );
     expect(api.calls.some((c) => c.method === "POST")).toBe(true);
+  });
+});
+
+describe("report cost", () => {
+  const withBasis = (...bases: string[]): Report => ({
+    ...report,
+    videos: bases.map((basis, i) => ({
+      ...(report.videos[0] as Report["videos"][number]),
+      video_id: `vid_${i}`,
+      status: "analysed",
+      cost: { basis, estimated_usd: 0 },
+    })),
+    totals: { ...report.totals, estimated_cost_usd: 0 },
+  });
+
+  it("never prices local-only analyses as an estimate", () => {
+    expect(cost(withBasis("local", "local"))).toBe(
+      "No per-call charge (local model on your hardware)",
+    );
+  });
+
+  it("says which part of a mixed total is priced", () => {
+    expect(cost(withBasis("local", "operator_prices"))).toMatch(/for Amazon Nova analyses/);
+    expect(cost(withBasis("operator_prices"))).toBe(
+      "≈ $0.0000 (estimate from operator-set prices)",
+    );
+  });
+
+  it("keeps an unknown cost unknown", () => {
+    expect(cost(report)).toMatch(/^Unknown/);
   });
 });

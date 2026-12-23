@@ -212,7 +212,8 @@ describe("project detail", () => {
     expect(
       await screen.findByRole("heading", { level: 1, name: "Spring launch" }),
     ).toBeInTheDocument();
-    expect(screen.getByText(ID)).toBeInTheDocument();
+    // The internal project id is not shown as page content.
+    expect(screen.queryByText(ID)).not.toBeInTheDocument();
     // Upgrade Phase 3 built videos: a real library, no longer a placeholder.
     expect(await screen.findByText("No videos yet")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Upload video" })).toBeInTheDocument();

@@ -136,7 +136,7 @@ describe("review workflow", () => {
     expect(screen.getByText("Chosen by the local model")).toBeInTheDocument();
     expect(screen.getByText("Chosen by the rules (fallback)")).toBeInTheDocument();
     expect(screen.getByText(/Reason given: Two findings/)).toBeInTheDocument();
-    expect(screen.getByText("Model: qwen3.5:4b@d8b0f5e9760c")).toBeInTheDocument();
+    expect(screen.getByText("Model: qwen3.5:4b")).toBeInTheDocument();
     expect(screen.getByText("1 proposal refused by validation")).toBeInTheDocument();
     expect(screen.getByText(/OLLAMA_UNREACHABLE/)).toBeInTheDocument();
   });

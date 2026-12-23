@@ -22,10 +22,8 @@ export default function AuthLayout({ children }: { children: React.ReactNode }) 
             <ViewerIllustration />
           </div>
           <dl className="type-small text-ink-2 grid grid-cols-[auto_1fr] gap-x-4 gap-y-2">
-            <dt className="type-caption text-success">Available</dt>
-            <dd>Accounts and private project workspaces.</dd>
-            <dt className="type-caption text-muted">Planned</dt>
-            <dd>Video upload and analysis (Phase 3), brand policies (Phase 4).</dd>
+            <dt className="type-caption text-success">Included</dt>
+            <dd>Private projects, video analysis, brand policies and reviewed corrections.</dd>
           </dl>
         </aside>
         <main

@@ -46,10 +46,12 @@ function snapshot(overrides: Partial<HealthSnapshot> = {}): HealthSnapshot {
 describe("rows", () => {
   it("describes a healthy backend", () => {
     expect(liveRow(ok(LIVE))).toMatchObject({ tone: "success", label: "Responding" });
+    // Raw dependency names and details never reach the UI.
+    expect(readyRow(ok(READY)).detail).not.toMatch(/mongodb|validated/i);
     expect(readyRow(ok(READY))).toMatchObject({
       tone: "success",
       label: "Ready",
-      detail: "configuration: validated at startup · mongodb: ok",
+      detail: "Settings: ok · Database: ok",
     });
     expect(workerRow(ok(WORKER_OK))).toMatchObject({ tone: "success", label: "Healthy" });
   });
@@ -65,7 +67,7 @@ describe("rows", () => {
     expect(readyRow(ok(notReady, 503))).toMatchObject({
       tone: "danger",
       label: "Not ready",
-      detail: "mongodb: timed out",
+      detail: "Database: not ready",
     });
   });
 
@@ -74,9 +76,9 @@ describe("rows", () => {
     expect(workerRow(ok(degraded, 503))).toMatchObject({
       tone: "warning",
       label: "Degraded",
-      detail: "3 jobs abandoned (lease lapsed) · 1 active",
+      detail: "3 jobs stalled · 1 active",
     });
-    expect(workerRow(ok({ ...degraded, abandoned: 1 }, 503)).detail).toMatch(/^1 job abandoned/);
+    expect(workerRow(ok({ ...degraded, abandoned: 1 }, 503)).detail).toMatch(/^1 job stalled/);
   });
 
   it("reports an unreadable job store as unknown, not healthy", () => {
@@ -108,7 +110,7 @@ describe("summarize", () => {
 
   it("says the backend is unreachable when liveness gets no response", () => {
     const s = snapshot({ live: fail("network"), ready: fail("network"), worker: fail("network") });
-    expect(summarize(s)).toMatchObject({ tone: "danger", title: "Backend unreachable" });
+    expect(summarize(s)).toMatchObject({ tone: "danger", title: "Service unreachable" });
   });
 
   it("escalates a failed check over a degraded one", () => {
@@ -124,25 +126,26 @@ describe("summarize", () => {
 
   it("treats a degraded queue as reachable but degraded", () => {
     const s = snapshot({ worker: ok({ ...WORKER_OK, status: "degraded", abandoned: 2 }, 503) });
-    expect(summarize(s)).toMatchObject({ tone: "warning", title: "Backend reachable, degraded" });
+    expect(summarize(s)).toMatchObject({ tone: "warning", title: "Service reachable, degraded" });
   });
 });
 
 describe("queueCounts", () => {
   it("lists every known state in pipeline order, defaulting absent ones to 0", () => {
     expect(queueCounts(snapshot())).toEqual([
-      ["uploaded", 0],
-      ["queued", 2],
-      ["extracting", 0],
-      ["analyzing", 0],
-      ["completed", 5],
-      ["failed", 0],
+      ["Uploaded", 0],
+      ["Queued", 2],
+      ["Preparing", 0],
+      ["Analysing", 0],
+      ["Completed", 5],
+      ["Failed", 0],
+      ["Cancelled", 0],
     ]);
   });
 
   it("keeps a state this UI does not know rather than dropping it", () => {
     const s = snapshot({ worker: ok({ ...WORKER_OK, counts: { paused: 4 } }) });
-    expect(queueCounts(s)?.at(-1)).toEqual(["paused", 4]);
+    expect(queueCounts(s)?.at(-1)).toEqual(["Paused", 4]);
   });
 
   it("returns nothing when there are no counts to show", () => {

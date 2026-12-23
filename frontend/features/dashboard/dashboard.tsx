@@ -164,11 +164,11 @@ export function Dashboard() {
 
       <section aria-label="System health" className="flex flex-col gap-4">
         <p className="type-small text-ink-2">
-          Want to see what the backend is doing?{" "}
+          Something not moving?{" "}
           <Link href="/status" className="text-ink underline underline-offset-4">
             System status
           </Link>{" "}
-          reports its live health checks.
+          shows whether NovaFlow is up right now.
         </p>
       </section>
     </div>

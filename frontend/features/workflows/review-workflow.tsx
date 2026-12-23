@@ -19,6 +19,7 @@ import {
   type WorkflowStep,
 } from "@/lib/api/workflows";
 import { useAccount, userKey } from "@/features/session/session";
+import { modelName } from "@/lib/provider";
 import { InlineError } from "@/features/projects/project-dialogs";
 
 const RUN_STATE: Record<WorkflowRun["state"], { label: string; tone: Tone }> = {
@@ -62,7 +63,7 @@ export function summarize(step: WorkflowStep): string | null {
     case "start_analysis":
       return o.started ? "Analysis queued." : String(o.reason ?? "Not started.");
     case "await_analysis":
-      return `Analysis published (attempt ${String(o.attempt)}).`;
+      return `Analysis published (run ${String(o.attempt)}).`;
     case "retrieve_guidance":
       return n(o.citations)
         ? `${n(o.citations)} guideline passage(s) cited for ${n(o.queries)} finding(s).`
@@ -141,11 +142,11 @@ function Approval({
 
 const PLANNER_INTRO = {
   rules:
-    "A fixed sequence of NovaFlow’s own tools. Anything that spends or creates records waits for your approval; each step shows what it did.",
+    "A fixed sequence of NovaFlow’s built-in review steps. Anything that spends or creates records waits for your approval; each step shows what it did.",
   local:
-    "A language model on your own hardware chooses each next step from NovaFlow’s own tools. It sees only counts and states, never text from your media or documents. Fixed rules check every choice, and anything that spends or creates records waits for your approval.",
+    "A language model on your own hardware chooses each next step from NovaFlow’s built-in review steps. It sees only counts and states, never text from your media or documents. Fixed rules check every choice, and anything that spends or creates records waits for your approval.",
   bedrock:
-    "Amazon Nova chooses each next step from NovaFlow’s own tools. It sees only counts and states, never text from your media or documents. Fixed rules check every choice, and anything that spends or creates records waits for your approval.",
+    "Amazon Nova chooses each next step from NovaFlow’s built-in review steps. It sees only counts and states, never text from your media or documents. Fixed rules check every choice, and anything that spends or creates records waits for your approval.",
 } as const;
 
 function planner(step: WorkflowStep, mode: keyof typeof PLANNER_INTRO): string | null {
@@ -180,7 +181,7 @@ function Provenance({ step, mode }: { step: WorkflowStep; mode: keyof typeof PLA
         </details>
       ) : null}
       {mode !== "rules" && step.planner_model ? (
-        <span className="type-small text-muted">Model: {step.planner_model}</span>
+        <span className="type-small text-muted">Model: {modelName(step.planner_model)}</span>
       ) : null}
     </>
   );

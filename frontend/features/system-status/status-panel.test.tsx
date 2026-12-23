@@ -56,7 +56,7 @@ describe("StatusPanel", () => {
     serve(HEALTHY);
     render(<StatusPanel />);
 
-    expect(screen.getByText("Checking the backend…")).toBeInTheDocument();
+    expect(screen.getByText("Checking NovaFlow…")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /check again/i })).toBeDisabled();
 
     expect(await screen.findByText("All reported checks pass")).toBeInTheDocument();
@@ -64,14 +64,21 @@ describe("StatusPanel", () => {
     expect(screen.getByText("Ready")).toBeInTheDocument();
     expect(screen.getByText("Healthy")).toBeInTheDocument();
     // Counts come from the response, not from the UI.
-    expect(screen.getByText("queued").nextElementSibling).toHaveTextContent("3");
+    expect(screen.getByText("Queued").nextElementSibling).toHaveTextContent("3");
   });
 
-  it("names the services it does not check, so a pass cannot be over-read", async () => {
+  it("says what it does not check, so a pass cannot be over-read", async () => {
     serve(HEALTHY);
     render(<StatusPanel />);
-    expect(await screen.findByText(/Not probed by these endpoints/)).toHaveTextContent(
-      /S3, DynamoDB and Amazon Bedrock/,
+    expect(await screen.findByText(/do not test video analysis/)).toBeInTheDocument();
+  });
+
+  it("keeps internal details (endpoint paths, API address, infrastructure names) off the page", async () => {
+    serve(HEALTHY);
+    const { container } = render(<StatusPanel />);
+    await screen.findByText("All reported checks pass");
+    expect(container).not.toHaveTextContent(
+      /\/health\/|localhost|mongodb|DynamoDB|S3|Bedrock|worker|lease|Execution mode|backend/i,
     );
   });
 
@@ -80,7 +87,7 @@ describe("StatusPanel", () => {
     const user = userEvent.setup();
     render(<StatusPanel />);
 
-    expect(await screen.findByText("Backend unreachable")).toBeInTheDocument();
+    expect(await screen.findByText("Service unreachable")).toBeInTheDocument();
     expect(screen.getAllByText("Unreachable")).toHaveLength(3);
     expect(screen.queryByText("Jobs by state")).not.toBeInTheDocument();
     const callsAfterLoad = fetchMock.mock.calls.length;
@@ -108,9 +115,9 @@ describe("StatusPanel", () => {
     });
     render(<StatusPanel />);
 
-    expect(await screen.findByText("Backend needs attention")).toBeInTheDocument();
+    expect(await screen.findByText("Service needs attention")).toBeInTheDocument();
     expect(screen.getByText("Not ready")).toBeInTheDocument();
-    expect(screen.getAllByText("mongodb: timed out").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("Database: not ready").length).toBeGreaterThan(0);
     expect(screen.getByText("Unknown")).toBeInTheDocument();
   });
 
@@ -124,7 +131,7 @@ describe("StatusPanel", () => {
     const regions = screen.getAllByRole("status");
     expect(regions).toHaveLength(1);
     const live = regions[0]!;
-    expect(live).toHaveTextContent("Checking the backend…");
+    expect(live).toHaveTextContent("Checking NovaFlow…");
 
     await waitFor(() => expect(live).toHaveTextContent("All reported checks pass"));
     expect(screen.getAllByRole("status")).toEqual([live]); // still the same, single element
@@ -138,6 +145,6 @@ describe("StatusPanel", () => {
     serve(OFFLINE);
     render(<StatusPanel />);
     const live = screen.getByRole("status");
-    await waitFor(() => expect(live).toHaveTextContent("Backend unreachable"));
+    await waitFor(() => expect(live).toHaveTextContent("Service unreachable"));
   });
 });

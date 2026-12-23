@@ -17,6 +17,18 @@ export function pct(value: number | null | undefined): string {
   return value === null || value === undefined ? "Undefined" : `${(value * 100).toFixed(1)}%`;
 }
 
+/** Who produced the findings, without internal provider or model identifiers. */
+export function analysedBy(run: { provider: string; is_test_provider: boolean }): string {
+  if (run.is_test_provider) return "Test provider (scripted, not a model)";
+  if (run.provider === "ollama") return "Local model";
+  if (run.provider === "bedrock") return "Amazon Nova";
+  return "Analysis model";
+}
+
+function seconds(value: number | null | undefined): string {
+  return value === null || value === undefined ? "Not measured" : `${value.toFixed(2)} s`;
+}
+
 export function interval(ci: number[] | null | undefined): string {
   return ci && ci.length === 2 ? `95% CI ${pct(ci[0])}–${pct(ci[1])}` : "No interval (n = 0)";
 }
@@ -69,8 +81,12 @@ function RunDetail({ runId }: { runId: string }) {
     <section aria-labelledby="run-heading" className="flex flex-col gap-8">
       <div className="flex flex-col gap-2">
         <h2 id="run-heading" className="type-h3">
-          Run {r.run_id}
+          Run of {formatDateTime(r.started_at)}
         </h2>
+        <p className="type-body text-ink-2 max-w-prose">
+          {analysedBy(r)} analysed {r.frames} frames from {r.clips} labelled synthetic clips. Each
+          finding was compared with the known objects in that frame.
+        </p>
         {r.is_test_provider ? (
           <p className="type-small border-warning text-ink-2 flex flex-wrap items-center gap-2 border-l-2 pl-3">
             <Badge tone="warning">Test provider — not Amazon Nova</Badge>
@@ -78,7 +94,6 @@ function RunDetail({ runId }: { runId: string }) {
             scripted adapter, not any model’s accuracy.
           </p>
         ) : null}
-        <p className="type-small text-ink-2 max-w-prose">{r.limitations}</p>
       </div>
 
       <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-4">
@@ -118,7 +133,6 @@ function RunDetail({ runId }: { runId: string }) {
           ["Events between samples", m.events_unsampled],
           ["Without a location", m.unlocalized],
           ["Frames analysed", r.frames],
-          ["Failed frames", r.failed_frames],
           ["Clips", r.clips],
         ].map(([term, value]) => (
           <div key={String(term)} className="border-rule border-b py-2.5 pr-3">
@@ -127,6 +141,35 @@ function RunDetail({ runId }: { runId: string }) {
           </div>
         ))}
       </dl>
+
+      <section aria-labelledby="perf-heading" className="flex flex-col gap-3">
+        <h3 id="perf-heading" className="type-h4">
+          Performance
+        </h3>
+        <dl className="border-ink grid grid-cols-1 border-t sm:grid-cols-3">
+          {[
+            ["Average time per frame", seconds(r.latency.mean_seconds)],
+            ["Slowest 5% of frames", seconds(r.latency.p95_seconds)],
+            ["Frames that failed", `${r.failed_frames} of ${r.frames}`],
+          ].map(([term, value]) => (
+            <div key={term} className="border-rule border-b py-2.5 pr-3">
+              <dt className="type-small text-muted">{term}</dt>
+              <dd className="type-data">{value}</dd>
+            </div>
+          ))}
+        </dl>
+      </section>
+
+      <section aria-labelledby="limits-heading" className="flex flex-col gap-2">
+        <h3 id="limits-heading" className="type-h4">
+          Limitations
+        </h3>
+        <p className="type-small text-ink-2 max-w-prose">{r.limitations}</p>
+        <p className="type-small text-ink-2 max-w-prose">
+          These figures describe this synthetic set only. They do not predict accuracy on your own
+          videos, so every finding still needs a person to review it.
+        </p>
+      </section>
 
       <section aria-labelledby="cat-heading" className="flex flex-col gap-3">
         <h3 id="cat-heading" className="type-h4">
@@ -138,7 +181,9 @@ function RunDetail({ runId }: { runId: string }) {
               <th className="py-2 font-normal">Category</th>
               <th className="font-normal">Precision</th>
               <th className="font-normal">Recall</th>
-              <th className="font-normal">TP / FP / FN</th>
+              <th className="font-normal">
+                <abbr title="True positives / false positives / false negatives">TP / FP / FN</abbr>
+              </th>
             </tr>
           </thead>
           <tbody>
@@ -169,7 +214,7 @@ function RunDetail({ runId }: { runId: string }) {
                 onClick={() => setOpen(open === c.clip ? null : c.clip)}
                 className="hover:bg-sunken flex w-full flex-wrap items-baseline justify-between gap-2 py-2.5 text-left"
               >
-                <span className="type-label">{c.clip}</span>
+                <span className="type-label">Clip {c.clip}</span>
                 <span className="type-data text-ink-2">
                   {c.frames} frames · TP {c.tp} · FP {c.fp} · FN {c.fn}
                   {c.events_unsampled.length
@@ -207,16 +252,16 @@ function RunDetail({ runId }: { runId: string }) {
         </ol>
       </section>
 
-      <section aria-labelledby="config-heading" className="flex flex-col gap-3">
-        <h3 id="config-heading" className="type-caption text-muted">
-          Exactly what was run
-        </h3>
-        <dl className="border-ink border-t">
+      <details className="border-ink border-t pt-3">
+        <summary className="type-label cursor-pointer">Technical details</summary>
+        <p className="type-small text-muted mt-2 max-w-prose">
+          Everything needed to reproduce this run. None of it is personal data.
+        </p>
+        <dl className="mt-3">
           {[
-            [
-              "Dataset",
-              `${r.dataset_version} (${r.split}) · sha256 ${r.dataset_sha256.slice(0, 12)}…`,
-            ],
+            ["Run ID", r.run_id],
+            ["Dataset", `${r.dataset_version} (${r.split} split)`],
+            ["Dataset SHA-256", r.dataset_sha256],
             [
               "Matching",
               `${r.matcher_version}: same category, same frame time, IoU ≥ ${r.iou_threshold}`,
@@ -224,12 +269,6 @@ function RunDetail({ runId }: { runId: string }) {
             ["Provider", `${r.provider}${r.model_id ? ` · ${r.model_id}` : ""}`],
             ["Prompt", r.prompt_version ?? "Not recorded"],
             ["Sampling", r.sampling_profile],
-            [
-              "Latency per frame",
-              r.latency.mean_seconds !== null && r.latency.mean_seconds !== undefined
-                ? `mean ${r.latency.mean_seconds.toFixed(3)} s · p95 ${(r.latency.p95_seconds ?? 0).toFixed(3)} s`
-                : "Not measured",
-            ],
             ["Provider calls", String(r.usage.provider_calls)],
             [
               "Tokens",
@@ -241,11 +280,11 @@ function RunDetail({ runId }: { runId: string }) {
           ].map(([term, value]) => (
             <div key={term} className="border-rule grid grid-cols-[9rem_1fr] gap-3 border-b py-2.5">
               <dt className="type-small text-muted">{term}</dt>
-              <dd className="type-small break-words">{value}</dd>
+              <dd className="type-data break-all">{value}</dd>
             </div>
           ))}
         </dl>
-      </section>
+      </details>
     </section>
   );
 }
@@ -263,7 +302,7 @@ export function EvaluationDashboard() {
       <WorkspaceHeader
         crumbs={[{ label: "System" }, { label: "Evaluation" }]}
         title="Evaluation"
-        description="Measured results of the analysis pipeline on a labelled, versioned synthetic dataset. Runs are started by an operator; nothing here starts one."
+        description="How accurately NovaFlow's video analysis finds known objects in a labelled synthetic test set. Runs are recorded by the NovaFlow team; this page only displays them."
       />
       {runs.isPending ? (
         <LoadingRegion label="Loading evaluation runs">
@@ -279,7 +318,7 @@ export function EvaluationDashboard() {
       ) : runs.data.items.length === 0 ? (
         <EmptyState
           title="No evaluation runs yet"
-          description="An operator runs `python evaluation.py --split test` to create one."
+          description="No accuracy measurements have been recorded for this installation."
         />
       ) : (
         <div className="flex flex-col gap-10">
@@ -302,9 +341,9 @@ export function EvaluationDashboard() {
                     <span className="flex flex-wrap items-center gap-2">
                       <span className="type-label">{formatDateTime(run.started_at)}</span>
                       <span className="type-small text-muted">
-                        {run.dataset_version} · {run.split} · {run.frames} frames
+                        {analysedBy(run)} · {run.frames} frames
                       </span>
-                      {run.is_test_provider ? <Badge tone="warning">Test provider</Badge> : null}
+                      {run.is_test_provider ? <Badge tone="warning">Not a model</Badge> : null}
                     </span>
                     <span className="type-data text-ink-2">
                       P {pct(run.precision)} · R {pct(run.recall)} · F1 {pct(run.f1)}

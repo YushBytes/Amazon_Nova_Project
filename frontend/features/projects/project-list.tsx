@@ -261,7 +261,7 @@ function ProjectResults({
         ) : (
           <EmptyState
             title="No projects yet"
-            description="Create a project to start a workspace. Video analysis will attach to projects when it is built."
+            description="Create a project to start a workspace, then upload a video to it for analysis."
             action={<Button onClick={onCreate}>Create your first project</Button>}
           />
         )

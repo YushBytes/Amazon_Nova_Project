@@ -23,8 +23,8 @@ test("the status page reads the real backend's health endpoints", async ({ page 
   await expect(page.getByText("All reported checks pass", { exact: true })).toBeVisible({
     timeout: 15_000,
   });
-  await expect(page.getByText("mongodb: ok").first()).toBeAttached();
-  await expect(page.getByText(/^Execution mode: /).first()).toBeAttached();
+  await expect(page.getByText(/Database: ok/).first()).toBeAttached();
+  await expect(page.getByText("Accepting requests").first()).toBeAttached();
 
   // Every answer came from the real server, one GET per endpoint.
   expect(seen.map((r) => r.path).sort()).toEqual([

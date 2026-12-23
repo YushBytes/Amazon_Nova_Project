@@ -66,7 +66,7 @@ test("upload, follow real processing, inspect evidence, and recover state on rel
   // Real backend state as it moves; the test provider is labelled on arrival.
   await waitForStatus(page, "Analysed");
   await expect(page.getByText("Test provider — not Amazon Nova")).toBeVisible();
-  await expect(page.getByText(/From attempt 1, 4 sampled frames/)).toBeVisible();
+  await expect(page.getByText(/From analysis run 1, 4 sampled frames/)).toBeVisible();
   await snap(page, "05-completed-workspace");
 
   // Jump to evidence: the player seeks to the finding and the region appears
@@ -177,7 +177,7 @@ test("a failed analysis recovers through the real retry operation", async ({ pag
   await page.getByRole("button", { name: /Retry analysis \(attempt 2 of 3\)/ }).click();
   await snap(page, "10-retry-state");
   await waitForStatus(page, "Analysed");
-  await expect(page.getByText(/From attempt 2/)).toBeVisible();
+  await expect(page.getByText(/From analysis run 2/)).toBeVisible();
 });
 
 test("a killed worker's job is recovered by a new worker process", async ({ page }) => {
@@ -196,8 +196,8 @@ test("a killed worker's job is recovered by a new worker process", async ({ page
   worker = startWorker({ delayMs: 50 });
   await waitForStatus(page, "Analysed");
   // The recovery stays on the record after completion, not only mid-run.
-  await expect(page.getByText("Restarted automatically 1× after a worker stopped")).toBeVisible();
-  await expect(page.getByText(/From attempt 2/)).toBeVisible();
+  await expect(page.getByText("Restarted automatically 1× after an interruption")).toBeVisible();
+  await expect(page.getByText(/From analysis run 2/)).toBeVisible();
   await expect(page.getByText(/frames reused/)).toBeVisible();
 });
 
@@ -534,7 +534,7 @@ test("upgrade Phase 8: correct a finding with an approved mask and play the new 
   await expect(correction.getByText(/analysed in its own right/)).toBeVisible({ timeout: 90_000 });
   const evidence = correction.getByRole("region", { name: "Verification evidence" });
   await expect(evidence.getByText(/still detected/)).toBeVisible();
-  await expect(evidence.getByText(/baseline-policy-v1 → baseline-policy-v1/)).toBeVisible();
+  await expect(evidence.getByText("Same policy version for both")).toBeVisible();
   await expect(correction.getByText(/do not inpaint/)).toBeVisible();
   await snap(page, "p8-02-output");
   const axe = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag22aa"]).analyze();
@@ -551,7 +551,8 @@ test("upgrade Phase 9: a reproducible evaluation run appears with honest metrics
   await page.getByRole("link", { name: "Evaluation" }).click();
   await expect(page.getByRole("heading", { level: 1, name: "Evaluation" })).toBeVisible();
   await expect(page.getByText(/measure the evaluation harness/)).toBeVisible();
-  await expect(page.getByText(/sha256/)).toBeVisible();
+  await page.getByText("Technical details").click();
+  await expect(page.getByText("Dataset SHA-256")).toBeVisible();
   await expect(page.getByText(/IoU ≥ 0.3/)).toBeVisible();
   await snap(page, "p9-01-evaluation");
   const axe = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag22aa"]).analyze();
@@ -569,7 +570,7 @@ test("upgrade Phase 10: generate a report, download its CSV and read analytics",
   await page.getByRole("button", { name: "Generate report" }).click();
   await expect(page).toHaveURL(/\/reports\/rpt_[0-9a-f]{16}$/);
   await expect(page.getByText(/not a legal or regulatory certification/)).toBeVisible();
-  await expect(page.getByRole("cell", { name: /Analysed \(attempt 1\)/ })).toBeVisible();
+  await expect(page.getByRole("cell", { name: /Analysed \(run 1\)/ })).toBeVisible();
   await snap(page, "p10-01-report");
 
   const download = page.waitForEvent("download");

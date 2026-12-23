@@ -209,8 +209,8 @@ export function SignUpForm() {
         <p className="type-caption text-muted">§ Create an account</p>
         <h1 className="type-h1">Start a workspace.</h1>
         <p className="type-body text-ink-2">
-          Projects are available now. Video analysis arrives in a later phase and is marked as such
-          wherever it appears.
+          Create private projects, check videos against your brand policies and review every finding
+          before anything changes.
         </p>
       </header>
       <form ref={form} noValidate onSubmit={onSubmit} className="flex flex-col gap-5">

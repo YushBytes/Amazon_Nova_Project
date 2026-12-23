@@ -18,6 +18,9 @@ import { formatDateTime } from "@/features/projects/format";
 import { signInHref } from "@/lib/navigation/safe-next";
 import { useAccount, useSignOut, useStartSession, userKey } from "@/features/session/session";
 
+// Stored role keys are internal; show a plain label.
+const ROLE_LABELS: Record<string, string> = { client: "Member", agent: "Reviewer" };
+
 function Alert({ message }: { message: string | null }) {
   return (
     <div role="alert">
@@ -99,7 +102,7 @@ export function AccountSettings() {
                 {detail.data.email ?? "None (legacy username account)"}
               </dd>
               <dt className="type-small text-muted">Role</dt>
-              <dd className="type-body">{detail.data.role}</dd>
+              <dd className="type-body">{ROLE_LABELS[detail.data.role] ?? "Member"}</dd>
               {detail.data.created_at ? (
                 <>
                   <dt className="type-small text-muted">Member since</dt>

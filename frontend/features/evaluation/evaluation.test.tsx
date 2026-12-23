@@ -130,6 +130,14 @@ describe("evaluation dashboard", () => {
     await userEvent.click(screen.getByRole("button", { name: /c07/ }));
     expect(screen.getByText("1.00 s · competitor branding")).toBeInTheDocument();
     expect(screen.getByText(/1 between samples/)).toBeInTheDocument();
+    // Identifiers live in a collapsed technical-details section, not the main view.
+    expect(screen.getByRole("heading", { name: /^Run of / })).toBeInTheDocument();
+    const details = screen.getByText("Technical details").closest("details");
+    expect(details).not.toHaveAttribute("open");
+    expect(within(details as HTMLElement).getByText(run.run_id)).toBeInTheDocument();
+    expect(within(details as HTMLElement).getByText(run.dataset_sha256)).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Limitations" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Performance" })).toBeInTheDocument();
   });
 
   it("says when there are no runs", async () => {
@@ -173,6 +181,6 @@ describe("verdict evidence", () => {
     );
     expect(screen.getByText("The targeted thing is still detected.")).toBeInTheDocument();
     expect(screen.getByText("1.0 s, 2.0 s")).toBeInTheDocument();
-    expect(screen.getByText("p@v1 → p@v1")).toBeInTheDocument();
+    expect(screen.getByText("Same policy version for both")).toBeInTheDocument();
   });
 });

@@ -13,12 +13,19 @@ import { downloadReportCsv, getReport, type Report } from "@/lib/api/reports";
 import { formatDateTime } from "@/features/projects/format";
 import { InlineError } from "@/features/projects/project-dialogs";
 import { useAccount, userKey } from "@/features/session/session";
+import { modelName } from "@/lib/provider";
 import { BarTable, known } from "./project-reports";
 
-function cost(r: Report): string {
+export function cost(r: Report): string {
   const c = r.totals.estimated_cost_usd;
-  return c === null || c === undefined
-    ? "Unknown (prices not set, or a result did not report tokens)"
+  if (c === null || c === undefined)
+    return "Unknown (prices not set, or a result did not report tokens)";
+  const analysed = r.videos.filter((v) => v.status === "analysed");
+  // Local analyses are free; never present them as a priced estimate.
+  if (analysed.length && analysed.every((v) => v.cost.basis === "local"))
+    return "No per-call charge (local model on your hardware)";
+  return analysed.some((v) => v.cost.basis === "local")
+    ? `≈ $${c.toFixed(4)} for Amazon Nova analyses (estimate from operator-set prices); local analyses have no per-call charge`
     : `≈ $${c.toFixed(4)} (estimate from operator-set prices)`;
 }
 
@@ -108,14 +115,16 @@ export function ReportBody({ report: r }: { report: Report }) {
                   </th>
                   <td className="pr-3">
                     {v.status === "analysed"
-                      ? `Analysed (attempt ${v.published_attempt})`
+                      ? `Analysed (run ${v.published_attempt})`
                       : `Not analysed (${v.status})`}
                   </td>
                   <td className="pr-3">
                     {v.is_test_provider ? (
                       <Badge tone="warning">Test provider</Badge>
+                    ) : v.model_id ? (
+                      modelName(v.model_id)
                     ) : (
-                      (v.model_id ?? "—")
+                      "—"
                     )}
                   </td>
                   <td className="pr-3">{v.policy_name ?? (v.policy_version ? "Baseline" : "—")}</td>
@@ -136,7 +145,7 @@ export function ReportBody({ report: r }: { report: Report }) {
         ) : null}
       </section>
       <p className="type-small text-muted">
-        Report {r.report_id} · {r.schema_version} · content SHA-256{" "}
+        Report {r.report_id} · content SHA-256{" "}
         <span className="type-data break-all">{r.content_sha256}</span>
       </p>
     </article>
