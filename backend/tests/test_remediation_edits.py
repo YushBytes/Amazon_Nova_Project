@@ -210,6 +210,21 @@ def test_the_preview_applies_the_same_correction_to_the_analysed_frame(clip, cli
 def test_blur_radius_stays_valid_for_tiny_regions():
     assert reconstruction.blur_radius(reconstruction.PixelRegion(0, 0, 8, 8)) == 3
     assert reconstruction.blur_radius(reconstruction.PixelRegion(0, 0, 400, 300)) == 20
+    # 4:2:0 chroma is half size, so its radius must be bounded separately.
+    assert reconstruction.chroma_blur_radius(reconstruction.PixelRegion(0, 0, 218, 64)) == 15
+    assert reconstruction.chroma_blur_radius(reconstruction.PixelRegion(0, 0, 400, 300)) == 20
+
+
+def test_a_thin_region_blurs_with_the_real_binary(clip, tmp_path):
+    """Regression (found in the browser): a 218x64 px region failed every build
+    with 'Invalid chroma_param radius value 20'."""
+    source = tmp_path / "source.mp4"
+    source.write_bytes(clip)
+    result = reconstruction.reconstruct(
+        source_path=str(source), asset_path=None, bounding_box=[410, 530, 590, 870],
+        timestamp_seconds=0.0, output_path=str(tmp_path / "out.mp4"), method="blur",
+        window=(0.0, 4.0))
+    assert (tmp_path / "out.mp4").stat().st_size > 0 and result is not None
 
 
 

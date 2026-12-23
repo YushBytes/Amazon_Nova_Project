@@ -504,6 +504,12 @@ def blur_radius(region: PixelRegion) -> int:
     return max(1, min(20, min(region.width, region.height) // 2 - 1))
 
 
+def chroma_blur_radius(region: PixelRegion) -> int:
+    """The same bound on the chroma planes, which 4:2:0 video halves in each
+    direction: without it a thin region (e.g. 64 px tall) fails to build."""
+    return max(1, min(blur_radius(region), (min(region.width, region.height) // 2) // 2 - 1))
+
+
 def apply_region(video, region: PixelRegion, method: str, *, asset=None, enable: str | None = None,
                  path: tuple[str, str] | None = None):
     """The one filter graph for a correction, shared by the video pass and the
@@ -533,7 +539,8 @@ def apply_region(video, region: PixelRegion, method: str, *, asset=None, enable:
     if method == "blur":
         split = video.split()
         patch = (split[1].filter("crop", region.width, region.height, x, y)
-                 .filter("boxblur", luma_radius=blur_radius(region), luma_power=2))
+                 .filter("boxblur", luma_radius=blur_radius(region), luma_power=2,
+                         chroma_radius=chroma_blur_radius(region), chroma_power=2))
         return ffmpeg.overlay(split[0], patch, x=x, y=y, **extra)
     if asset is None:
         raise ReconstructionError("An overlay needs a replacement image.")
