@@ -133,6 +133,16 @@ class PolicyRuleView(BaseModel):
     value: float | str | None = None
     phrases: list[str] | None = None
     phrase_mode: Literal["prohibited", "required"] | None = None
+    allowed_phrases: list[str] | None = None
+
+
+class TextMatchView(BaseModel):
+    """A recognised on-screen line that contains a rule's listed text (ADR 0030)."""
+    phrase: str
+    text: str
+    first_seen: float | None = None
+    last_seen: float | None = None
+    frame_number: int | None = None
 
 
 class CitationView(BaseModel):
@@ -155,6 +165,9 @@ class RuleCheckView(BaseModel):
     status: Literal["findings", "no_findings", "observed", "not_observed",
                     "passed", "failed", "not_checked"]
     detail: str
+    # Visual rules with listed text (ADR 0030): what decided the outcome.
+    checked_by: Literal["recognised_text", "model"] | None = None
+    text_matches: list[TextMatchView] = []
     # Guideline passages supporting the rule, if the project has any that
     # clear the relevance threshold. Empty is "no supporting passage".
     evidence: list[CitationView] = []
@@ -341,6 +354,73 @@ class FindingView(BaseModel):
     frame_width: int | None = None
     frame_height: int | None = None
     frame_url: str | None = None
+
+
+class IssueEvidenceView(BaseModel):
+    frame_number: int
+    detection_index: int | None = None
+    timestamp: float
+    bounding_box: list[float] | None = None
+
+
+class IssueFindingRef(BaseModel):
+    frame_number: int
+    detection_index: int
+    timestamp: float
+
+
+class IssueCorrectionView(BaseModel):
+    """The newest live correction of any finding in the issue, if one exists."""
+    remediation_id: str
+    state: str
+    stage: str
+    is_compliance_claim: bool
+
+
+class IssueView(BaseModel):
+    """One reviewable issue (ADR 0030): consolidated findings or a rule outcome.
+
+    `certainty` is qualitative and names its basis; nothing here is a
+    probability, and no issue is a legal finding of non-compliance.
+    """
+    issue_id: str
+    source: Literal["visual", "missing", "file", "audio", "text"]
+    title: str
+    rule_id: str | None = None
+    rule_title: str | None = None
+    category_key: str | None = None
+    start: float | None = None
+    end: float | None = None
+    time_label: str
+    severity: Literal["high", "medium", "low"] | None = None
+    observed: str
+    why_it_matters: str
+    certainty: Literal["text_confirmed", "close_up_confirmed", "needs_confirmation",
+                       "allowed_name_read", "measured", "transcript"]
+    certainty_basis: str
+    recommended_action: str
+    needs_review: bool
+    evidence: IssueEvidenceView | None = None
+    findings: list[IssueFindingRef] = []
+    correction: IssueCorrectionView | None = None
+    frame_url: str | None = None
+
+
+class IssueCounts(BaseModel):
+    high: int
+    medium: int
+    low: int
+
+
+class IssueList(BaseModel):
+    video_id: str
+    published: bool
+    attempt: int | None = None
+    is_test_provider: bool = False
+    issues: list[IssueView] = []
+    set_aside: list[IssueView] = []
+    counts: IssueCounts = IssueCounts(high=0, medium=0, low=0)
+    finding_count: int = 0
 
 
 class FindingPage(BaseModel):
@@ -869,6 +949,66 @@ async def list_findings(
         is_test_provider=provider == "fixture", items=items,
         next_cursor=next_cursor, frames_in_page=len(rows),
     )
+
+
+# Live correction states, newest first wins; finished-but-dead records are not shown.
+_DEAD_CORRECTIONS = {"superseded", "rejected", "cancelled"}
+
+
+@router.get("/videos/{video_id}/issues", response_model=IssueList, responses=_ERRORS)
+async def list_issues(video_id: str, user: dict = Depends(get_current_user)):
+    """The published analysis as reviewable issues (ADR 0030).
+
+    Derived at read time from the stored frames and rule outcomes, so every
+    existing result gets it and nothing is persisted twice.
+    """
+    import issues as issue_model
+    import remediation_repo
+
+    record = await _owned_video(video_id, user)
+    published = record.get("published_attempt")
+    if published is None:
+        return IssueList(video_id=video_id, published=False)
+    attempt = int(published)
+    provider = (record.get("published") or {}).get("provider")
+    try:
+        rows, cursor = [], None
+        while True:
+            page, cursor = await frame_store.list_frames(
+                video_id, user["sub"], attempt, after_frame=cursor, limit=FINDING_PAGE_FRAMES)
+            rows += [r for r in page if r.get("status") == frame_store.STATUS_AUDITED]
+            if cursor is None:
+                break
+        corrections = await remediation_repo.list_for_video(video_id, user["sub"])
+    except PyMongoError:
+        logger.exception("Issues read failed")
+        raise _unavailable()
+    built = issue_model.build(rows, (record.get("published") or {}).get("policy"))
+    latest: dict[tuple[int, int], dict] = {}
+    for rec in corrections:  # newest first
+        key = (rec.get("frame_number"), rec.get("detection_index"))
+        if str(rec.get("state")) not in _DEAD_CORRECTIONS and key not in latest:
+            latest[key] = remediation_repo.view(rec)
+    token = create_media_token(user["sub"], video_id, user["sid"])
+
+    def view(item: dict) -> IssueView:
+        found = [latest[(f["frame_number"], f["detection_index"])] for f in item["findings"]
+                 if (f["frame_number"], f["detection_index"]) in latest]
+        correction = None
+        if found:
+            c = found[0]
+            correction = IssueCorrectionView(remediation_id=c["remediation_id"], state=c["state"],
+                                             stage=c["stage"],
+                                             is_compliance_claim=bool(c["is_compliance_claim"]))
+        evidence = item.get("evidence")
+        return IssueView(**{k: v for k, v in item.items() if k != "correction"},
+                         correction=correction,
+                         frame_url=_frame_url(video_id, evidence["frame_number"], token) if evidence else None)
+
+    return IssueList(
+        video_id=video_id, published=True, attempt=attempt, is_test_provider=provider == "fixture",
+        issues=[view(i) for i in built["issues"]], set_aside=[view(i) for i in built["set_aside"]],
+        counts=IssueCounts(**built["counts"]), finding_count=built["finding_count"])
 
 
 @router.get("/videos/{video_id}/frames/{frame_number}/image",

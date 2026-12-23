@@ -88,6 +88,7 @@ export const resultPolicySchema = z.object({
       value: opt(z.union([z.number(), z.string()])),
       phrases: opt(z.array(z.string())),
       phrase_mode: opt(z.enum(["prohibited", "required"])),
+      allowed_phrases: opt(z.array(z.string())),
     }),
   ),
   rule_checks: z.array(
@@ -104,6 +105,18 @@ export const resultPolicySchema = z.object({
         "not_checked",
       ]),
       detail: z.string(),
+      checked_by: opt(z.enum(["recognised_text", "model"])),
+      text_matches: z.optional(
+        z.array(
+          z.object({
+            phrase: z.string(),
+            text: z.string(),
+            first_seen: opt(z.number()),
+            last_seen: opt(z.number()),
+            frame_number: opt(z.int()),
+          }),
+        ),
+      ),
       evidence: z.optional(
         z.array(
           z.object({
@@ -269,6 +282,66 @@ export const findingPageSchema = z.object({
   frames_in_page: z.optional(count),
 });
 
+const issueSchema = z.object({
+  issue_id: z.string(),
+  source: z.enum(["visual", "missing", "file", "audio", "text"]),
+  title: z.string(),
+  rule_id: opt(z.string()),
+  rule_title: opt(z.string()),
+  category_key: opt(z.string()),
+  start: opt(z.number()),
+  end: opt(z.number()),
+  time_label: z.string(),
+  severity: opt(z.enum(["high", "medium", "low"])),
+  observed: z.string(),
+  why_it_matters: z.string(),
+  certainty: z.enum([
+    "text_confirmed",
+    "close_up_confirmed",
+    "needs_confirmation",
+    "allowed_name_read",
+    "measured",
+    "transcript",
+  ]),
+  certainty_basis: z.string(),
+  recommended_action: z.string(),
+  needs_review: z.boolean(),
+  evidence: opt(
+    z.object({
+      frame_number: z.int(),
+      detection_index: opt(z.int()),
+      timestamp: z.number(),
+      bounding_box: opt(z.array(z.number())),
+    }),
+  ),
+  findings: z.optional(
+    z.array(z.object({ frame_number: z.int(), detection_index: z.int(), timestamp: z.number() })),
+  ),
+  correction: opt(
+    z.object({
+      remediation_id: z.string(),
+      state: z.string(),
+      stage: z.string(),
+      is_compliance_claim: z.boolean(),
+    }),
+  ),
+  frame_url: opt(z.string()),
+});
+
+export const issueListSchema = z.object({
+  video_id: z.string(),
+  published: z.boolean(),
+  attempt: opt(z.int()),
+  is_test_provider: z.optional(z.boolean()),
+  issues: z.optional(z.array(issueSchema)),
+  set_aside: z.optional(z.array(issueSchema)),
+  counts: z.optional(z.object({ high: count, medium: count, low: count })),
+  finding_count: z.optional(count),
+});
+
+export type Issue = z.infer<typeof issueSchema>;
+export type IssueList = z.infer<typeof issueListSchema>;
+
 export type Video = z.infer<typeof videoSchema>;
 export type VideoPage = z.infer<typeof videoPageSchema>;
 export type JobView = z.infer<typeof jobViewSchema>;
@@ -287,6 +360,7 @@ export type _Checks = [
   Expect<Equals<UploadStarted, Api.UploadStarted>>,
   Expect<Equals<UploadCompleted, Api.UploadCompleted>>,
   Expect<Equals<FindingPage, Api.FindingPage>>,
+  Expect<Equals<IssueList, Api.IssueList>>,
 ];
 
 /** Mirrors the server's defaults; the server enforces its own, authoritative values. */
@@ -357,6 +431,12 @@ export function analysisAction(videoId: string, action: AnalysisAction) {
 export interface FindingFilters {
   categories: readonly string[];
   severities: readonly string[];
+}
+
+export function listIssues(videoId: string, signal?: AbortSignal) {
+  return request(`/videos/${enc(videoId)}/issues`, { schema: issueListSchema, signal }).then(
+    (r) => r.data,
+  );
 }
 
 export function listFindings(

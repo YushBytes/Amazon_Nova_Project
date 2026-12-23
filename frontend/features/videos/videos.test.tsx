@@ -665,3 +665,111 @@ describe("earlier uploads", () => {
     await waitFor(() => expect(screen.queryByText("Earlier uploads")).not.toBeInTheDocument());
   });
 });
+
+function issue(over: Record<string, unknown> = {}) {
+  return {
+    issue_id: "iss_000000000001",
+    source: "visual",
+    title: "Possible competitor branding",
+    rule_id: null,
+    rule_title: null,
+    category_key: "competitor_branding",
+    start: 1,
+    end: 2,
+    time_label: "0:01–0:02",
+    severity: "high",
+    observed: "A rival mark in the upper right.",
+    why_it_matters: "Flagged by the baseline check for competitor branding.",
+    certainty: "needs_confirmation",
+    certainty_basis: "Model judgment only. A person should confirm it.",
+    recommended_action: "Review the highlighted region.",
+    needs_review: true,
+    evidence: { frame_number: 1, detection_index: 0, timestamp: 1, bounding_box: [1, 2, 3, 4] },
+    findings: [
+      { frame_number: 1, detection_index: 0, timestamp: 1 },
+      { frame_number: 2, detection_index: 0, timestamp: 2 },
+    ],
+    correction: null,
+    frame_url: null,
+    ...over,
+  };
+}
+
+function issueList(issues: unknown[], over: Record<string, unknown> = {}) {
+  return {
+    status: 200,
+    body: {
+      video_id: VID,
+      published: true,
+      attempt: 1,
+      is_test_provider: false,
+      issues,
+      set_aside: [],
+      counts: { high: issues.length, medium: 0, low: 0 },
+      finding_count: 2,
+      ...over,
+    },
+  };
+}
+
+describe("issues (ADR 0030)", () => {
+  it("summarises first, then explains each issue in plain words", async () => {
+    workspace({
+      [`GET /videos/${VID}`]: { status: 200, body: video() },
+      [`GET /videos/${VID}/findings`]: findings([
+        finding(),
+        finding({ finding_id: "1:2:0", frame_number: 2, timestamp: 2 }),
+      ]),
+      [`GET /videos/${VID}/issues`]: issueList([issue()]),
+    });
+    expect(await screen.findByRole("heading", { name: "1 issue to review" })).toBeInTheDocument();
+    expect(screen.getByText(/1 high\s+severity/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: /0:01–0:02.*Possible competitor/ }));
+    for (const term of ["What was detected", "Why it matters", "How certain", "Recommended action"])
+      expect(screen.getByText(term)).toBeInTheDocument();
+    expect(screen.getByText("Human confirmation required")).toBeInTheDocument();
+    expect(screen.getByText("Not corrected")).toBeInTheDocument();
+    // The evidence finding opens with the issue, so its correction panel is reachable.
+    expect(
+      screen.getByText("The frame sampled at 0:01 and sent to the model."),
+    ).toBeInTheDocument();
+  });
+
+  it("only a verified correction is described as resolving the issue", async () => {
+    workspace({
+      [`GET /videos/${VID}`]: { status: 200, body: video() },
+      [`GET /videos/${VID}/findings`]: findings([finding()]),
+      [`GET /videos/${VID}/issues`]: issueList([
+        issue({
+          correction: {
+            remediation_id: "rem_1",
+            state: "applied",
+            stage: "Corrected video built; not yet verified",
+            is_compliance_claim: false,
+          },
+        }),
+      ]),
+    });
+    await userEvent.click(await screen.findByRole("button", { name: /Possible competitor/ }));
+    expect(screen.getByText("Corrected video built; not yet verified")).toBeInTheDocument();
+    expect(document.body.textContent).not.toMatch(/Correction verified/);
+  });
+
+  it("keeps set-aside issues visible, and an empty result is never called proof", async () => {
+    workspace({
+      [`GET /videos/${VID}`]: { status: 200, body: video() },
+      [`GET /videos/${VID}/findings`]: findings([finding()]),
+      [`GET /videos/${VID}/issues`]: issueList([], {
+        set_aside: [issue({ certainty: "allowed_name_read" })],
+        counts: { high: 0, medium: 0, low: 0 },
+      }),
+    });
+    expect(
+      await screen.findByRole("heading", { name: "No issues detected in the sampled frames" }),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Set aside for a check (1)")).toBeInTheDocument();
+    expect(
+      screen.getAllByText(/not proof that none exist|This is not a guarantee/).length,
+    ).toBeGreaterThan(0);
+  });
+});

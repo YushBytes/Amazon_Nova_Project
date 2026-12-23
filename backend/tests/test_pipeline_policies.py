@@ -219,3 +219,29 @@ def test_a_retrieval_failure_never_fails_a_complete_analysis(clip, fake_db, monk
     policy = anyio.run(video_repo.get_video, vid)["published"]["policy"]
     assert policy["guidance_unavailable"] is True
     assert all("evidence" not in c for c in policy["rule_checks"])
+
+
+def test_issues_consolidate_the_published_findings_for_the_owner_only(clip, fake_db):
+    """ADR 0030: one issue per object and time range, the rule's own words as the
+    reason, the failed file rule as its own issue, and 404 for another account."""
+    from fastapi.testclient import TestClient
+
+    import app as app_module
+    from conftest import session_headers
+
+    _, _, v1, vid = _setup(clip, fake_db)
+    anyio.run(pipeline.submit, vid)
+    _run(vid)
+    client = TestClient(app_module.app, raise_server_exceptions=False)
+    alice = session_headers(fake_db, OWNER)
+    body = client.get(f"/videos/{vid}/issues", headers=alice).json()
+    findings = client.get(f"/videos/{vid}/findings", headers=alice).json()["items"]
+    visual = [i for i in body["issues"] if i["source"] == "visual"]
+    assert visual and len(visual) <= len(findings)         # never more issues than findings
+    assert sum(len(i["findings"]) for i in visual) == len(findings)  # nothing dropped
+    assert visual[0]["why_it_matters"].startswith("Your rule “No rival logos”")
+    assert visual[0]["frame_url"] and visual[0]["needs_review"]
+    assert any(i["source"] == "file" and i["certainty"] == "measured" for i in body["issues"])
+    mallory = session_headers(fake_db, "mallory")
+    assert client.get(f"/videos/{vid}/issues", headers=mallory).status_code == 404
+    assert client.get(f"/videos/{vid}/issues").status_code == 401

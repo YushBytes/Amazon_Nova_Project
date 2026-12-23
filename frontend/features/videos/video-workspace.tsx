@@ -10,7 +10,7 @@ import { LoadingRegion, Skeleton } from "@/components/ui/skeleton";
 import { EmptyState, ErrorState } from "@/components/ui/states";
 import { StatusIndicator } from "@/components/ui/status-indicator";
 import { ApiError, describeError } from "@/lib/api/client";
-import type { Finding, ResultPolicy, Video } from "@/lib/api/videos";
+import type { Finding, Issue, ResultPolicy, Video } from "@/lib/api/videos";
 import { KIND_LABELS, STATUS_LABELS } from "@/features/policies/labels";
 import { CitationQuote } from "@/features/knowledge/knowledge";
 import { ReviewWorkflow } from "@/features/workflows/review-workflow";
@@ -32,7 +32,8 @@ import {
   measuredProgress,
   severityLabel,
 } from "./format";
-import { isWorking, useAnalysisAction, useFindings, useVideo } from "./queries";
+import { isWorking, useAnalysisAction, useFindings, useIssues, useVideo } from "./queries";
+import { AnalysisSummary, IssuesRail } from "./issues";
 import { providerLabel } from "@/lib/provider";
 
 const STAGES = [
@@ -652,11 +653,13 @@ function Metadata({ video }: { video: Video }) {
   const media = video.media;
   const result = video.result;
   const usage = result?.usage;
+  const technical: Array<[string, React.ReactNode]> = [
+    ["Frame rate", media?.frame_rate ? `${media.frame_rate.toFixed(2)} fps` : "Not reported"],
+    ["Codec", media?.codec ?? "Not reported"],
+  ];
   const rows: Array<[string, React.ReactNode]> = [
     ["Duration", media ? formatTimecode(media.duration_seconds) : "Not known until probed"],
     ["Dimensions", media ? `${media.width} × ${media.height}` : "Not known until probed"],
-    ["Frame rate", media?.frame_rate ? `${media.frame_rate.toFixed(2)} fps` : "Not reported"],
-    ["Codec", media?.codec ?? "Not reported"],
     [
       "Audio",
       media
@@ -707,6 +710,8 @@ function Metadata({ video }: { video: Video }) {
           result.sampling?.profile === "adaptive" ? " plus scene changes" : ""
         }${result.frames_truncated ? " (capped)" : ""}`,
       ],
+    );
+    technical.push(
       [
         "Model calls",
         usage
@@ -744,6 +749,20 @@ function Metadata({ video }: { video: Video }) {
           </div>
         ))}
       </dl>
+      <details>
+        <summary className="type-small text-ink-2 cursor-pointer">Technical details</summary>
+        <dl className="mt-2">
+          {technical.map(([term, value]) => (
+            <div
+              key={term}
+              className="border-rule grid grid-cols-[7.5rem_1fr] gap-3 border-b py-2.5"
+            >
+              <dt className="type-small text-muted">{term}</dt>
+              <dd className="type-small min-w-0 break-words">{value}</dd>
+            </div>
+          ))}
+        </dl>
+      </details>
     </section>
   );
 }
@@ -762,6 +781,8 @@ export function VideoWorkspace({ projectId, videoId }: { projectId: string; vide
   const [severities, setSeverities] = useState<string[]>([]);
   const filters = useMemo(() => ({ categories, severities }), [categories, severities]);
   const findings = useFindings(videoId, filters, Boolean(query.data?.result));
+  const issuesQuery = useIssues(videoId, Boolean(query.data?.result));
+  const [selectedIssue, setSelectedIssue] = useState<string | null>(null);
   const items = useMemo(() => findings.data?.pages.flatMap((p) => p.items) ?? [], [findings.data]);
   const crumbs = [
     { label: "Projects", href: "/projects" },
@@ -824,6 +845,21 @@ export function VideoWorkspace({ projectId, videoId }: { projectId: string; vide
     setSelected(finding);
     seek(finding.timestamp);
   };
+  // Opening an issue shows its evidence finding (and its correction panel).
+  const selectIssue = (issue: Issue) => {
+    const open = selectedIssue !== issue.issue_id;
+    setSelectedIssue(open ? issue.issue_id : null);
+    if (!open) return;
+    const ev = issue.evidence;
+    const match = ev
+      ? items.find(
+          (f) => f.frame_number === ev.frame_number && f.detection_index === ev.detection_index,
+        )
+      : undefined;
+    setSelected(match ?? null);
+    const at = issue.start ?? ev?.timestamp;
+    if (at !== null && at !== undefined) seek(at);
+  };
 
   return (
     <>
@@ -853,6 +889,10 @@ export function VideoWorkspace({ projectId, videoId }: { projectId: string; vide
               : `Upload ${video.upload.state}. Start a new upload from the project.`
           }
         />
+      ) : null}
+
+      {video.result ? (
+        <AnalysisSummary video={video} query={issuesQuery} projectId={projectId} />
       ) : null}
 
       {/* DOM order is the phone order - viewer, findings, evidence, details;
@@ -899,17 +939,35 @@ export function VideoWorkspace({ projectId, videoId }: { projectId: string; vide
             <PolicyChecks policy={video.result.policy} projectId={projectId} />
           ) : null}
           {video.result ? (
-            <FindingsRail
-              video={video}
-              selected={selected}
-              onSelect={select}
-              query={findings}
-              items={items}
-              categories={categories}
-              severities={severities}
-              setCategories={setCategories}
-              setSeverities={setSeverities}
-            />
+            <>
+              <IssuesRail
+                query={issuesQuery}
+                selectedId={selectedIssue}
+                onSelect={selectIssue}
+                onSeek={seek}
+              />
+              <details className="border-rule border-t pt-3">
+                <summary className="type-label cursor-pointer">
+                  All findings by frame
+                  {issuesQuery.data?.finding_count !== undefined
+                    ? ` (${issuesQuery.data.finding_count})`
+                    : ""}
+                </summary>
+                <div className="mt-4">
+                  <FindingsRail
+                    video={video}
+                    selected={selected}
+                    onSelect={select}
+                    query={findings}
+                    items={items}
+                    categories={categories}
+                    severities={severities}
+                    setCategories={setCategories}
+                    setSeverities={setSeverities}
+                  />
+                </div>
+              </details>
+            </>
           ) : (
             <section className="flex flex-col gap-2">
               <h2 className="type-h3">Findings</h2>

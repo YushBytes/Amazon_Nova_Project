@@ -41,6 +41,14 @@ async function uploadVia(page: Page, file: string, action: "Upload and analyze" 
   return new URL(page.url()).pathname.split("/").pop()!;
 }
 
+/** The per-frame findings sit under the issue list (ADR 0030); open them. */
+async function openFrameFindings(page: Page) {
+  const details = page.locator("details", { hasText: "All findings by frame" });
+  if ((await details.getAttribute("open")) === null) {
+    await details.locator("summary").click();
+  }
+}
+
 async function waitForStatus(page: Page, label: string, timeout = 90_000) {
   // The status beside the page title (StatusIndicator in WorkspaceHeader).
   await expect(page.getByRole("main").getByText(label, { exact: true }).first()).toBeVisible({
@@ -66,6 +74,10 @@ test("upload, follow real processing, inspect evidence, and recover state on rel
   // Real backend state as it moves; the test provider is labelled on arrival.
   await waitForStatus(page, "Analysed");
   await expect(page.getByText("Test provider — not Amazon Nova")).toBeVisible();
+  // ADR 0030: a plain summary first, then issues with time ranges.
+  await expect(page.getByRole("heading", { name: /issues? to review$/ })).toBeVisible();
+  await expect(page.getByRole("list", { name: "Issues, most severe first" })).toBeVisible();
+  await openFrameFindings(page);
   await expect(page.getByText(/From analysis run 1, 4 sampled frames/)).toBeVisible();
   await snap(page, "05-completed-workspace");
 
@@ -135,6 +147,8 @@ test("upload, follow real processing, inspect evidence, and recover state on rel
   // Reload: everything comes back from the server, nothing from memory.
   await page.reload();
   await waitForStatus(page, "Analysed");
+  await expect(page.getByRole("list", { name: "Issues, most severe first" })).toBeVisible();
+  await openFrameFindings(page);
   await expect(page.getByRole("button", { name: /0:01.*Competitor branding/ })).toBeVisible();
 
   // The library shows the real record with its first analysed frame.
@@ -177,6 +191,7 @@ test("a failed analysis recovers through the real retry operation", async ({ pag
   await page.getByRole("button", { name: /Retry analysis \(attempt 2 of 3\)/ }).click();
   await snap(page, "10-retry-state");
   await waitForStatus(page, "Analysed");
+  await openFrameFindings(page);
   await expect(page.getByText(/From analysis run 2/)).toBeVisible();
 });
 
@@ -197,7 +212,9 @@ test("a killed worker's job is recovered by a new worker process", async ({ page
   await waitForStatus(page, "Analysed");
   // The recovery stays on the record after completion, not only mid-run.
   await expect(page.getByText("Restarted automatically 1× after an interruption")).toBeVisible();
+  await openFrameFindings(page);
   await expect(page.getByText(/From analysis run 2/)).toBeVisible();
+  await page.getByText("Technical details", { exact: true }).click();
   await expect(page.getByText(/frames reused/)).toBeVisible();
 });
 
@@ -209,6 +226,7 @@ test("another account cannot reach the video, its results, frames or media", asy
   const projectId = await createProject(page, uniqueName("Private"));
   const videoId = await uploadVia(page, makeClip("private.mp4", 2), "Upload and analyze");
   await waitForStatus(page, "Analysed");
+  await openFrameFindings(page);
   await page.getByRole("button", { name: /0:01.*Competitor branding/ }).click();
   const frameUrl = await page
     .getByRole("img", { name: "Analysed frame at 0:01" })
@@ -346,6 +364,8 @@ test("upgrade Phase 4: create, publish and assign a policy; findings cite its ru
   await expect(checks.getByText("Findings", { exact: true })).toBeVisible();
   await expect(checks.getByText("Failed", { exact: true })).toBeVisible();
   await expect(checks.getByText(/Duration 4\.0 s; the limit is 2 s/)).toBeVisible();
+  await expect(page.getByText("Rule: No rival marks", { exact: false }).first()).toBeVisible();
+  await openFrameFindings(page);
   const findings = page.getByRole("list", { name: "Findings, in time order" });
   await expect(findings.getByText("No rival marks").first()).toBeVisible();
   await expect(page.getByText(new RegExp(`${policyName} v1`)).first()).toBeVisible();
@@ -506,6 +526,7 @@ test("upgrade Phase 8: correct a finding with an approved mask and play the new 
   await createProject(page, uniqueName("Corrected"));
   await uploadVia(page, makeClip("mask-cut.mp4", 4), "Upload and analyze");
   await waitForStatus(page, "Analysed");
+  await openFrameFindings(page);
   await page
     .getByRole("list", { name: "Findings, in time order" })
     .getByRole("button")
@@ -601,6 +622,7 @@ test.describe("mobile", () => {
     await page.getByRole("button", { name: "Upload and analyze" }).click();
     await expect(page).toHaveURL(/\/videos\//, { timeout: 60_000 });
     await waitForStatus(page, "Analysed");
+    await openFrameFindings(page);
     await page.getByRole("button", { name: /0:01.*Competitor branding/ }).click();
     await expect(page.getByRole("img", { name: "Analysed frame at 0:01" })).toBeVisible();
     const overflow = await page.evaluate(

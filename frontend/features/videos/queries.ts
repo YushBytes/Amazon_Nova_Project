@@ -13,6 +13,7 @@ import {
   assignToProject,
   getVideo,
   listFindings,
+  listIssues,
   listProjectVideos,
   listUnassignedVideos,
   type AnalysisAction,
@@ -32,6 +33,7 @@ function useKeys() {
     project: (projectId: string) => userKey(id, "videos", "project", projectId),
     unassigned: userKey(id, "videos", "unassigned"),
     detail: (videoId: string) => userKey(id, "videos", "detail", videoId),
+    issues: (videoId: string) => userKey(id, "videos", "issues", videoId),
     findings: (videoId: string, filters?: FindingFilters) =>
       filters
         ? userKey(id, "videos", "findings", videoId, filters)
@@ -108,6 +110,24 @@ export function useFindings(videoId: string, filters: FindingFilters, enabled: b
     enabled,
   });
 }
+
+/** The published result as reviewable issues (ADR 0030). Polls only while a
+ * correction is moving, so its status on the issue stays current. */
+export function useIssues(videoId: string, enabled: boolean) {
+  const keys = useKeys();
+  return useQuery({
+    queryKey: keys.issues(videoId),
+    queryFn: ({ signal }) => listIssues(videoId, signal),
+    enabled,
+    refetchInterval: (q) =>
+      q.state.data?.issues?.some((i) => i.correction && MOVING.has(i.correction.state))
+        ? 4000
+        : false,
+  });
+}
+
+// States a correction leaves on its own (building, checking); others wait for a person.
+const MOVING = new Set(["processing", "reconstructing", "applied", "verifying"]);
 
 /** Store the server's copy of a video and refresh the lists it appears in. */
 export function useApplyVideo() {

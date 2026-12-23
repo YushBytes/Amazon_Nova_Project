@@ -254,10 +254,41 @@ export interface HTTPValidationError {
   detail?: Array<ValidationError>;
 }
 
-export interface IssueView {
-  rule_index?: number | null;
-  field?: string | null;
-  message: string;
+export interface IssueCorrectionView {
+  remediation_id: string;
+  state: string;
+  stage: string;
+  is_compliance_claim: boolean;
+}
+
+export interface IssueCounts {
+  high: number;
+  medium: number;
+  low: number;
+}
+
+export interface IssueEvidenceView {
+  frame_number: number;
+  detection_index?: number | null;
+  timestamp: number;
+  bounding_box?: Array<number> | null;
+}
+
+export interface IssueFindingRef {
+  frame_number: number;
+  detection_index: number;
+  timestamp: number;
+}
+
+export interface IssueList {
+  video_id: string;
+  published: boolean;
+  attempt?: number | null;
+  is_test_provider?: boolean;
+  issues?: Array<video_routes__IssueView>;
+  set_aside?: Array<video_routes__IssueView>;
+  counts?: IssueCounts;
+  finding_count?: number;
 }
 
 export interface JobView {
@@ -392,6 +423,7 @@ export interface PolicyRuleView {
   value?: number | string | null;
   phrases?: Array<string> | null;
   phrase_mode?: "prohibited" | "required" | null;
+  allowed_phrases?: Array<string> | null;
 }
 
 export interface PolicySummaryView {
@@ -435,7 +467,7 @@ export interface PreviewRequest {
 
 export interface PreviewView {
   valid: boolean;
-  issues: Array<IssueView>;
+  issues: Array<policy_routes__IssueView>;
   counts: RuleCounts;
   compiled_chars: number;
   max_compiled_chars: number;
@@ -629,6 +661,8 @@ export interface RuleCheckView {
   kind: "prohibited_visual" | "required_visual" | "media" | "audio_content";
   status: "findings" | "no_findings" | "observed" | "not_observed" | "passed" | "failed" | "not_checked";
   detail: string;
+  checked_by?: "recognised_text" | "model" | null;
+  text_matches?: Array<TextMatchView>;
   evidence?: Array<CitationView>;
 }
 
@@ -649,6 +683,7 @@ export interface RuleView {
   value?: number | string | null;
   phrases?: Array<string> | null;
   phrase_mode?: "prohibited" | "required" | null;
+  allowed_phrases?: Array<string> | null;
 }
 
 export interface RulesBody {
@@ -759,6 +794,14 @@ export interface TextItemView {
   frame_number?: number | null;
 }
 
+export interface TextMatchView {
+  phrase: string;
+  text: string;
+  first_seen?: number | null;
+  last_seen?: number | null;
+  frame_number?: number | null;
+}
+
 export interface TranscriptSegmentView {
   start: number;
   end: number;
@@ -866,4 +909,33 @@ export interface VideoView {
   playback_source?: "original" | "derivative" | "failed";
   playback_note?: string | null;
   thumbnail_url?: string | null;
+}
+
+export interface policy_routes__IssueView {
+  rule_index?: number | null;
+  field?: string | null;
+  message: string;
+}
+
+export interface video_routes__IssueView {
+  issue_id: string;
+  source: "visual" | "missing" | "file" | "audio" | "text";
+  title: string;
+  rule_id?: string | null;
+  rule_title?: string | null;
+  category_key?: string | null;
+  start?: number | null;
+  end?: number | null;
+  time_label: string;
+  severity?: "high" | "medium" | "low" | null;
+  observed: string;
+  why_it_matters: string;
+  certainty: "text_confirmed" | "close_up_confirmed" | "needs_confirmation" | "allowed_name_read" | "measured" | "transcript";
+  certainty_basis: string;
+  recommended_action: string;
+  needs_review: boolean;
+  evidence?: IssueEvidenceView | null;
+  findings?: Array<IssueFindingRef>;
+  correction?: IssueCorrectionView | null;
+  frame_url?: string | null;
 }

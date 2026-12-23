@@ -1,0 +1,102 @@
+"""Findings consolidated into reviewable issues (ADR 0030)."""
+from __future__ import annotations
+
+import issues
+
+BOX = [400, 600, 700, 800]
+RULE = {"rule_id": "r_00000000a1", "kind": "prohibited_visual", "title": "No rival cola",
+        "description": "Any rival cola brand. Our own brand Contoso Fizz is allowed.",
+        "category": "competitor_branding", "severity": "high",
+        "phrases": ["RivalCola"], "allowed_phrases": ["Contoso Fizz", "Contoso"]}
+
+
+def det(box=BOX, read=None, rule="r_00000000a1"):
+    d = {"category_key": "competitor_branding", "description": "A red can reading RIVALCOLA.",
+         "risk_level": "medium", "bounding_box": box, "rule_id": rule}
+    if read is not None:
+        d["second_look"] = {"read": read, "matches": True}
+    return d
+
+
+def frames(*per_second):
+    return [{"frame_number": i, "timestamp": float(i), "detections": list(ds)}
+            for i, ds in enumerate(per_second)]
+
+
+def policy(checks=()):
+    return {"rules": [RULE], "rule_checks": list(checks)}
+
+
+def test_one_object_over_consecutive_frames_is_one_issue_with_a_time_range():
+    out = issues.build(frames([det()], [det()], [det()]), policy())
+    assert len(out["issues"]) == 1
+    issue = out["issues"][0]
+    assert issue["time_label"] == "0:00–0:02" and len(issue["findings"]) == 3
+    assert issue["severity"] == "high"                      # the rule's, not the model's
+    assert issue["why_it_matters"].startswith("Your rule “No rival cola”")
+    assert issue["needs_review"] and issue["certainty"] == "needs_confirmation"
+
+
+def test_a_gap_or_a_different_region_starts_a_new_issue():
+    far = [0, 0, 100, 100]
+    out = issues.build(frames([det()], [], [], [], [det()], [det(box=far)]), policy())
+    assert [i["time_label"] for i in sorted(out["issues"], key=lambda i: (i["start"], i["evidence"]["bounding_box"]))] \
+        == ["0:00", "0:04", "0:05"]
+
+
+def test_two_objects_in_the_same_frames_stay_two_issues():
+    left, right = [100, 100, 300, 300], [100, 700, 300, 900]
+    out = issues.build(frames([det(left), det(right)], [det(left), det(right)]), policy())
+    assert len(out["issues"]) == 2 and all(len(i["findings"]) == 2 for i in out["issues"])
+
+
+def test_close_up_reading_of_a_listed_name_confirms_and_an_allowed_name_is_set_aside_not_dropped():
+    confirmed = issues.build(frames([det(read="RivalCola Zero")]), policy())["issues"][0]
+    assert confirmed["certainty"] == "close_up_confirmed"
+    out = issues.build(frames([det(read="CONTOSO FIZZ")]), policy())
+    assert out["issues"] == [] and len(out["set_aside"]) == 1
+    assert out["set_aside"][0]["certainty"] == issues.SET_ASIDE
+    # Unreadable or unlisted text is NOT set aside: recall is never traded away.
+    assert issues.build(frames([det(read="Natasha")]), policy())["issues"][0]["certainty"] == "needs_confirmation"
+    assert issues.build(frames([det(read="")]), policy())["issues"][0]["certainty"] == "needs_confirmation"
+
+
+def test_text_read_on_screen_confirms_a_visual_issue_or_becomes_its_own():
+    match = {"phrase": "RivalCola", "text": "RIVALCOLA", "first_seen": 1.0, "last_seen": 2.0,
+             "frame_number": 1}
+    check = {"rule_id": RULE["rule_id"], "kind": "prohibited_visual", "status": "findings",
+             "detail": "", "text_matches": [match]}
+    out = issues.build(frames([], [det()], [det()]), policy([check]))
+    assert [i["certainty"] for i in out["issues"]] == ["text_confirmed"]
+    # The model found nothing, but the listed text was read: still an issue.
+    alone = issues.build(frames([], [], []), policy([check]))["issues"]
+    assert len(alone) == 1 and alone[0]["source"] == "text" and alone[0]["time_label"] == "0:01–0:02"
+
+
+def test_a_missing_required_text_and_a_failed_file_rule_are_issues():
+    rules = [{"rule_id": "r_00000000b2", "kind": "required_visual", "title": "Terms apply",
+              "description": "Disclaimer.", "category": "disclaimer", "severity": "high"},
+             {"rule_id": "r_00000000c3", "kind": "media", "title": "At most 30 s",
+              "description": "", "category": "format", "severity": "low"}]
+    checks = [{"rule_id": "r_00000000b2", "kind": "required_visual", "status": "not_observed",
+               "detail": "None of the listed text was recognised on screen.", "checked_by": "recognised_text"},
+              {"rule_id": "r_00000000c3", "kind": "media", "status": "failed", "detail": "Duration 40 s."}]
+    out = issues.build([], {"rules": rules, "rule_checks": checks})
+    by_source = {i["source"]: i for i in out["issues"]}
+    assert by_source["missing"]["certainty"] == "text_confirmed"
+    assert by_source["file"]["certainty"] == "measured" and not by_source["file"]["needs_review"]
+    assert out["counts"] == {"high": 1, "medium": 0, "low": 1}
+
+
+def test_a_baseline_finding_cites_the_baseline_not_an_invented_rule():
+    d = det(rule=None)
+    out = issues.build(frames([d]), None)
+    assert out["issues"][0]["rule_id"] is None
+    assert out["issues"][0]["why_it_matters"] == "Flagged by the baseline check for competitor branding."
+    assert out["issues"][0]["severity"] == "medium"         # the model's label, shown as given
+
+
+def test_no_findings_means_no_issues_and_says_nothing_more():
+    out = issues.build(frames([], []), policy())
+    assert out == {"issues": [], "set_aside": [], "counts": {"high": 0, "medium": 0, "low": 0},
+                   "finding_count": 0}
