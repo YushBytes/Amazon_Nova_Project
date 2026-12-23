@@ -2,7 +2,8 @@
 
 Every figure below comes from a run of the real local model or engine on
 this machine:
-- `qwen3.5:4b@d8b0f5e9760c` on Ollama 0.40.22, CPU;
+- `qwen3.5:4b@d8b0f5e9760c` on Ollama 0.40.22, partly offloaded to the laptop's
+  integrated GPU (38% CPU / 62% GPU per `ollama ps`; corrected 2026-12-23);
 - bge-small, RapidOCR, Whisper base.en;
 - LCM Dreamshaper v7 ONNX.
 

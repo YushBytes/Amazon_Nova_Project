@@ -1,6 +1,8 @@
 # Performance and reliability (quality audit, 2026-12-22)
 
-**Host:** one Windows 11 laptop, CPU-only Ollama, Docker Desktop, the local
+**Host:** one Windows 11 laptop (Ryzen 5 5600H). Ollama offloads about 62% of
+`qwen3.5:4b` to the integrated Radeon GPU (`ollama ps`: "38%/62% CPU/GPU",
+corrected 2026-12-23; earlier text said CPU-only). Docker Desktop, the local
 Compose stack (single API process, single worker).
 
 These numbers describe **this host and this configuration only**. They must
@@ -40,7 +42,8 @@ unexpected HTTP errors** across 60 page visits at 390, 820, 1366 and
 | The same with the second look (shipped default) | mean 40.9 s, p95 69.7 s on this finding-dense set; frames without findings pay nothing |
 | Image generation, 512 px | 26-44 s per image, peak about 5.6 GB |
 
-Analysis is CPU-bound: one worker processes one frame at a time. Use
+Analysis is compute-bound: one worker processes one frame at a time. CPU-only
+figures (no GPU) are in `docs/operations/FINAL_DEPLOYMENT_ARCHITECTURE.md`. Use
 `LOCAL_SECOND_LOOK=false` to trade the evidence for speed.
 
 ## Reliability
