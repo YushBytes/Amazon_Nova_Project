@@ -1,5 +1,5 @@
 import * as z from "@/lib/zod";
-import { uploadOrigin } from "@/lib/config/env";
+import { SAME_ORIGIN, uploadOrigin } from "@/lib/config/env";
 import type * as Api from "./schema";
 import type { Equals, Expect } from "./contract";
 import { ApiError, request } from "./client";
@@ -401,7 +401,8 @@ export function uploadToStorage(
       reject(new ApiError("invalid-response", "The upload address is not valid."));
       return;
     }
-    if (!uploadOrigin || target.origin !== uploadOrigin) {
+    const allowed = uploadOrigin === SAME_ORIGIN ? window.location.origin : uploadOrigin;
+    if (!allowed || target.origin !== allowed) {
       reject(
         new ApiError("network", "Uploads are not configured for this site.", undefined, {
           code: "upload_origin_mismatch",

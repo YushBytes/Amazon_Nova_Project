@@ -54,3 +54,28 @@ describe("parseUploadOrigin", () => {
     },
   );
 });
+
+describe("same-origin deployment (ADR 0029)", () => {
+  it("accepts a same-origin API path and builds URLs under it", async () => {
+    const { apiUrl, apiCspSource } = await import("./env");
+    expect(parseApiBaseUrl("/api", "production")).toBe("/api");
+    expect(parseApiBaseUrl("/api/", "production")).toBe("/api");
+    expect(apiUrl("/auth/me", "/api")).toBe("/api/auth/me");
+    expect(apiCspSource("/api")).toBe("'self'");
+    // The absolute form is unchanged.
+    expect(apiUrl("/auth/me", "http://localhost:8000")).toBe("http://localhost:8000/auth/me");
+    expect(apiCspSource("http://localhost:8000")).toBe("http://localhost:8000");
+  });
+
+  it.each(["//evil.example", "/api?x=1", "/api#a", "/a b", "/../etc", "/api/./x"])(
+    "rejects %s as an API path",
+    (value) => {
+      expect(() => parseApiBaseUrl(value, "production")).toThrow(/same-origin path/);
+    },
+  );
+
+  it("treats same-origin uploads as a keyword, not an origin", async () => {
+    const { SAME_ORIGIN } = await import("./env");
+    expect(parseUploadOrigin("same-origin")).toBe(SAME_ORIGIN);
+  });
+});

@@ -1,4 +1,4 @@
-import { apiBaseUrl } from "@/lib/config/env";
+import { apiBaseUrl, apiUrl } from "@/lib/config/env";
 import { getCsrfToken } from "./csrf";
 
 /**
@@ -139,7 +139,7 @@ async function send(
     if (csrf) headers["X-CSRF-Token"] = csrf;
   }
   try {
-    return await fetch(new URL(path, baseUrl), {
+    return await fetch(apiUrl(path, baseUrl), {
       method,
       headers,
       body: body === undefined ? undefined : multipart ? body : JSON.stringify(body),

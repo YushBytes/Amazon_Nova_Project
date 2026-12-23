@@ -16,8 +16,16 @@ function originProblem(value: string): string | null {
 }
 
 /**
- * Validate the backend base URL. Throws with a readable message rather than
- * letting a typo surface later as a confusing network error.
+ * A same-origin API path, for deployments behind one reverse proxy (the
+ * remote demo profile, ADR 0029): "/api" means "this site's /api", so one
+ * build serves any hostname. Only plain path segments are accepted.
+ */
+const SAME_ORIGIN_PATH = /^\/[A-Za-z0-9_-]+(?:\/[A-Za-z0-9_-]+)*$/;
+
+/**
+ * Validate the backend base URL: an absolute origin, or a same-origin path
+ * such as "/api". Throws with a readable message rather than letting a typo
+ * surface later as a confusing network error.
  */
 export function parseApiBaseUrl(raw: string | undefined, nodeEnv: string | undefined): string {
   const value = raw?.trim();
@@ -29,11 +37,31 @@ export function parseApiBaseUrl(raw: string | undefined, nodeEnv: string | undef
     }
     return DEVELOPMENT_API_URL;
   }
+  if (value.startsWith("/")) {
+    const path = value.replace(/\/+$/, "");
+    if (!SAME_ORIGIN_PATH.test(path)) {
+      throw new Error("NEXT_PUBLIC_API_URL must be an origin or a same-origin path like /api.");
+    }
+    return path;
+  }
   const problem = originProblem(value);
   // The message never echoes the value: it could contain a credential.
   if (problem) throw new Error(`NEXT_PUBLIC_API_URL ${problem}.`);
   return new URL(value).origin;
 }
+
+/** The request URL for an API path ("/auth/me") under either kind of base. */
+export function apiUrl(path: string, base: string = apiBaseUrl): string {
+  return base.startsWith("/") ? `${base}${path}` : new URL(path, base).toString();
+}
+
+/** The CSP source for the API: 'self' when it is served from this origin. */
+export function apiCspSource(base: string): string {
+  return base.startsWith("/") ? "'self'" : new URL(base).origin;
+}
+
+/** NEXT_PUBLIC_UPLOAD_ORIGIN value meaning "uploads go to this site" (demo profile). */
+export const SAME_ORIGIN = "same-origin";
 
 /**
  * Upgrade Phase 3: the origin the browser POSTs a presigned upload to (the S3
@@ -44,6 +72,7 @@ export function parseApiBaseUrl(raw: string | undefined, nodeEnv: string | undef
 export function parseUploadOrigin(raw: string | undefined): string | null {
   const value = raw?.trim();
   if (!value) return null;
+  if (value === SAME_ORIGIN) return SAME_ORIGIN;
   const problem = originProblem(value);
   if (problem) throw new Error(`NEXT_PUBLIC_UPLOAD_ORIGIN ${problem}.`);
   return new URL(value).origin;

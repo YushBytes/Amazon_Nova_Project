@@ -37,8 +37,8 @@ const OFFLINE: Routes = {
 
 /** Routes fetch by path; returns the mock so tests can count calls. */
 function serve(routes: Routes) {
-  const fetchMock = vi.fn(async (url: URL) => {
-    const route = routes[url.pathname];
+  const fetchMock = vi.fn(async (url: URL | string) => {
+    const route = routes[new URL(String(url)).pathname];
     if (!route || route === "offline") throw new TypeError("Failed to fetch");
     return new Response(JSON.stringify(route.body), {
       status: route.status,

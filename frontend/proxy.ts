@@ -1,8 +1,10 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { apiBaseUrl, uploadOrigin } from "@/lib/config/env";
+import { SAME_ORIGIN, apiBaseUrl, apiCspSource, uploadOrigin } from "@/lib/config/env";
 import { buildCsp, createNonce } from "@/lib/security/csp";
 
-const apiOrigin = new URL(apiBaseUrl).origin;
+const apiOrigin = apiCspSource(apiBaseUrl);
+// Same-origin uploads are already covered by connect-src 'self'.
+const cspUploadOrigin = uploadOrigin === SAME_ORIGIN ? null : uploadOrigin;
 const isDev = process.env.NODE_ENV !== "production";
 
 /**
@@ -12,7 +14,7 @@ const isDev = process.env.NODE_ENV !== "production";
  */
 export function proxy(request: NextRequest) {
   const nonce = createNonce();
-  const csp = buildCsp({ nonce, apiOrigin, isDev, uploadOrigin });
+  const csp = buildCsp({ nonce, apiOrigin, isDev, uploadOrigin: cspUploadOrigin });
   const requestHeaders = new Headers(request.headers);
   requestHeaders.set("x-nonce", nonce);
   requestHeaders.set("Content-Security-Policy", csp);

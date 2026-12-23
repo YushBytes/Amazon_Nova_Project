@@ -2,7 +2,7 @@ import * as z from "@/lib/zod";
 import type * as Api from "./schema";
 import type { Equals, Expect } from "./contract";
 import { ApiError, request } from "./client";
-import { apiBaseUrl } from "@/lib/config/env";
+import { apiUrl } from "@/lib/config/env";
 
 // Contracts for /projects/{id}/reports, /reports/*, /projects/{id}/analytics
 // (backend/report_routes.py).
@@ -141,7 +141,7 @@ export const getAnalytics = (projectId: string, start: string, end: string, sign
 
 /** The CSV as a Blob (the session cookie travels with it; nothing is in the URL). */
 export async function downloadReportCsv(reportId: string): Promise<Blob> {
-  const response = await fetch(new URL(`/reports/${enc(reportId)}/export.csv`, apiBaseUrl), {
+  const response = await fetch(apiUrl(`/reports/${enc(reportId)}/export.csv`), {
     credentials: "include",
     cache: "no-store",
   });
