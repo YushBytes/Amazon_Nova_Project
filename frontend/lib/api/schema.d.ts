@@ -613,6 +613,7 @@ export interface ReportTotals {
   issues?: number;
   issues_needing_review?: number;
   issues_resolved?: number;
+  corrected_versions?: number;
   tokens_known: boolean;
   estimated_cost_usd?: number | null;
 }
@@ -646,6 +647,7 @@ export interface ReportVideo {
   verified_corrections: number;
   usage?: ReportUsage | null;
   cost: CostEstimate;
+  corrected_from?: string | null;
   issues?: Array<ReportIssue>;
   issues_truncated?: boolean;
   set_aside?: number;

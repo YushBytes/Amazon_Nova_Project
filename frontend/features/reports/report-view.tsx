@@ -14,6 +14,7 @@ import { formatDateTime } from "@/features/projects/format";
 import { InlineError } from "@/features/projects/project-dialogs";
 import { useAccount, userKey } from "@/features/session/session";
 import { modelName } from "@/lib/provider";
+import { cn } from "@/lib/utils/cn";
 import { BarTable, known } from "./project-reports";
 
 export function cost(r: Report): string {
@@ -130,15 +131,27 @@ function IssueEntry({ issue }: { issue: ReportIssue }) {
   );
 }
 
-function VideoSection({ video }: { video: ReportVideo }) {
+function VideoSection({ video, source }: { video: ReportVideo; source?: ReportVideo }) {
   const issues = video.issues ?? [];
   const analysed = video.status === "analysed";
   const heading = `video-${video.video_id}`;
   return (
-    <section aria-labelledby={heading} className="flex flex-col gap-3 break-inside-avoid-page">
-      <h3 id={heading} className="type-h4">
-        {video.filename}
+    <section
+      aria-labelledby={heading}
+      className={cn(
+        "flex flex-col gap-3 break-inside-avoid-page",
+        source && "border-rule ml-4 border-l pl-4",
+      )}
+    >
+      <h3 id={heading} className={source ? "type-label" : "type-h4"}>
+        {source ? `Corrected version of ${source.filename}` : video.filename}
       </h3>
+      {source ? (
+        <p className="type-small text-ink-2">
+          A new video built from an approved correction and analysed in its own right. Its issues
+          are listed here and are not counted again in the summary.
+        </p>
+      ) : null}
       <p className="type-small text-ink-2">
         {analysed
           ? [
@@ -214,7 +227,7 @@ export function ReportBody({ report: r }: { report: Report }) {
           {`${t.analysed ?? 0} of ${plural(t.videos ?? 0, "video")} analysed. `}
           {v2
             ? issues
-              ? `${plural(issues, "issue")} found; ${t.issues_needing_review ?? 0} need human confirmation; ${resolved} resolved by a verified correction; ${issues - resolved} still open.`
+              ? `${plural(issues, "issue")} found; ${t.issues_needing_review ?? 0} need human confirmation; ${resolved} resolved by a verified correction; ${issues - resolved} still open.${t.corrected_versions ? ` ${plural(t.corrected_versions, "corrected version")} listed under ${t.corrected_versions === 1 ? "its advert" : "their adverts"}.` : ""}`
               : "No issues were detected in the sampled frames."
             : `${plural(t.findings ?? 0, "finding")} recorded. This report predates issue summaries.`}
         </p>
@@ -228,9 +241,20 @@ export function ReportBody({ report: r }: { report: Report }) {
           <h2 id="videos-heading" className="type-h3">
             Videos and issues
           </h2>
-          {r.videos.map((v) => (
-            <VideoSection key={v.video_id} video={v} />
-          ))}
+          {r.videos
+            .filter(
+              (v) => !v.corrected_from || !r.videos.some((s) => s.video_id === v.corrected_from),
+            )
+            .map((v) => (
+              <div key={v.video_id} className="flex flex-col gap-6">
+                <VideoSection video={v} />
+                {r.videos
+                  .filter((o) => o.corrected_from === v.video_id)
+                  .map((o) => (
+                    <VideoSection key={o.video_id} video={o} source={v} />
+                  ))}
+              </div>
+            ))}
           {r.truncated ? (
             <p className="type-small text-warning">Only the newest 200 videos are included.</p>
           ) : null}

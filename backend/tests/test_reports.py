@@ -186,3 +186,18 @@ def test_a_v1_snapshot_still_reads(client, alice, fake_db):
     stored["schema_version"] = "report-v1"
     old = client.get(f"/reports/{rep['report_id']}", headers=alice)
     assert old.status_code == 200 and old.json()["videos"][0]["issues"] == []
+
+
+def test_a_corrected_output_is_listed_under_its_source_and_not_counted_as_an_advert(client, alice, fake_db):
+    pid = _project(client, alice)
+    box = [100, 100, 400, 400]
+    src = _published(fake_db, "alice", pid, when=NOW, findings=[[{**det(), "bounding_box": box}]])
+    out = _published(fake_db, "alice", pid, when=NOW, name="clip (corrected).mp4",
+                     findings=[[{**det(), "bounding_box": box}]])
+    for d in fake_db["videos"].docs:
+        if d["video_id"] == out:
+            d.update(is_remediated_output=True, derived_from_video_id=src)
+    rep = client.post(f"/projects/{pid}/reports", headers=alice).json()
+    assert rep["totals"]["issues"] == 1 and rep["totals"]["corrected_versions"] == 1
+    output = next(v for v in rep["videos"] if v["video_id"] == out)
+    assert output["corrected_from"] == src and len(output["issues"]) == 1

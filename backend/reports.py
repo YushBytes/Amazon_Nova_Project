@@ -189,6 +189,9 @@ async def build_snapshot(owner: str, project: dict) -> dict:
         rows.append({
             "video_id": video["video_id"],
             "filename": video.get("original_filename") or video["video_id"],
+            # A corrected output names its source (ADR 0030) so a report reads
+            # as adverts and their corrections, not as unrelated videos.
+            "corrected_from": video.get("derived_from_video_id") if video.get("is_remediated_output") else None,
             "status": "analysed" if analysed else (video.get("status") or "unknown"),
             "published_attempt": video.get("published_attempt"),
             "published_at": _iso(published.get("published_at")),
@@ -225,10 +228,14 @@ async def build_snapshot(owner: str, project: dict) -> dict:
         totals["input_tokens"] += int((usage or {}).get("input_tokens") or 0)
         totals["output_tokens"] += int((usage or {}).get("output_tokens") or 0)
         totals["verified_corrections"] += rem_states.get("verified", 0)
-        totals["issues"] += len(review["issues"])
-        totals["issues_needing_review"] += sum(1 for i in review["issues"] if i["needs_review"])
-        totals["issues_resolved"] += sum(
-            1 for i in review["issues"] if (i["correction"] or {}).get("is_compliance_claim"))
+        if not video.get("is_remediated_output"):
+            # Headline counts are about the adverts; outputs are listed under them.
+            totals["issues"] += len(review["issues"])
+            totals["issues_needing_review"] += sum(1 for i in review["issues"] if i["needs_review"])
+            totals["issues_resolved"] += sum(
+                1 for i in review["issues"] if (i["correction"] or {}).get("is_compliance_claim"))
+        else:
+            totals["corrected_versions"] += 1
         totals["test_provider_results"] += int(published.get("provider") == "fixture")
     costs = [r["cost"]["estimated_usd"] for r in rows if r["status"] == "analysed"]
     body = {

@@ -122,6 +122,7 @@ class ReportVideo(BaseModel):
     verified_corrections: int
     usage: ReportUsage | None = None
     cost: CostEstimate
+    corrected_from: str | None = None
     issues: list[ReportIssue] = []
     issues_truncated: bool = False
     set_aside: int = 0
@@ -140,6 +141,7 @@ class ReportTotals(BaseModel):
     issues: int = 0
     issues_needing_review: int = 0
     issues_resolved: int = 0
+    corrected_versions: int = 0
     tokens_known: bool
     estimated_cost_usd: float | None = None
 

@@ -231,6 +231,29 @@ describe("report-v2 (ADR 0030)", () => {
     ).not.toHaveAttribute("open");
   });
 
+  it("lists a corrected output under its advert, not as another advert", () => {
+    const source = v2.videos[0] as Report["videos"][number];
+    const withOutput: Report = {
+      ...v2,
+      videos: [
+        source,
+        {
+          ...source,
+          video_id: "vid_out",
+          filename: "cut (corrected).mp4",
+          corrected_from: "vid_1",
+        },
+      ],
+      totals: { ...v2.totals, corrected_versions: 1 },
+    };
+    render(<ReportBody report={withOutput} />);
+    expect(
+      screen.getByRole("heading", { name: "Corrected version of cut.mp4" }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "cut (corrected).mp4" })).not.toBeInTheDocument();
+    expect(screen.getByText(/1 corrected version listed under its advert/)).toBeInTheDocument();
+  });
+
   it("a v1 snapshot still renders and says it predates issue summaries", () => {
     render(<ReportBody report={report} />);
     expect(screen.getByText(/predates issue summaries/)).toBeInTheDocument();
