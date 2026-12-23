@@ -663,3 +663,15 @@ def test_the_original_videos_results_are_never_used_as_evidence(fake_db):
     seen = anyio.run(scenario)
     assert seen["video_id"] == OUTPUT_ID
     assert seen["video_id"] != VIDEO_ID
+
+
+
+def test_the_verdict_reason_names_the_category_in_words():
+    # Shown to the owner verbatim, so never the raw category key.
+    evidence = evaluate(
+        record=record(),
+        job_state="completed",
+        frames_extracted=10,
+        analysis=analysis(detections=[finding(timestamp=3.0)]),
+    )
+    assert "_" not in evidence["reason"] and evidence["reason"].startswith("The targeted ")

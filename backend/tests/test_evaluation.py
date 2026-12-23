@@ -203,3 +203,24 @@ def test_a_local_provider_runs_without_billing_and_receives_the_policy():
     assert all(p is not None for p in seen) and doc["frames"] >= 3
     assert "rendered scenes" in doc["limitations"]
     _ = failed_analysis
+
+
+@pytest.mark.requires_ffmpeg
+def test_stored_operational_fields_never_reach_the_client(fake_db):
+    # The response models are the server-side allowlist: anything else stored on
+    # a run (an operator's host, a local path, an error trace) must not be served.
+    import anyio
+    from fastapi.testclient import TestClient
+
+    import app as app_module
+    from analysis_provider import FixtureProvider
+    from conftest import session_headers
+
+    doc = evaluation.run("dev", provider=FixtureProvider("standard", 0))
+    doc.update(host="build-box-01", dataset_path="C:/private/data", error_trace="Traceback ...")
+    anyio.run(evaluation.save, doc)
+    client = TestClient(app_module.app, raise_server_exceptions=False)
+    alice = session_headers(fake_db, "alice")
+    for url in ("/evaluations", f"/evaluations/{doc['run_id']}"):
+        body = client.get(url, headers=alice).text
+        assert "build-box-01" not in body and "C:/private" not in body and "Traceback" not in body

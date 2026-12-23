@@ -344,8 +344,12 @@ def describe_action(step: dict, preview: dict | None = None) -> str:
         return "Start one analysis of this video. Each sampled frame is sent to the analysis provider."
     if step["tool"] == "propose_remediations":
         n = (preview or {}).get("targets")
+        # Describe the threshold this step will actually use, not the default.
+        # Read, not validated: a tampered step must still render (it fails when run).
+        floor = (step.get("args") or {}).get("min_severity", "high")
+        which = "medium- or high-severity" if floor == "medium" else "high-severity"
         return (f"Create up to {n if n is not None else MAX_PROPOSALS} remediation proposal(s) for "
-                "high-severity findings. Proposals are records for review; the video is not changed.")
+                f"{which} findings. Proposals are records for review; the video is not changed.")
     return TOOLS[step["tool"]]["label"]
 
 

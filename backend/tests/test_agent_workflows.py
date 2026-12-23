@@ -263,3 +263,14 @@ def test_injected_finding_text_cannot_change_the_plan_or_the_tools(clip, client,
     run = _drive_until_waiting(client, alice, run_id)
     assert {s["tool"] for s in run["steps"]} <= set(agent.TOOLS)
     assert run["state"] == "awaiting_approval" and _pending(run)["tool"] == "propose_remediations"
+
+def test_the_approval_text_names_the_severity_threshold_the_step_will_use():
+    import agent
+
+    def text(args):
+        return agent.describe_action({"tool": "propose_remediations", "args": args}, {"targets": 4})
+
+    assert "for high-severity findings" in text({"min_severity": "high"})
+    assert "for high-severity findings" in text({})
+    # A planner that lowers the floor must not be described as the default.
+    assert "for medium- or high-severity findings" in text({"min_severity": "medium"})
