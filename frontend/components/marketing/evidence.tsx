@@ -1,29 +1,27 @@
 import { cn } from "@/lib/utils/cn";
 import { Section } from "./section";
 
-// The real per-finding record (backend/prompts.py, detections.py and
-// GET /violations). Field meanings, not marketing.
+// What every issue answers (backend/issues.py, ADR 0030). Meanings, not marketing.
 const FIELDS: ReadonlyArray<{ field: string; meaning: string }> = [
   {
-    field: "timestamp",
-    meaning: "Seconds from the start of the video, taken from the sampled frame.",
-  },
-  { field: "frame_number", meaning: "Which sampled frame the finding belongs to." },
-  {
-    field: "bounding_box",
-    meaning:
-      "The region as [ymin, xmin, ymax, xmax] on a 0–1000 scale. A malformed box is dropped, never guessed.",
-  },
-  { field: "category · description", meaning: "What the model says it saw, in its own words." },
-  {
-    field: "confidence",
-    meaning:
-      "As reported by the model. If it reported none, NovaFlow shows “Not reported” — never 0%.",
+    field: "When",
+    meaning: "The time range in the sampled frames, with a link to each frame it was seen in.",
   },
   {
-    field: "risk_level",
+    field: "Where",
+    meaning: "The highlighted region of the frame. A malformed region is dropped, never guessed.",
+  },
+  { field: "What", meaning: "What was seen, in the model's words or as text read on screen." },
+  { field: "Why", meaning: "Your own rule's wording — never an invented consequence." },
+  {
+    field: "How certain",
     meaning:
-      "The label the model gave, shown as given rather than mapped to a severity it may not mean.",
+      "Confirmed by text read on screen, by a close-up reading, or the model's judgment alone. Never an invented percentage.",
+  },
+  {
+    field: "What to do",
+    meaning:
+      "A recommended action. A correction always waits for your approval and is then checked again.",
   },
 ];
 
@@ -34,7 +32,7 @@ export function Evidence() {
       number="02"
       label="Evidence"
       title="A finding is a record, not a verdict."
-      intro="Model output is treated as untrusted input: validated, kept when sound, dropped when not, and never filled in with defaults."
+      intro="Model output is treated as untrusted input: validated, kept when sound, dropped when not, and never filled in with defaults. What reaches you is an issue that answers six questions."
     >
       <dl className="border-ink grid border-t md:grid-cols-2">
         {FIELDS.map(({ field, meaning }, index) => (

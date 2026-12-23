@@ -2,7 +2,7 @@ import { Badge } from "@/components/ui/badge";
 import type { Tone } from "@/components/ui/tone";
 import { Section } from "./section";
 
-// Each state is the truth as of upgrade Phase 1 (docs/architecture/*).
+// Each state is the evidence that exists today (docs/RELEASE_AUDIT.md, ADR 0030).
 const STEPS: ReadonlyArray<{ n: string; title: string; body: string; state: string; tone: Tone }> =
   [
     {
@@ -22,8 +22,8 @@ const STEPS: ReadonlyArray<{ n: string; title: string; body: string; state: stri
     {
       n: "03",
       title: "Review",
-      body: "Every finding keeps its timestamp, region and the confidence the model reported — or says none was given.",
-      state: "Built (API)",
+      body: "Repeated findings become one issue with its time range, the rule it relates to, how certain NovaFlow is and what to do next. Every underlying finding stays available as evidence.",
+      state: "Built",
       tone: "success",
     },
     {
@@ -43,9 +43,9 @@ const STEPS: ReadonlyArray<{ n: string; title: string; body: string; state: stri
     {
       n: "06",
       title: "Policies & knowledge",
-      body: "Your own brand rules and guideline documents shaping the analysis, with retrieval over them.",
-      state: "Planned · Phases 4–5",
-      tone: "neutral",
+      body: "Your own rules — what must not appear, what must appear, exact on-screen text and spoken phrases — with your guideline documents cited beside each rule. Required on-screen text is checked by reading it, not by a model's guess.",
+      state: "Built · local text recognition and transcription",
+      tone: "success",
     },
   ];
 
@@ -55,7 +55,7 @@ export function Method() {
       id="method"
       number="01"
       label="Method"
-      title="Five stages, each with a state you can read."
+      title="Six stages, each with a state you can read."
       intro="Compliance work fails quietly when a tool guesses. NovaFlow records what it did at every step, and a person approves every change."
     >
       <ol className="border-ink border-t">

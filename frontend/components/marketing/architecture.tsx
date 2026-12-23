@@ -7,13 +7,13 @@ const LAYERS: ReadonlyArray<{ name: string; role: string; evidence: string; tone
   {
     name: "FastAPI service",
     role: "Authentication, an ownership check on every user-owned resource, durable job submission.",
-    evidence: "Tested · services stubbed",
+    evidence: "Integration-tested on the local stack",
     tone: "success",
   },
   {
     name: "Worker process",
     role: "Claims queued jobs under a lease, recovers abandoned ones, and retries only failures that could succeed later.",
-    evidence: "Tested · services stubbed",
+    evidence: "Integration-tested on the local stack",
     tone: "success",
   },
   {
@@ -78,9 +78,9 @@ export function Architecture() {
         ))}
       </ol>
       <p className="type-small text-muted max-w-prose">
-        Planned next: per-project brand policies, retrieval over guideline documents, agent
-        workflows that call these services as tools, and audio and on-screen-text analysis. None of
-        these exist yet.
+        Also built and running locally: per-project brand policies, retrieval over guideline
+        documents, a bounded review workflow with human approvals, on-screen text recognition and
+        English transcription.
       </p>
     </Section>
   );

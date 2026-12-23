@@ -42,9 +42,9 @@ export function Hero() {
           </Button>
         </div>
         <p className="type-small text-ink-2 border-warning max-w-prose border-l-2 pl-3">
-          In active development. The analysis pipeline is built and tested with AWS services
-          stubbed; it has not yet been run against live AWS, so nothing on this page reports real
-          results.
+          In active development. Analysis runs on open-weight models on your own hardware by
+          default; the optional Amazon Nova mode has not yet been run on live AWS. The review panel
+          on this page is an illustration, not a real result.
         </p>
       </div>
 
