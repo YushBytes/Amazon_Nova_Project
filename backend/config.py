@@ -1162,18 +1162,58 @@ def load_transcription_cache_dir() -> str | None:
     return (os.getenv("TRANSCRIPTION_CACHE_DIR") or "").strip() or None
 
 
-def load_s3_endpoint_url(name: str = "S3_ENDPOINT_URL") -> str | None:
-    """An S3-compatible endpoint override (Moto) for development and tests.
+def load_self_hosted_storage() -> bool:
+    """Explicit production opt-in for a self-hosted S3-compatible store (ADR 0029).
 
-    Refused in production: a production deployment talks to real S3 only.
+    Off by default, so production talks to Amazon S3 only. On, production
+    accepts S3_ENDPOINT_URL on a private/internal host and an HTTPS (or
+    loopback) S3_PUBLIC_ENDPOINT_URL; presigned POST policies, SSE and
+    conditional copies are unchanged.
     """
+    return _bool_env("SELF_HOSTED_STORAGE", False)
+
+
+def _is_private_host(host: str) -> bool:
+    import ipaddress
+
+    try:
+        address = ipaddress.ip_address(host)
+        return address.is_loopback or address.is_private or address.is_link_local
+    except ValueError:
+        return host == "localhost" or "." not in host or host == "host.docker.internal"
+
+
+def load_s3_endpoint_url(name: str = "S3_ENDPOINT_URL") -> str | None:
+    """An S3-compatible endpoint override: Moto or SeaweedFS.
+
+    Refused in production unless SELF_HOSTED_STORAGE=true (ADR 0029). Then the
+    server-side endpoint must be a private/internal host (credentials never
+    leave the deployment's network) and the browser-facing one must be HTTPS,
+    or loopback for local verification.
+    """
+    from urllib.parse import urlsplit
+
     raw = (os.getenv(name) or "").strip()
     if not raw:
         return None
-    if is_production():
-        raise ConfigurationError(f"{name} is refused in production.")
+    if is_production() and not load_self_hosted_storage():
+        raise ConfigurationError(
+            f"{name} is refused in production. Set SELF_HOSTED_STORAGE=true only "
+            "for a self-hosted S3-compatible store (ADR 0029).")
     if not re.match(r"^https?://[A-Za-z0-9.\-]+(:\d{1,5})?/?$", raw):
         raise ConfigurationError(f"{name} must be an http(s) origin.")
+    if is_production():
+        parts = urlsplit(raw)
+        host = parts.hostname or ""
+        if name == "S3_PUBLIC_ENDPOINT_URL":
+            if parts.scheme != "https" and host not in {"localhost", "127.0.0.1", "::1"}:
+                raise ConfigurationError(
+                    "S3_PUBLIC_ENDPOINT_URL must use https in production (loopback is "
+                    "allowed for local verification only).")
+        elif not _is_private_host(host):
+            raise ConfigurationError(
+                f"{name} must be a private or internal host in production; the "
+                "storage credentials are sent there.")
     return raw.rstrip("/")
 
 

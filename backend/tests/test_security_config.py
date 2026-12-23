@@ -590,6 +590,47 @@ def test_an_s3_endpoint_override_is_refused_in_production(monkeypatch):
         config.Settings()
 
 
+# ADR 0029: explicit production opt-in for a self-hosted S3-compatible store.
+
+def test_self_hosted_storage_is_off_by_default():
+    assert config.load_self_hosted_storage() is False
+
+
+def test_a_self_hosted_store_is_accepted_in_production_only_when_opted_in(monkeypatch):
+    _production(monkeypatch)
+    monkeypatch.setenv("S3_ENDPOINT_URL", "http://s3:8333")
+    monkeypatch.setenv("S3_PUBLIC_ENDPOINT_URL", "https://demo.trycloudflare.com")
+    with pytest.raises(config.ConfigurationError, match="SELF_HOSTED_STORAGE"):
+        config.load_s3_endpoint_url()
+    monkeypatch.setenv("SELF_HOSTED_STORAGE", "true")
+    assert config.load_s3_endpoint_url() == "http://s3:8333"
+    assert config.load_s3_public_endpoint_url() == "https://demo.trycloudflare.com"
+
+
+@pytest.mark.parametrize("public", ["http://demo.example.com", "http://192.168.1.5:8080"])
+def test_a_self_hosted_public_endpoint_must_be_https_outside_loopback(monkeypatch, public):
+    _production(monkeypatch)
+    monkeypatch.setenv("SELF_HOSTED_STORAGE", "true")
+    monkeypatch.setenv("S3_PUBLIC_ENDPOINT_URL", public)
+    with pytest.raises(config.ConfigurationError, match="https"):
+        config.load_s3_public_endpoint_url()
+
+
+def test_loopback_http_is_allowed_for_local_verification(monkeypatch):
+    _production(monkeypatch)
+    monkeypatch.setenv("SELF_HOSTED_STORAGE", "true")
+    monkeypatch.setenv("S3_PUBLIC_ENDPOINT_URL", "http://localhost:8080")
+    assert config.load_s3_public_endpoint_url() == "http://localhost:8080"
+
+
+def test_storage_credentials_never_go_to_a_public_host(monkeypatch):
+    _production(monkeypatch)
+    monkeypatch.setenv("SELF_HOSTED_STORAGE", "true")
+    monkeypatch.setenv("S3_ENDPOINT_URL", "https://storage.example.com")
+    with pytest.raises(config.ConfigurationError, match="private or internal"):
+        config.load_s3_endpoint_url()
+
+
 @pytest.mark.parametrize("value", ["ftp://x", "http://a b", "javascript:alert(1)"])
 def test_a_malformed_s3_endpoint_is_refused(monkeypatch, value):
     monkeypatch.setenv("S3_ENDPOINT_URL", value)
