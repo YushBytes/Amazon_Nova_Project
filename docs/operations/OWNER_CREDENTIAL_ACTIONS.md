@@ -15,6 +15,14 @@ status stays **not confirmed** until you report back.
   must get a new one, so that a copy of an old `.env` or secret store cannot
   be reused elsewhere.
 
+- **Checked on this machine (2026-12-23):** the historical value is not set in the
+  process, user or system environment, in any of 29 Docker containers or 42
+  images, in 488 project files, or in home dotfiles. It appears only in the
+  intended blocklist, its test, historical audit documents and a git-ignored
+  pytest cache. No hosting environment for the backend has ever existed. So the
+  only places left to check are ones only you know: other computers, an old
+  hosting account, another repository's CI, a password manager.
+
 Steps:
 
 1. List every place `JWT_SECRET_KEY` was ever set: old `.env` files, CI or
@@ -58,6 +66,9 @@ Steps:
 
 Steps:
 
+0. Already checked on this machine (2026-12-23): no 21st.dev API key is
+   configured (`~/.claude.json` mentions only the OAuth plugin, no key field;
+   no environment variable).
 1. Sign in at <https://21st.dev>, open your account or API keys settings,
    and **revoke or delete every existing API key**. If you cannot tell
    which one leaked, revoke them all.
