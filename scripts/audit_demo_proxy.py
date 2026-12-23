@@ -94,9 +94,11 @@ def main() -> int:
         check(f"{path} exposes nothing", r.status_code in (404, 400) or (path.endswith("live") and r.status_code == 200),
               str(r.status_code))
 
-    # A spoofed X-Forwarded-For must not mint fresh rate-limit buckets.
+    # A spoofed X-Forwarded-For must not mint fresh rate-limit buckets. 11
+    # attempts: fixed one-minute windows can allow 5 + 5 across a boundary
+    # (ADR 0017), so 10 could pass legitimately; 11 cannot.
     statuses = [httpx.post(api + "/auth/login", headers={"Origin": base, "X-Forwarded-For": f"203.0.113.{i}"},
-                           json={"login": email, "password": "wrong"}).status_code for i in range(10)]
+                           json={"login": email, "password": "wrong"}).status_code for i in range(11)]
     check("spoofed X-Forwarded-For does not evade rate limiting", 429 in statuses, str(statuses))
 
     # Headers set by the proxy.
