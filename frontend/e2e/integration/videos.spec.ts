@@ -591,6 +591,10 @@ test("upgrade Phase 10: generate a report, download its CSV and read analytics",
   await page.getByRole("button", { name: "Generate report" }).click();
   await expect(page).toHaveURL(/\/reports\/rpt_[0-9a-f]{16}$/);
   await expect(page.getByText(/not a legal or regulatory certification/)).toBeVisible();
+  // report-v2 (ADR 0030): a summary and issues first; per-video figures collapsed.
+  await expect(page.getByRole("heading", { name: "Summary" })).toBeVisible();
+  await expect(page.getByRole("list", { name: "Issues in report-cut.mp4" })).toBeVisible();
+  await page.getByText("Technical details and integrity").click();
   await expect(page.getByRole("cell", { name: /Analysed \(run 1\)/ })).toBeVisible();
   await snap(page, "p10-01-report");
 
