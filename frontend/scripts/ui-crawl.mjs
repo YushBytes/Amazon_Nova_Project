@@ -6,7 +6,7 @@
 import { chromium } from "playwright";
 
 const [email, password, projectId, videoId, out] = process.argv.slice(2);
-const base = "http://localhost:3000";
+const base = process.env.NOVAFLOW_WEB_ORIGIN ?? "http://localhost:3000";
 const routes = [
   "/",
   "/sign-in",

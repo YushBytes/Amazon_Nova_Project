@@ -11,6 +11,8 @@ only; no AWS.
 
 from __future__ import annotations
 
+import os
+
 import base64
 import json
 import sys
@@ -18,7 +20,10 @@ import time
 
 import httpx
 
-API, ORIGIN = "http://localhost:8000", "http://localhost:3000"
+API, ORIGIN = os.getenv("NOVAFLOW_API_BASE", "http://localhost:8000"), os.getenv("NOVAFLOW_WEB_ORIGIN", "http://localhost:3000")
+
+import _localhost_cookies  # noqa: E402  (same directory)
+_localhost_cookies.allow_for(ORIGIN)
 
 
 def main() -> int:

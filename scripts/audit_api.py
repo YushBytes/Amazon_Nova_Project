@@ -13,6 +13,8 @@ headers, CORS, rate limiting and health. Local stack only; never AWS.
 
 from __future__ import annotations
 
+import os
+
 import json
 import sys
 import time
@@ -20,7 +22,12 @@ import uuid
 
 import httpx
 
-API, WEB, ORIGIN = "http://localhost:8000", "http://localhost:3000", "http://localhost:3000"
+# Point at another deployment (e.g. the demo proxy) with NOVAFLOW_API_BASE / NOVAFLOW_WEB_ORIGIN.
+API, WEB = os.getenv("NOVAFLOW_API_BASE", "http://localhost:8000"), os.getenv("NOVAFLOW_WEB_ORIGIN", "http://localhost:3000")
+ORIGIN = WEB
+
+import _localhost_cookies  # noqa: E402  (same directory)
+_localhost_cookies.allow_for(ORIGIN)
 RESULTS: list[dict] = []
 
 

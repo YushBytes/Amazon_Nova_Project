@@ -15,6 +15,8 @@ with its close-up text and the wall-clock analysis time. Local stack only.
 
 from __future__ import annotations
 
+import os
+
 import argparse
 import json
 import subprocess
@@ -25,7 +27,10 @@ from pathlib import Path
 
 import httpx
 
-API, ORIGIN = "http://localhost:8000", "http://localhost:3000"
+API, ORIGIN = os.getenv("NOVAFLOW_API_BASE", "http://localhost:8000"), os.getenv("NOVAFLOW_WEB_ORIGIN", "http://localhost:3000")
+
+import _localhost_cookies  # noqa: E402  (same directory)
+_localhost_cookies.allow_for(ORIGIN)
 ROOT = Path(__file__).resolve().parent.parent
 IMAGES = Path.home() / "novaflow-eval-images"
 CLIP_IMAGES = ["r21", "r24", "r00"]  # diet Pepsi decoy, Pepsi decoy, real Coca-Cola

@@ -15,6 +15,9 @@ Local stack only: it calls `docker compose` and never touches AWS.
 
 from __future__ import annotations
 
+import os
+from urllib.parse import urljoin
+
 import subprocess
 import sys
 import tempfile
@@ -24,8 +27,11 @@ from pathlib import Path
 
 import httpx
 
-API = "http://localhost:8000"
-ORIGIN = "http://localhost:3000"
+API = os.getenv("NOVAFLOW_API_BASE", "http://localhost:8000")
+ORIGIN = os.getenv("NOVAFLOW_WEB_ORIGIN", "http://localhost:3000")
+
+import _localhost_cookies  # noqa: E402  (same directory)
+_localhost_cookies.allow_for(ORIGIN)
 
 
 def compose(*args: str) -> None:
@@ -99,7 +105,9 @@ def main() -> None:
     view = c2.get(f"/videos/{vid}").json()
     playback = view.get("playback_url")
     assert playback, view
-    url = playback if playback.startswith("http") else API + playback
+    # A relative link (API_URL=/api behind the demo proxy) resolves against the
+    # page origin, exactly as the browser resolves it.
+    url = urljoin(ORIGIN + "/", playback)
     body = wait(lambda: (r := c2.get(url, headers={"Range": "bytes=0-1023"})).status_code == 206 and r,
                 120, "media playback after the restart")
     assert len(body.content) == 1024, len(body.content)

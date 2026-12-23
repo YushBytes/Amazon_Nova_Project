@@ -14,6 +14,8 @@ prints what it observed; any failure exits non-zero. Never touches AWS.
 
 from __future__ import annotations
 
+import os
+
 import json
 import sys
 import tempfile
@@ -26,8 +28,11 @@ import httpx
 ROOT = Path(__file__).resolve().parent.parent
 sys.path[:0] = [str(ROOT / "backend"), str(ROOT / "backend" / "tests")]
 
-API = "http://localhost:8000"
-ORIGIN = "http://localhost:3000"
+API = os.getenv("NOVAFLOW_API_BASE", "http://localhost:8000")
+ORIGIN = os.getenv("NOVAFLOW_WEB_ORIGIN", "http://localhost:3000")
+
+import _localhost_cookies  # noqa: E402  (same directory)
+_localhost_cookies.allow_for(ORIGIN)
 RULES = [
     {"kind": "prohibited_visual", "title": "No Northwind Cola",
      "description": "Northwind Cola cans, logos or the NORTHWIND name; it is a rival soda brand.",
