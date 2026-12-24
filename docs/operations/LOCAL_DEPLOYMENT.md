@@ -95,27 +95,11 @@ State lives in three places. Back up all three together.
 
 | What | Where | Back up with |
 | :-- | :-- | :-- |
-| Accounts, projects, jobs, results | volume `novaflow_mongo-data` | `docker compose exec mongo mongodump --archive=/tmp/db.archive && docker compose cp mongo:/tmp/db.archive ./backup/` |
-| Uploaded and corrected media | volume `novaflow_s3-data` | `docker compose stop s3 && docker run --rm -v novaflow_s3-data:/d -v "$PWD/backup":/b alpine tar czf /b/s3-data.tgz -C /d . && docker compose start s3` |
+| Accounts, projects, jobs, results | volume `novaflow_mongo-data` | `python scripts/backup.py create FOLDER` ([OPERATIONS.md](OPERATIONS.md)) |
+| Uploaded and corrected media | volume `novaflow_s3-data` | the same command, at the same moment |
 | Secrets, including the storage encryption key | `.env` | copy it somewhere private; **without `NOVAFLOW_S3_SSE_KEY` the media cannot be decrypted** |
 
-**Tested 2026-12-21:**
-
-- A `mongodump --archive` streamed out of the `mongo` container and restored
-  into a fresh `mongo:7` gave identical counts across seven collections.
-- The `s3-data` volume archive (6.8 MB), restored into a fresh volume under
-  a throwaway SeaweedFS with the same `.env` keys, served a stored video
-  back with SSE AES256.
-- On Windows Git Bash, stream the dump through stdout
-  (`mongodump --archive > db.archive`). A `/tmp/...` argument is rewritten
-  into a Windows path.
-
-To restore:
-
-1. Put `.env` back.
-2. Extract the tarball into a fresh `novaflow_s3-data` volume.
-3. Start the stack.
-4. Run `mongorestore --archive` inside the `mongo` container.
+Restore, retention and scheduling: [OPERATIONS.md](OPERATIONS.md).
 
 ## 5a. Measured performance (development host, `qwen3.5:4b`, 896 px)
 

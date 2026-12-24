@@ -43,7 +43,18 @@ x-backend-env: &backend-env
   ANALYSIS_FIXTURE_DELAY_MS: ${ANALYSIS_FIXTURE_DELAY_MS:-0}
   JOB_LEASE_SECONDS: ${JOB_LEASE_SECONDS:-300}
 
+# Logs rotate (50 MB per service at most), a crash is retried, and one service
+# cannot take the whole machine. Measured peaks: docs/quality/CAPACITY.md.
+x-service: &service
+  restart: on-failure:5
+  logging:
+    driver: json-file
+    options: {max-size: 10m, max-file: "5"}
+
 x-backend: &backend
+  <<: *service
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
   build:
     context: ./backend
     # Optional: point NOVAFLOW_HF_SEED at your Hugging Face hub cache to reuse
@@ -56,7 +67,9 @@ x-backend: &backend
 
 services:
   mongo:
+    <<: *service
     image: mongo:7
+    mem_limit: 1g
     volumes: [mongo-data:/data/db]
     healthcheck:
       test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
@@ -66,6 +79,8 @@ services:
   s3:
     # SeaweedFS 4.59 (Apache-2.0): persistent, S3-compatible, enforces presigned
     # POST policies, conditional reads/copies, SigV4 and SSE-S3 (ADR 0023).
+    <<: *service
+    mem_limit: 1g
     image: chrislusf/seaweedfs:4.59@sha256:99e4fa17c0e5e449e75faa67957a6216b4c342f9c5ab868474c25d5f028c3aef
     ports: ["127.0.0.1:5000:8333"]   # the browser uploads straight to it
     environment:
@@ -79,7 +94,7 @@ services:
         printf '{"identities":[{"name":"novaflow","credentials":[{"accessKey":"%s","secretKey":"%s"}],"actions":["Admin","Read","Write","List","Tagging"]}]}' "$$S3_ACCESS_KEY" "$$S3_SECRET_KEY" > /tmp/s3.json
         exec weed server -dir=/data -s3 -s3.port=8333 -s3.config=/tmp/s3.json -volume.max=0
     volumes: [s3-data:/data]
-    restart: unless-stopped
+    stop_grace_period: 30s   # it writes its index before leaving
 
   s3-init:
     <<: *backend
@@ -110,6 +125,7 @@ services:
 
   api:
     <<: *backend
+    mem_limit: 6g      # optional local image generation peaks at 5.7 GB here
     ports: ["127.0.0.1:8000:8000"]
     volumes: ["${NOVAFLOW_MODELS_DIR:-./.models}:/models:ro"]
     depends_on:
@@ -118,6 +134,8 @@ services:
 
   worker:
     <<: *backend
+    mem_limit: 2g
+    stop_grace_period: 40s   # WORKER_SHUTDOWN_GRACE_SECONDS (30) plus a margin
     command: ["python", "worker.py"]
     # The image's HTTP check is the API's; the worker reports liveness through
     # heartbeats, visible at GET /health/worker (live_workers).
@@ -128,6 +146,10 @@ services:
       s3-init: {condition: service_completed_successfully}
 
   frontend:
+    <<: *service
+    mem_limit: 512m
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
     build:
       context: ./frontend
       args:

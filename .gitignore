@@ -67,6 +67,9 @@ env/
 coverage.xml
 htmlcov/
 
+# local backups (scripts/backup.py): private data, never committed
+/backups/
+
 # runtime artifacts produced by the video pipeline
 backend/uploads/
 temp_frames_*/
