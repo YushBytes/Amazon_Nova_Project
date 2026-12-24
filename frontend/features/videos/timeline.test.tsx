@@ -1,5 +1,5 @@
 import { fireEvent, render, screen } from "@testing-library/react";
-import { EvidenceTimeline, coverageSummary } from "./timeline";
+import { EvidenceTimeline, coverageSummary, groupMarks } from "./timeline";
 import type { Finding } from "@/lib/api/videos";
 
 const finding = (id: string, t: number): Finding => ({
@@ -52,7 +52,54 @@ describe("evidence timeline", () => {
   });
 });
 
+describe("timeline marks", () => {
+  it("never places two targets closer than 24 px, and keeps every finding", () => {
+    const items = [0, 0.5, 1, 5, 9, 9.9, 10].map((t, i) => finding(`f${i}`, t));
+    for (const width of [150, 320, 900]) {
+      const groups = groupMarks(items, 10, width);
+      const centres = groups.map((g) => g.centre);
+      centres.slice(1).forEach((c, i) => expect(c - centres[i]!).toBeGreaterThanOrEqual(24));
+      expect(centres[0]).toBeGreaterThanOrEqual(12);
+      expect(centres.at(-1)).toBeLessThanOrEqual(width - 12);
+      expect(groups.flatMap((g) => g.findings)).toEqual(items);
+    }
+  });
+
+  it("names a shared target and steps through it", () => {
+    const onSelect = vi.fn();
+    const items = [finding("a", 4), finding("b", 5)];
+    render(
+      <EvidenceTimeline
+        duration={60}
+        findings={items}
+        selected={items[0] ?? null}
+        onSelect={onSelect}
+        sampling={sampling}
+        audio={null}
+        hasAudio={false}
+        time={0}
+        label={() => "Rival logo"}
+      />,
+    );
+    const target = screen.getByRole("button", { name: "2 findings from 0:04 to 0:05" });
+    expect(target).toHaveAttribute("aria-pressed", "true");
+    fireEvent.click(target);
+    expect(onSelect).toHaveBeenLastCalledWith(expect.objectContaining({ finding_id: "b" }));
+  });
+});
+
 describe("coverage summary", () => {
+  it("says that text between samples was checked, and that logos were not", () => {
+    const lines = coverageSummary(
+      { ...sampling, text: 1, text_probe: { fps: 4, complete: false } },
+      null,
+      false,
+    );
+    expect(lines[0]).toMatch(/7 frames analysed.*1 added because listed text was read/);
+    expect(lines[1]).toMatch(/4 times a second, but not to the end of the video/);
+    expect(lines[1]).toMatch(/Logos and objects without readable text were not/);
+  });
+
   it("states what was analysed, the blind gap, and what is never analysed", () => {
     const lines = coverageSummary(
       sampling,

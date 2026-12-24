@@ -128,7 +128,7 @@ export function VideoLibrary({ project }: { project: Project }) {
           title="No videos yet"
           description={
             canUpload
-              ? "Upload a short video and NovaFlow will sample it frame by frame for brand-safety concerns."
+              ? "Upload a short video and NovaFlow will check about one frame a second against your rules."
               : "Nothing has been uploaded to this project."
           }
           action={

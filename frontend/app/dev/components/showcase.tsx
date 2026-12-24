@@ -143,7 +143,7 @@ export function Showcase() {
               {TYPE.map(([role, className]) => (
                 <div key={role} className="grid gap-2 sm:grid-cols-[6rem_1fr] sm:items-baseline">
                   <span className="type-data text-muted">{role}</span>
-                  <span className={className}>Every frame, marked up</span>
+                  <span className={className}>Evidence, marked up</span>
                 </div>
               ))}
             </div>

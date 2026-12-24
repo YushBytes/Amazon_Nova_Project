@@ -1,25 +1,29 @@
 import type { Metadata, Viewport } from "next";
 import { connection } from "next/server";
-import { IBM_Plex_Mono, IBM_Plex_Sans, Newsreader } from "next/font/google";
+import localFont from "next/font/local";
 import "./globals.css";
 
-// Self-hosted at build time by next/font: browsers never contact Google.
-// Weight axis only: the optical-size axis more than doubled the font
-// download (measured 130 KiB) and was the main LCP cost on mobile.
-const serif = Newsreader({
-  subsets: ["latin"],
+// Bundled fonts (SIL OFL, licences beside them): a build needs no network for
+// them, and browsers never contact a font service. Latin subset, weight axis
+// only: the optical-size axis more than doubled the font download.
+const serif = localFont({
+  src: "./fonts/newsreader-latin.woff2",
+  weight: "200 800",
   variable: "--font-newsreader",
   display: "swap",
+  adjustFontFallback: "Times New Roman",
 });
-const sans = IBM_Plex_Sans({
-  subsets: ["latin"],
-  weight: ["400", "500", "600"],
+const sans = localFont({
+  src: "./fonts/ibm-plex-sans-latin.woff2",
+  weight: "400 600",
   variable: "--font-plex-sans",
   display: "swap",
 });
-const mono = IBM_Plex_Mono({
-  subsets: ["latin"],
-  weight: ["400", "500"],
+const mono = localFont({
+  src: [
+    { path: "./fonts/ibm-plex-mono-400-latin.woff2", weight: "400" },
+    { path: "./fonts/ibm-plex-mono-500-latin.woff2", weight: "500" },
+  ],
   variable: "--font-plex-mono",
   display: "swap",
 });
@@ -30,7 +34,7 @@ export const metadata: Metadata = {
     template: "%s · NovaFlow",
   },
   description:
-    "NovaFlow examines video frame by frame with a vision-language model, on your own hardware or with Amazon Nova, marks where and when each potential issue appears, and keeps a person in charge of every correction. In active development.",
+    "NovaFlow checks a video advert against your brand's own rules with local AI, marks where and when each issue appears, and keeps a person in charge of every correction.",
 };
 
 export const viewport: Viewport = {

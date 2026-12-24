@@ -447,7 +447,7 @@ function FindingsRail({
         ) : (
           <EmptyState
             title="No findings detected"
-            description={`The model reported nothing in the ${video.result.frames_analyzed} sampled frames. This is not a compliance guarantee: frames between samples were not examined.`}
+            description={`The model reported nothing in the ${video.result.frames_analyzed} sampled frames. This is not a compliance guarantee: the model does not see frames between samples.`}
           />
         )
       ) : (

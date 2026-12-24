@@ -13,7 +13,7 @@ token is missing, add it here first, then to `globals.css`.
 
 ## 1. Identity
 
-**What NovaFlow is.** A video-compliance tool: it examines every frame, marks
+**What NovaFlow is.** A video-compliance tool: it examines frames sampled from a video, marks
 where and when a problem appears, and lets a person approve the correction,
 which is then checked again.
 
@@ -106,8 +106,9 @@ dim 5.4 / 4.9 · finding 6.4 / 5.7 · rule 3.6 / 3.3.
 
 ## 3. Typography
 
-All three families are **SIL Open Font License 1.1**, self-hosted through
-`next/font` at build time — no runtime request to Google.
+All three families are **SIL Open Font License 1.1**, bundled in
+`frontend/app/fonts/` and served by the app — no request to Google, at build
+time or at runtime.
 
 | Role | Family | Notes |
 | :-- | :-- | :-- |
@@ -204,7 +205,7 @@ from **Radix UI** (behaviour and accessibility); styling is ours.
 | **Document row** *(Phase 5)* | Filename link with a file icon, size, pages (and pages without text), suggestion count; a StatusIndicator for Waiting / Indexing / Indexed / Failed, with the failure message in `danger` below. |
 | **Workflow timeline** *(Phase 6)* | Numbered steps (`data`) between `rule` lines: label, a StatusIndicator word, an effect Badge ("Read-only", or "Calls the analysis provider" / "Creates records" in `warning`), "Approved by you" in `info` when approved, and one sentence of what the step actually returned (never a progress guess). Usage against budget in one `small` line. |
 | **Approval card** *(Phase 6)* | `raised` panel with a 2px `warning` left border, `role="group"` named "Approval needed": the exact action in plain words, any staleness note, then Approve (primary) and Decline (secondary). Never auto-confirmed. |
-| **Evidence timeline** *(Phase 7, replaces Finding markers)* | On `viewer-raised`: analysed-frame ticks above the track (`viewer-dim` 8px for the regular grid, `viewer-text` 12px for scene changes), finding markers as before (`aria-pressed` on the selected one), a 6px sound band below (`viewer-dim`, gaps where silent), and a 1px `viewer-text` playhead. Previous/next buttons and Left/Right arrow keys step between findings. A one-line legend says what the ticks and band mean. On narrow screens markers can sit closer than 24px; the previous/next buttons and the issue's own time buttons are the equivalent full-size controls (WCAG 2.5.8). |
+| **Evidence timeline** *(Phase 7, replaces Finding markers)* | On `viewer-raised`: analysed-frame ticks above the track (`viewer-dim` 8px for the regular grid, `viewer-text` 12px for scene changes), finding markers as before (`aria-pressed` on the selected one), a 6px sound band below (`viewer-dim`, gaps where silent), and a 1px `viewer-text` playhead. Previous/next buttons and Left/Right arrow keys step between findings. A one-line legend says what the ticks and band mean. Every marker is a 24×24px target; markers that would sit closer than that share one target, named "N findings from A to B", and pressing it again steps through them (WCAG 2.5.8). |
 | **Coverage statement** *(Phase 7)* | `caption` heading and a short list in `small`: frames analysed by reason, the longest unsampled stretch, sound vs silence, and what is never analysed (speech, dedicated OCR). Always shown with a result; never omitted when the news is limited. |
 | **Correction editor** | Directly under the viewer, for the selected issue. Two columns from `md`: the analysed frame (its own shape, at most 60% of the screen height, region drawn by dragging) beside its controls. It opens with the suggested region and time, which cover the whole appearance. Method and motion are labelled radio chips with one line each; the region's four numeric fields (keyboard path) are in a disclosure; the window is two number fields. "Save correction", then "Approve this version" (disabled until saved). Before/After previews say "this frame only". One sentence always states the limit: hard edges, no repair of the picture underneath. |
 | **Verification result** | One heading per outcome (no longer detected; others remain; still visible; visible outside the corrected time; not enough evidence; check not completed), the reason, then "Next:". Recorded evidence sits in a disclosure. A success always says it covers this correction only. |

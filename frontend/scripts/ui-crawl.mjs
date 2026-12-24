@@ -11,6 +11,7 @@ const routes = [
   "/",
   "/sign-in",
   "/sign-up",
+  "/recover",
   "/status",
   "/dashboard",
   "/projects",

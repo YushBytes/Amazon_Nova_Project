@@ -3,6 +3,7 @@
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import type { Finding, ResultView } from "@/lib/api/videos";
 import { cn } from "@/lib/utils/cn";
+import { useElementSize } from "./evidence";
 import { categoryLabel, formatTimecode } from "./format";
 
 type Sampling = NonNullable<ResultView["sampling"]>;
@@ -43,12 +44,18 @@ export function coverageSummary(
 ): string[] {
   const lines: string[] = [];
   if (sampling) {
-    const total = sampling.fixed + sampling.scene;
+    const total = sampling.fixed + sampling.scene + (sampling.text ?? 0);
     lines.push(
       `${total} frames analysed: ${sampling.fixed} on the regular grid${
         sampling.scene ? `, ${sampling.scene} at detected scene changes` : ""
-      }. The longest stretch with no analysed frame is ${sampling.max_gap_seconds.toFixed(1)} s; anything shorter can fall between samples.`,
+      }${sampling.text ? `, ${sampling.text} added because listed text was read between samples` : ""}. The longest stretch with no analysed frame is ${sampling.max_gap_seconds.toFixed(1)} s; anything shorter can fall between samples.`,
     );
+    if (sampling.text_probe)
+      lines.push(
+        `Between samples, the words listed in your policy were also looked for ${sampling.text_probe.fps} times a second${
+          sampling.text_probe.complete ? "" : ", but not to the end of the video"
+        }. Logos and objects without readable text were not.`,
+      );
   } else {
     lines.push("Coverage details were not recorded for this result.");
   }
@@ -63,6 +70,21 @@ export function coverageSummary(
   }
   lines.push(onScreenTextLine(onScreenText));
   return lines;
+}
+
+const TARGET = 24; // px, the smallest touch target (WCAG 2.5.8)
+
+/** One 24 px target per cluster of marks, so no two targets ever overlap. */
+export function groupMarks(ordered: Finding[], duration: number, width: number) {
+  const groups: { centre: number; findings: Finding[] }[] = [];
+  for (const finding of ordered) {
+    const x = (Math.min(finding.timestamp, duration) / duration) * width;
+    const centre = Math.max(TARGET / 2, Math.min(width - TARGET / 2, x));
+    const last = groups[groups.length - 1];
+    if (last && centre - last.centre < TARGET) last.findings.push(finding);
+    else groups.push({ centre, findings: [finding] });
+  }
+  return groups;
 }
 
 export function EvidenceTimeline({
@@ -100,6 +122,9 @@ export function EvidenceTimeline({
     if (target) onSelect(target);
   };
   const silent = audio?.silent_segments ?? [];
+  const [track, size] = useElementSize<HTMLDivElement>();
+  const width = size.width || 320;
+  const marks = groupMarks(ordered, duration, width);
 
   return (
     <div className="bg-viewer-raised flex flex-col gap-2 px-3 py-2">
@@ -140,7 +165,7 @@ export function EvidenceTimeline({
                 key={`${s.timestamp}:${s.reason}`}
                 className={cn(
                   "absolute bottom-0 w-px -translate-x-1/2",
-                  s.reason === "scene" ? "bg-viewer-text h-3" : "bg-viewer-dim h-2",
+                  s.reason !== "fixed" ? "bg-viewer-text h-3" : "bg-viewer-dim h-2",
                 )}
                 style={{ left: pct(s.timestamp, duration) }}
               />
@@ -148,6 +173,7 @@ export function EvidenceTimeline({
           </div>
         ) : null}
         <div
+          ref={track}
           className="relative h-6"
           role="group"
           aria-label="Findings: use the arrow keys or the buttons to move between them"
@@ -162,22 +188,42 @@ export function EvidenceTimeline({
           }}
         >
           <div aria-hidden="true" className="bg-viewer-rule absolute top-1/2 h-px w-full" />
-          {ordered.map((finding) => (
-            <button
-              key={finding.finding_id}
-              type="button"
-              onClick={() => onSelect(finding)}
-              aria-label={`${label(finding) || categoryLabel(finding.category_key)} at ${formatTimecode(finding.timestamp)}`}
-              aria-pressed={selected?.finding_id === finding.finding_id}
-              className={cn(
-                "absolute top-0 h-6 w-2 -translate-x-1/2",
-                selected?.finding_id === finding.finding_id
-                  ? "bg-viewer-text"
-                  : "bg-viewer-finding",
-              )}
-              style={{ left: pct(finding.timestamp, duration) }}
-            />
-          ))}
+          {marks.map(({ centre, findings: group }) => {
+            const first = group[0]!;
+            const last = group[group.length - 1]!;
+            const current = group.findIndex((f) => f.finding_id === selected?.finding_id);
+            const from = formatTimecode(first.timestamp);
+            const to = formatTimecode(last.timestamp);
+            return (
+              <button
+                key={first.finding_id}
+                type="button"
+                onClick={() => onSelect(group[(current + 1) % group.length]!)}
+                aria-label={
+                  group.length === 1
+                    ? `${label(first) || categoryLabel(first.category_key)} at ${from}`
+                    : `${group.length} findings ${from === to ? `at ${from}` : `from ${from} to ${to}`}`
+                }
+                aria-pressed={current >= 0}
+                className="focus-visible:outline-viewer-focus absolute top-0 h-6 w-6 -translate-x-1/2"
+                style={{ left: `${centre}px` }}
+              >
+                {group.map((f) => (
+                  <span
+                    key={f.finding_id}
+                    aria-hidden="true"
+                    className={cn(
+                      "absolute top-0 h-6 w-1 -translate-x-1/2",
+                      f.finding_id === selected?.finding_id
+                        ? "bg-viewer-text z-10"
+                        : "bg-viewer-finding",
+                    )}
+                    style={{ left: `${(f.timestamp / duration) * width - centre + TARGET / 2}px` }}
+                  />
+                ))}
+              </button>
+            );
+          })}
         </div>
         {hasAudio && audio ? (
           <div
@@ -200,8 +246,8 @@ export function EvidenceTimeline({
         <span>{formatTimecode(duration)}</span>
       </p>
       <p className="type-small text-viewer-muted">
-        Ticks above the line are analysed frames (taller: scene changes); the band below is sound,
-        with gaps where it is silent.
+        Ticks above the line are analysed frames (taller: added at a scene change or where listed
+        text was read); the band below is sound, with gaps where it is silent.
       </p>
     </div>
   );

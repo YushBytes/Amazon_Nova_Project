@@ -97,7 +97,7 @@ export function AnalysisSummary({
           ? ` against ${result.policy.name} v${result.policy.version}`
           : " with the general check (no brand policy)"}
         . Findings are model judgments unless backed by text read on screen, and an analysis with no
-        issues is not proof that none exist: frames between samples were not examined.
+        issues is not proof that none exist: the model does not see frames between samples.
       </p>
       <p className="type-small text-ink">
         {/* One sentence in every state: a count-dependent line re-wrapped and shifted the page. */}
@@ -241,7 +241,7 @@ export function IssuesRail({
       ) : !data?.issues?.length ? (
         <EmptyState
           title="No issues detected"
-          description="Nothing in the sampled frames or the rule checks needs attention. This is not a guarantee: frames between samples were not examined, and the model can miss things."
+          description="Nothing in the sampled frames or the rule checks needs attention. This is not a guarantee: the model does not see frames between samples, and it can miss things."
         />
       ) : (
         <ol className="border-ink border-t" aria-label="Issues, most severe first">

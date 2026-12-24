@@ -7,7 +7,7 @@ const PARTS: ReadonlyArray<{ name: string; role: string }> = [
   },
   {
     name: "Checked twice",
-    role: "Exact wording is matched against text that was actually read, frame by frame. A rule that could not be checked is never shown as passed.",
+    role: "Exact wording is matched against text that was actually read in the frames it looked at. A rule that could not be checked is never shown as passed.",
   },
   {
     name: "Private by design",
