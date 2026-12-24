@@ -1,4 +1,32 @@
-# Deployment readiness (quality audit, 2026-12-22)
+# Deployment readiness
+
+## Current checklist (2026-12-24)
+
+| State | Verdict | Evidence |
+| :-- | :-- | :-- |
+| Locally verified | **Yes** | All suites, plus the real-model journey in a browser ([report](PRODUCT_QUALITY_REPORT.md) §6) |
+| Docker reproducible | **Yes** | Clean clone of `c0cd401`, new secrets and volumes: images built, stack healthy, `compose_smoke.py` passed with the real local model (worker killed and recovered, data kept over a restart). Docker reused cached layers; CI builds dependencies from nothing |
+| Secure demo ready | **Yes, on loopback** | `demo_session.py local`: production mode, one published port, proxy probe 28/28, API probe 52/52, clean stop. The tunnel itself has never been opened |
+| Public deployment ready | **No** | Items 1 to 4 and 6 to 7 of the owner checklist below |
+| Publicly deployed | **No** | Nothing is hosted anywhere |
+
+- [x] Locked dependencies; images build from the lock files
+- [x] Production-mode preflight: 77 settings checked, none refused
+- [x] Persistence across a full restart; a killed worker's job recovers
+- [x] Database backup restored into an empty server, counts equal
+- [x] Health and readiness probes; loopback-only ports
+- [x] Demo proxy configuration, CloudFormation lint, workflow lint
+- [ ] TLS on a real host name (needs the owner to authorize a tunnel or host)
+- [ ] Credential rotation and revocation confirmed (owner)
+- [ ] A host that can run the vision model: about 3.4 GB for the model plus 8 GB for the stack
+
+**Rollback:** images are tagged locally only. Check out the previous commit
+and run `docker compose up --build -d`; the volumes are kept, and records from
+this version stay readable because new fields are optional.
+
+---
+
+# Quality audit, 2026-12-22 (history)
 
 ## Clean-install evidence
 
