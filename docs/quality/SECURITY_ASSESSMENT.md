@@ -1,5 +1,8 @@
 # Security assessment (quality audit, 2026-12-22)
 
+> **Update 2026-12-24:** [PRODUCT_QUALITY_REPORT.md](PRODUCT_QUALITY_REPORT.md) has
+> the re-run probes: 52/52 in development mode, 52/52 and 28/28 behind the production-mode proxy. Gitleaks found nothing in the full history; `npm audit` reports 0 for shipped packages; pip-audit reports one unreachable Pillow advisory ([detail](../security/DEPENDENCY_SECURITY.md)).
+
 **Scope:** the running local Compose stack and the source tree.
 
 **Method:**

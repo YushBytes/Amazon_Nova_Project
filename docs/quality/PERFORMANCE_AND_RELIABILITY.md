@@ -1,5 +1,8 @@
 # Performance and reliability (quality audit, 2026-12-22)
 
+> **Update 2026-12-24:** [PRODUCT_QUALITY_REPORT.md](PRODUCT_QUALITY_REPORT.md) has
+> current timings, memory and API latency.
+
 **Host:** one Windows 11 laptop (Ryzen 5 5600H). Ollama offloads about 62% of
 `qwen3.5:4b` to the integrated Radeon GPU (`ollama ps`: "38%/62% CPU/GPU",
 corrected 2026-12-23; earlier text said CPU-only). Docker Desktop, the local

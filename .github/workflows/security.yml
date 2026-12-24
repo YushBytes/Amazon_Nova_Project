@@ -56,19 +56,13 @@ jobs:
         # deployment installs. `--disable-pip` is valid because every line is
         # pinned and hashed, so pip-audit needs no resolver.
         #
-        # Known findings as of 2026-12-13 (upgrade Phase 1). Each is assessed
-        # in docs/security/DEPENDENCY_SECURITY.md, which is the record to
-        # update - not this comment:
-        #   python-jose 3.5.0  PYSEC-2026-4298  (no fix published)
-        #   ecdsa       0.19.2 PYSEC-2026-1325  (no fix planned, upstream)
-        # Both leave with the PyJWT migration approved for upgrade Phase 2.
-        # Resolved in Phase 1: dnspython (pinned 2.9.2) and five mcp GHSAs
-        # (strands-agents 1.69.0 admits mcp 2.3.0).
+        # Known findings are assessed in docs/security/DEPENDENCY_SECURITY.md.
+        # As of 2026-12-24: pillow 13.0.0, CVE-2026-137940, no fix published
+        # and not reachable (nothing here uses PIL.ImageMath).
         #
-        # `continue-on-error` because both have NO available fix:
-        # failing the build would make this permanently red and train everyone
-        # to ignore it. The step still prints every finding, and the summary
-        # below is what a reviewer reads. Revisit when fixes ship.
+        # `continue-on-error` because an advisory without a fix would make this
+        # permanently red and train everyone to ignore it. The step prints every
+        # finding, and the summary below is what a reviewer reads.
         continue-on-error: true
         run: |
           pip-audit -r backend/requirements.lock --disable-pip --desc --progress-spinner off \

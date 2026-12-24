@@ -196,3 +196,14 @@ preserved. Commits from `badb2f5` to `83b2299`, all pushed.
 | Credentials | Exact owner steps: docs/operations/OWNER_CREDENTIAL_ACTIONS.md (not confirmed) |
 | Licence | Apache-2.0 text and NOTICE prepared (docs/proposed/); dependency scan recorded; not adopted |
 | Release | Draft v0.9.0 notes; **no tag** |
+
+## Product closure (2026-12-24)
+
+| Item | Result |
+| :-- | :-- |
+| Owner's advert | Three true issues with exact times; can and claim corrected and verified, frame by frame |
+| Held-out adverts (10 clips, 2 runs) | Precision 0.85 -> 1.00, recall 0.92 unchanged; model calls 62 -> 30 |
+| Correction and verification | Windows reach the scene cut; named outcomes; 8/8 verdicts correct |
+| Product pages | Phase wording, ids and endpoints removed; axe at 3 widths |
+| Evidence | docs/quality/PRODUCT_QUALITY_REPORT.md, ADR 0032 |
+| Not done | Public deployment, credential confirmation, licence, tag (owner) |

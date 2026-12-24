@@ -285,6 +285,9 @@ uv pip sync -p .venv/Scripts/python.exe backend/requirements-dev.lock
 #   or without uv: ./.venv/Scripts/python.exe -m pip install --require-hashes -r backend/requirements-dev.lock
 
 # Backend tests — measured 2026-12-13 (upgrade Phase 1 backend corrections):
+#   PRODUCT CLOSURE (2026-12-24): with a disposable mongo:7 AND
+#   NOVAFLOW_REQUIRE_INTEGRATION=1 1886 passed, 0 skipped; Vitest 300;
+#   integration Playwright 40.
 #   QUALITY AUDIT (2026-12-22, clean clone, Python 3.11): with a disposable
 #   mongo:7 AND NOVAFLOW_REQUIRE_INTEGRATION=1 1780 passed, 0 skipped
 #   (MONGODB_TEST_URL must name a database, e.g. .../novaflow_pytest).
@@ -1039,6 +1042,20 @@ project `novaflow-demo`, `.env.demo`, production mode, 90 MiB uploads) behind
 `site/` is the static portfolio. `pages.yml` is manual-only and needs Pages
 enabled by the owner. Its media must be real app captures on synthetic
 footage; real-v1 photographs are never published.
+
+### 11.0.16 Product closure (2026-12-24)
+
+ADR 0032. `text_evidence.py` turns recognised text into per-frame evidence;
+`issues.py` groups by rule, reading, place and scene cut; projects carry
+`brand_names`; corrections use half-open windows `[start, end)` that reach the
+cut; `verification.py` returns named results. **Never**:
+- put brand names or allowed names in the POLICY prompt without re-measuring
+  boxes (it lowered them below the test's floor);
+- treat a partial reading as a listed name, or drop a finding because of one;
+- suggest a window from the last sighting alone;
+- report a rule as passed when frames were not checked (`incomplete`);
+- show phases, endpoints, record ids or worker terms in the product;
+- tune against `scripts/advert_evaluation.py` clips: they are held out.
 
 ### 11.1 Vertical-slice development
 

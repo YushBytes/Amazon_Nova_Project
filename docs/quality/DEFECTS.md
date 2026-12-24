@@ -1,5 +1,11 @@
 # Defect register (quality audit, 2026-12-22)
 
+**Defects found and fixed on 2026-12-24** (sampling half a second late,
+corrections ending early, the advertiser flagged as a rival, false
+"confirmed" evidence, stale page after a workflow, and others) are listed with
+their regression tests in
+[PRODUCT_QUALITY_REPORT.md §5](PRODUCT_QUALITY_REPORT.md).
+
 Severity:
 - **High**: wrong result, data or security impact.
 - **Medium**: misleading output or a resource/robustness gap.

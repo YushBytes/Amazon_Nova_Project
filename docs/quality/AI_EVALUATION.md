@@ -1,5 +1,8 @@
 # AI evaluation report (quality audit, 2026-12-22)
 
+> **Update 2026-12-24:** [PRODUCT_QUALITY_REPORT.md](PRODUCT_QUALITY_REPORT.md) has
+> the held-out advert set, before and after, and the correction verdicts.
+
 Every figure below comes from a run of the real local model or engine on
 this machine:
 - `qwen3.5:4b@d8b0f5e9760c` on Ollama 0.40.22, partly offloaded to the laptop's

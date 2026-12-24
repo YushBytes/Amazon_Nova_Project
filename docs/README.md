@@ -1,20 +1,21 @@
 # Documentation index
 
 Start with the root [README](../README.md). For the current, evidence-based
-state of the product, read [quality/README.md](quality/README.md), the
-2026-12-22 audit with its verdicts.
+state of the product, read
+[quality/PRODUCT_QUALITY_REPORT.md](quality/PRODUCT_QUALITY_REPORT.md)
+(2026-12-24) and [quality/DEPLOYMENT_READINESS.md](quality/DEPLOYMENT_READINESS.md).
 
 ## Current: describes the system as it is
 
 | Topic | Documents |
 | :-- | :-- |
 | State and status | [DEVELOPMENT_STATE.md](DEVELOPMENT_STATE.md) (working checkpoint), [COMPLETION_MATRIX.md](COMPLETION_MATRIX.md), [PHASE_LEDGER.md](PHASE_LEDGER.md), [RELEASE_AUDIT.md](RELEASE_AUDIT.md) |
-| Quality audit | [quality/](quality/README.md): coverage, defects, AI evaluation, security, performance, cleanup, deployment readiness |
+| Quality | [PRODUCT_QUALITY_REPORT](quality/PRODUCT_QUALITY_REPORT.md) (latest); the 2026-12-22 audit in [quality/](quality/README.md): coverage, defects, AI evaluation, security, performance, cleanup, deployment readiness |
 | Architecture | [SYSTEM_ARCHITECTURE](architecture/SYSTEM_ARCHITECTURE.md), [API_CONTRACTS](architecture/API_CONTRACTS.md), [DATA_ARCHITECTURE](architecture/DATA_ARCHITECTURE.md), [VIDEO_PIPELINE](architecture/VIDEO_PIPELINE.md), [VIDEO_UPLOADS](architecture/VIDEO_UPLOADS.md), [PROJECT_PERSISTENCE](architecture/PROJECT_PERSISTENCE.md), [PERFORMANCE](architecture/PERFORMANCE.md) |
-| Decisions | [architecture/decisions/](architecture/decisions/), ADRs 0001-0029. The AI design is in ADRs 0019-0028; the remote demo profile is ADR 0029 |
+| Decisions | [architecture/decisions/](architecture/decisions/), ADRs 0001-0032. The AI design is in ADRs 0019-0028, 0030 and 0032; the remote demo profile is ADR 0029 |
 | Pipeline and remediation | [PIPELINE_ARCHITECTURE.md](PIPELINE_ARCHITECTURE.md), [PIPELINE_OPERATIONS.md](PIPELINE_OPERATIONS.md), [REMEDIATION.md](REMEDIATION.md) |
 | Security | [security/](security/) (authentication, threat model, dependencies, frontend), [SECURITY_OPERATIONS.md](SECURITY_OPERATIONS.md) |
-| Operations | [DEMO_SESSIONS](operations/DEMO_SESSIONS.md) (remote demo + portfolio), [FINAL_DEPLOYMENT_ARCHITECTURE](operations/FINAL_DEPLOYMENT_ARCHITECTURE.md), [ZERO_COST_DEPLOYMENT_FEASIBILITY](operations/ZERO_COST_DEPLOYMENT_FEASIBILITY.md), [LOCAL_DEPLOYMENT](operations/LOCAL_DEPLOYMENT.md), [DEPLOYMENT](operations/DEPLOYMENT.md), [DEPLOYMENT_OPTIONS](operations/DEPLOYMENT_OPTIONS.md), [CLOUD_VALIDATION_PLAN](operations/CLOUD_VALIDATION_PLAN.md), [OWNER_CREDENTIAL_ACTIONS](operations/OWNER_CREDENTIAL_ACTIONS.md) |
+| Operations | [DEVELOPMENT_SETUP](operations/DEVELOPMENT_SETUP.md) (parts by hand), [DEMO_SESSIONS](operations/DEMO_SESSIONS.md) (remote demo + portfolio), [FINAL_DEPLOYMENT_ARCHITECTURE](operations/FINAL_DEPLOYMENT_ARCHITECTURE.md), [ZERO_COST_DEPLOYMENT_FEASIBILITY](operations/ZERO_COST_DEPLOYMENT_FEASIBILITY.md), [LOCAL_DEPLOYMENT](operations/LOCAL_DEPLOYMENT.md), [DEPLOYMENT](operations/DEPLOYMENT.md), [DEPLOYMENT_OPTIONS](operations/DEPLOYMENT_OPTIONS.md), [CLOUD_VALIDATION_PLAN](operations/CLOUD_VALIDATION_PLAN.md), [OWNER_CREDENTIAL_ACTIONS](operations/OWNER_CREDENTIAL_ACTIONS.md) |
 | Evaluation data | [evaluation/](evaluation/): raw outputs of every real-model run, kept byte-exact |
 | Design and accessibility | [../DESIGN.md](../DESIGN.md), [design/](design/), [ACCESSIBILITY_CHECKS.md](ACCESSIBILITY_CHECKS.md) |
 | Release (owner-gated) | [RELEASE_NOTES.md](RELEASE_NOTES.md) (draft), [LICENSING_AND_VERSIONING.md](LICENSING_AND_VERSIONING.md), [proposed/](proposed/) (licence text, not adopted), [DEMO_WALKTHROUGH.md](DEMO_WALKTHROUGH.md) |

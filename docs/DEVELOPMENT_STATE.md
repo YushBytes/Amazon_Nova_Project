@@ -13,6 +13,12 @@ settings or visibility, history rewrites.
 
 ## Current checkpoint
 
+- **Product closure (2026-12-24): implemented and verified locally.**
+  ADR 0032 and `docs/quality/PRODUCT_QUALITY_REPORT.md` hold the decisions,
+  before/after measurements, test counts and known misses. Public deployment
+  stays held; owner items are in `docs/quality/DEPLOYMENT_READINESS.md`.
+  - Next: owner review of the running app, then the owner-gated items.
+
 - **Product optimization program (2026-12-23/24): PARTIAL PASS.**
   Public deployment stays held (owner directive).
   - **Built and evidenced:**

@@ -139,6 +139,14 @@ four packages and any `import jose` out. The original proposal follows.
   1. Rotate `JWT_SECRET_KEY` in any environment that ever used that literal.
   2. Revoke the previously exposed 21st.dev API key, if not already done.
 
+### Open advisories (2026-12-24)
+
+| Package | Advisory | Reachable here? | Action |
+| :-- | :-- | :-- | :-- |
+| pillow 13.0.0 (via the OCR and image engines) | CVE-2026-137940: `ImageMath` divide or modulo by -1 can crash the process | No. Neither NovaFlow nor any installed package outside Pillow imports `ImageMath` | Upgrade when a fixed release exists; 13.0.0 is the newest |
+
+`npm audit --omit=dev`: 0 vulnerabilities.
+
 ## 7. Updating a dependency
 
 Sources are `backend/requirements.txt` (runtime) and

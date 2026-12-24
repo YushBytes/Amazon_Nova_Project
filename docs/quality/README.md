@@ -7,6 +7,10 @@
 | Spend | $0. No AWS or Bedrock call was made |
 | Data | every test used fresh, isolated accounts; existing data was verified intact afterwards |
 
+**Latest: [PRODUCT_QUALITY_REPORT.md](PRODUCT_QUALITY_REPORT.md) (2026-12-24)**
+holds the current AI, correction, performance and test results. The reports
+below are the 2026-12-22 audit, with dated updates where a finding changed.
+
 ## Reports in this folder
 
 | Report | Contents |
