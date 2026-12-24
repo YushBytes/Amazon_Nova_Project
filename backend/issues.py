@@ -165,6 +165,12 @@ def _read_class(finding: dict, rule: dict | None) -> str | None:
     return "allowed" if finding.get("allowed_name") else best
 
 
+def says_absent(finding: dict, rule: dict | None) -> bool:
+    """The finding's own words say the item is not there, and no listed or
+    similar text was read on it. Such a finding is not evidence that it is."""
+    return _read_class(finding, rule) == "denied"
+
+
 def _compatible(a: str | None, b: str | None) -> bool:
     if a is None or b is None or a == b:
         return True
@@ -312,7 +318,8 @@ def _suggested(members: list[dict], window: tuple[float, float]) -> dict | None:
     largest = max(boxes, key=area)
     moving = area(union) > 2.5 * area(largest)
     box = largest if moving else union
-    pad_y, pad_x = 0.03 * (box[2] - box[0]), 0.03 * (box[3] - box[1])
+    # The model's boxes run small: measured, 3% left a strip of a can uncovered.
+    pad_y, pad_x = 0.08 * (box[2] - box[0]), 0.08 * (box[3] - box[1])
     return {"bounding_box": [round(max(0.0, box[0] - pad_y), 1), round(max(0.0, box[1] - pad_x), 1),
                              round(min(1000.0, box[2] + pad_y), 1), round(min(1000.0, box[3] + pad_x), 1)],
             "start_seconds": round(window[0], 3), "end_seconds": round(window[1], 3),

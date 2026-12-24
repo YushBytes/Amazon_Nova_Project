@@ -103,8 +103,35 @@ def test_the_same_item_just_outside_the_corrected_time_is_its_own_result():
     assert "whole appearance" in ev["next_step"]
 
 
+def test_an_item_missed_inside_and_outside_the_time_says_both():
+    ev = run(an=analysis([det(1.0), det(3.0)]))
+    assert ev["result"] == "target_still_present" and "3.0 s" in ev["reason"]
+    assert "whole appearance" in ev["next_step"] and "region" in ev["next_step"]
+
+
+def test_a_finding_that_says_the_item_is_not_there_does_not_fail_a_correction():
+    """Measured on the owner's advert: the can was covered, and the model wrote
+    "a can labeled 'NOVA', which is not RIVALCOLA ... does not violate"."""
+    import issues
+
+    rule = {"phrases": ["RIVALCOLA"], "allowed_phrases": ["NOVA"]}
+    denial = {"description": "A can labeled 'NOVA', which is not RIVALCOLA and does not violate the rule."}
+    assert issues.says_absent(denial, rule)
+    assert not issues.says_absent({**denial, "text_read": "RIVALCOLA", "text_match": "exact"}, rule)
+    assert not issues.says_absent({"description": "A red can on the right."}, rule)
+
+    kept = {**det(1.0), "says_absent": True}
+    ev = run(an=analysis([kept]))
+    assert ev["result"] == "target_resolved" and ev["set_aside_findings"] == [kept]
+    assert run(an=analysis([kept, det(1.0)]))["result"] == "target_still_present"
+
+
 def test_results_distinguish_present_resolved_and_other_findings():
-    assert run(an=analysis([det(1.0)]))["result"] == "target_still_present"
+    present = run(an=analysis([det(1.0)]))
+    assert present["result"] == "target_still_present" and "mask" not in present["next_step"]
+    blurred = record()
+    blurred["edit"] = {**blurred["edit"], "method": "blur"}
+    assert "solid mask" in run(rec=blurred, an=analysis([det(1.0)]))["next_step"]
     assert run()["result"] == "target_resolved"
     other = run(an=analysis([det(1.0, category="claims")]))
     assert other["outcome"] == verification.OUTCOME_VERIFIED and other["result"] == "target_resolved_other_findings"

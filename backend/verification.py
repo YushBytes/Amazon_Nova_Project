@@ -176,6 +176,7 @@ async def read_output_findings(output_video_id: str, owner: str) -> dict:
     from pymongo.errors import PyMongoError
 
     import frame_store
+    import issues
 
     try:
         output_record, items = await frame_store.published_items(output_video_id, owner)
@@ -185,6 +186,8 @@ async def read_output_findings(output_video_id: str, owner: str) -> dict:
             "The analysis results for the corrected video could not be read."
         ) from exc
 
+    published = (output_record or {}).get("published") or {}
+    rules = {r["rule_id"]: r for r in (published.get("policy") or {}).get("rules") or []}
     detections: list[dict] = []
     audited = failed = 0
     audited_timestamps: list[float] = []
@@ -218,9 +221,11 @@ async def read_output_findings(output_video_id: str, owner: str) -> dict:
                     "frame_number": _as_int(item.get("frame_number")),
                     "bounding_box": raw.get("bounding_box"),
                     "rule_id": raw.get("rule_id"),
+                    # The issue list sets such a finding aside; the verdict
+                    # must not contradict it.
+                    "says_absent": issues.says_absent(raw, rules.get(raw.get("rule_id"))),
                 }
             )
-    published = (output_record or {}).get("published") or {}
     return {
         "detections": detections,
         "frames_seen": len(items),
@@ -480,7 +485,10 @@ def evaluate(
             return evidence
 
     # --- a completed analysis with real audited frames --------------------
-    findings = analysis.get("detections") or []
+    reported = analysis.get("detections") or []
+    findings = [f for f in reported if not f.get("says_absent")]
+    # Kept in the record, never silently dropped.
+    evidence["set_aside_findings"] = [f for f in reported if f.get("says_absent")]
     target_box = edit.get("bounding_box") or target.get("bounding_box")
     matches = find_target_matches(findings, target_category, target_timestamp,
                                   target_box=target_box, target_rule_id=target.get("rule_id"),
@@ -527,6 +535,8 @@ def evaluate(
     elif matches:
         result = RESULT_TARGET_PRESENT
         next_step = "Correct it again from the original with a larger region, or follow the item if it moves."
+        if edit.get("method") == "blur":
+            next_step += " A blurred product can still be recognised; a solid mask hides it."
     elif other:
         result = RESULT_RESOLVED_OTHERS
         next_step = ("Other findings remain. Open the corrected video and correct them there, so this "
@@ -552,6 +562,12 @@ def evaluate(
             f"The targeted finding (“{target}”) is still detected "
             f"in the corrected video."
         )
+        if outside:  # The time was short as well: a larger region alone would fail again.
+            at = sorted(float(f["timestamp"]) for f in outside)
+            reason += (f" It is also visible outside the corrected time, at "
+                       f"{', '.join(f'{t:.1f} s' for t in at[:4])}.")
+            next_step = ("Correct it again from the original, with a time that covers the whole "
+                         "appearance and a region that covers the whole item.")
 
     evidence.update(
         {
