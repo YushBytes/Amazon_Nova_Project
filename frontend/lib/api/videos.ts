@@ -159,9 +159,11 @@ export const resultViewSchema = z.object({
       profile: z.enum(["fixed", "adaptive"]),
       fixed: count,
       scene: count,
+      text: z.optional(count),
+      text_probe: opt(z.object({ fps: count, complete: z.boolean() })),
       max_gap_seconds: z.number(),
       samples: z.optional(
-        z.array(z.object({ timestamp: z.number(), reason: z.enum(["fixed", "scene"]) })),
+        z.array(z.object({ timestamp: z.number(), reason: z.enum(["fixed", "scene", "text"]) })),
       ),
     }),
   ),

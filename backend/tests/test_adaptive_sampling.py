@@ -49,7 +49,7 @@ def test_fixed_sampling_misses_the_brief_event_and_adaptive_catches_it(flash, tm
 def test_coverage_reports_counts_by_reason_and_the_largest_gap(flash, tmp_path, monkeypatch):
     fixed = _extract(flash, tmp_path, monkeypatch, "fixed")
     adaptive = _extract(flash, tmp_path, monkeypatch, "adaptive")
-    assert extractor.coverage(fixed, 4.0) == {"fixed": 4, "scene": 0, "max_gap_seconds": 1.0}
+    assert extractor.coverage(fixed, 4.0) == {"fixed": 4, "scene": 0, "text": 0, "max_gap_seconds": 1.0}
     cov = extractor.coverage(adaptive, 4.0)
     assert cov["fixed"] == 4 and cov["scene"] >= 1 and cov["max_gap_seconds"] <= 1.0
 
@@ -142,3 +142,55 @@ def test_the_profile_is_part_of_the_reuse_identity():
     c = pipeline.frame_fingerprint(**common, sample_reason="scene")
     del os.environ["FRAME_SAMPLING_PROFILE"]
     assert len({a, b, c}) == 3
+
+
+def _probe(flash, tmp_path, monkeypatch, *, always=False, **env):
+    """Text recognition stands in for the real engine: the red event "says"
+    the listed claim, so the test measures sampling, not OCR quality."""
+    import media_text
+    import pipeline
+
+    for name, value in env.items():
+        monkeypatch.setenv(name, value)
+    reads = []
+
+    def recognize(data):
+        path = tmp_path / "one.jpg"
+        path.write_bytes(data)
+        r, g, _b = pixel(path, 320, 180)
+        reads.append(1)
+        return [{"text": "Clinically proven", "box": [100, 100, 200, 800]}] if always or (
+            r > 200 and g < 80) else []
+
+    monkeypatch.setattr(media_text, "recognize_text", recognize)
+    fixed = _extract(flash, tmp_path, monkeypatch, "fixed")
+    frames, info = pipeline.add_brief_text(str(flash), fixed, ["Clinically proven"],
+                                           tmp_path / "probes", duration=4.0)
+    return frames, info, reads
+
+
+def test_listed_text_between_samples_adds_the_frame_that_shows_it(flash, tmp_path, monkeypatch):
+    frames, info, reads = _probe(flash, tmp_path, monkeypatch)
+    added = [f for f in frames if f.reason == "text"]
+    assert added and all(FLASH_START <= f.timestamp <= FLASH_END for f in added)
+    assert [f.frame_number for f in frames] == list(range(len(frames)))
+    assert [f.timestamp for f in frames if f.reason == "fixed"] == [0.0, 1.0, 2.0, 3.0]
+    assert info == {"fps": 4, "complete": True}
+    # 16 pictures were looked at; one that did not change is read once.
+    assert len(reads) < 16
+
+
+def test_text_the_samples_already_show_adds_no_model_call(flash, tmp_path, monkeypatch):
+    frames, _info, _reads = _probe(flash, tmp_path, monkeypatch, always=True)
+    assert [f.reason for f in frames] == ["fixed"] * 4
+
+
+def test_the_look_between_samples_is_bounded_and_says_so(flash, tmp_path, monkeypatch):
+    frames, info, _reads = _probe(flash, tmp_path, monkeypatch, MAX_FRAMES_PER_VIDEO="4")
+    assert len(frames) == 4 and info["complete"] is False
+
+
+def test_an_invalid_probe_rate_fails_configuration(monkeypatch):
+    monkeypatch.setenv("TEXT_PROBE_FPS", "50")
+    with pytest.raises(config.ConfigurationError):
+        config.load_text_probe_fps()

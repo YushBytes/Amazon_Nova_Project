@@ -116,7 +116,8 @@ class ExtractedFrame:
     width: int | None
     height: int | None
     # Why this frame was sampled (upgrade Phase 7): "fixed" (the regular
-    # FRAME_SAMPLE_FPS grid) or "scene" (a detected scene change).
+    # FRAME_SAMPLE_FPS grid), "scene" (a detected scene change) or "text" (a
+    # word the policy lists was read here, between samples; ADR 0033).
     reason: str = "fixed"
 
 
@@ -460,6 +461,24 @@ def scene_frames(path, out: Path, *, threshold: float, edge: int, limit: int, ti
     return result
 
 
+def probe_frames(path, out: Path, *, fps: int, edge: int, limit: int, duration: float,
+                 timeout: float, should_stop=None) -> list[ExtractedFrame]:
+    """A denser grid, only to be read for listed words (ADR 0033)."""
+    out.mkdir(parents=True, exist_ok=True)
+    vf = (f"fps={fps}:round=up,scale=w='min({edge},iw)':h='min({edge},ih)':"
+          f"force_original_aspect_ratio=decrease:force_divisible_by=2")
+    code, _ = _run_supervised(
+        ["ffmpeg", "-nostdin", "-hide_banner", "-v", "error", "-y", "-i", str(path), "-vf", vf,
+         "-frames:v", str(limit), "-q:v", "3", "-start_number", "0", str(out / "probe_%05d.jpg")],
+        timeout=timeout, should_stop=should_stop, stderr_path=out / "ffmpeg-probe.log")
+    if code != 0:
+        raise ExtractionError("The video could not be read between samples.")
+    return [ExtractedFrame(frame_number=-1, timestamp=round(n / fps, 3), path=str(file),
+                           width=w, height=h, reason="text")
+            for n, file in enumerate(sorted(out.glob("probe_*.jpg"))) if n / fps < duration
+            for w, h in [_jpeg_size(file)]]
+
+
 def scene_cuts(path, *, timeout: float, should_stop=None, threshold: float = 0.3) -> list[float]:
     """Times of hard cuts, from every decoded frame at thumbnail size.
 
@@ -497,6 +516,7 @@ def coverage(frames: list[ExtractedFrame], duration: float) -> dict:
     gap = max((b - a for a, b in zip(edges, edges[1:])), default=duration)
     return {"fixed": sum(f.reason == "fixed" for f in frames),
             "scene": sum(f.reason == "scene" for f in frames),
+            "text": sum(f.reason == "text" for f in frames),
             "max_gap_seconds": round(gap, 3)}
 
 

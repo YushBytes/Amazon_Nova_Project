@@ -188,7 +188,13 @@ class ResultPolicyView(BaseModel):
 
 class SampleView(BaseModel):
     timestamp: float
-    reason: Literal["fixed", "scene"]
+    reason: Literal["fixed", "scene", "text"]
+
+
+class TextProbeView(BaseModel):
+    """Listed words were also looked for between samples (ADR 0033)."""
+    fps: int
+    complete: bool
 
 
 class SamplingView(BaseModel):
@@ -196,6 +202,8 @@ class SamplingView(BaseModel):
     profile: Literal["fixed", "adaptive"]
     fixed: int
     scene: int
+    text: int = 0
+    text_probe: TextProbeView | None = None
     max_gap_seconds: float
     samples: list[SampleView] = []
 

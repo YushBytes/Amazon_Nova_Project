@@ -49,6 +49,7 @@ import logging
 import shutil
 import tempfile
 import threading
+from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -535,6 +536,19 @@ async def _run_claimed(record, claim_id, monitor, provider, work_dir: Path) -> d
         await _terminal(record, claim_id, JobState.FAILED, str(exc), stage="extraction")
         return failed
 
+    probing = None
+    listed = sorted({p for r in (policy.text_rules if policy else ()) for p in r.get("phrases") or ()})
+    if listed and config_module().load_text_probe_fps() and _reads_text():
+        try:
+            frames, probing = await asyncio.to_thread(
+                add_brief_text, fetched.path, frames, listed, work_dir / "probes",
+                duration=media.duration_seconds, should_stop=monitor.stop.is_set)
+        except extractor.ExtractionStopped:
+            return await _stopped(record, claim_id, monitor) or failed
+        except extractor.ExtractionError:
+            # An addition: the regular samples stand, and coverage says so.
+            logger.warning("Text between samples could not be read for %s", video_id)
+
     cuts: list[float] | None = None
     try:
         cuts = await asyncio.to_thread(
@@ -830,6 +844,7 @@ async def _run_claimed(record, claim_id, monitor, provider, work_dir: Path) -> d
                     "brand_names": list(brand_names),
                     "sampling": {"scene_cuts": cuts, "profile": config.load_sampling_profile(),
                                  **extractor.coverage(frames, media.duration_seconds),
+                                 "text_probe": probing,
                                  "samples": [{"timestamp": f.timestamp, "reason": f.reason}
                                              for f in frames]},
                     "audio": audio,
@@ -1084,6 +1099,77 @@ def frame_repeats(frames: dict[int, bytes]) -> dict[int, tuple[int, str]]:
                 continue
         kept, kept_grey = number, grey
     return out
+
+
+# Bounds on the look between samples (ADR 0033): recognition takes about 0.7 s
+# a frame here, and every added frame is one more model call.
+MAX_PROBE_READS = 120
+MAX_TEXT_FRAMES = 20
+
+
+def _reads_text() -> bool:
+    import media_text
+
+    return media_text.ocr_enabled()
+
+
+def add_brief_text(path, frames: list, phrases: list[str], out: Path, *, duration: float,
+                   should_stop=None) -> tuple[list, dict]:
+    """Add frames where a listed word was read that neither neighbouring sample
+    shows, so a claim on screen for less than a sampling interval is analysed.
+
+    A picture that did not change is not read again. Returns the frames in time
+    order and what was looked at; `complete` is False when the bound stopped it.
+    """
+    import config
+    import extractor
+    import media_text
+    import text_evidence
+
+    fps = config.load_text_probe_fps()
+    probes = extractor.probe_frames(
+        path, out, fps=fps, edge=config.load_frame_max_edge(), duration=duration,
+        limit=int(duration * fps) + 1, timeout=config.load_ffmpeg_timeout_seconds(),
+        should_stop=should_stop)
+    sampled = {f.timestamp for f in frames}
+    line = sorted([*frames, *(p for p in probes if p.timestamp not in sampled)],
+                  key=lambda f: f.timestamp)
+    same_as = frame_repeats({i: Path(f.path).read_bytes() for i, f in enumerate(line)})
+    read: dict[int, frozenset] = {}
+
+    def words(i: int) -> frozenset:
+        i = same_as[i][0] if i in same_as else i
+        if i not in read:
+            if should_stop is not None and should_stop():
+                raise extractor.ExtractionStopped("Stopped.")
+            try:
+                lines = media_text.recognize_text(Path(line[i].path).read_bytes())
+            except (media_text.MediaTextError, media_text.MediaTextUnavailable):
+                lines = []
+            read[i] = frozenset(p for p in phrases
+                                if any(h["match"] == "exact" for h in text_evidence.find(p, lines)))
+        return read[i]
+
+    samples = [i for i, f in enumerate(line) if f.timestamp in sampled]
+    room = min(MAX_TEXT_FRAMES, config.load_max_frames_per_video() - len(frames))
+    found, complete = [], True
+    for i, frame in enumerate(line):
+        if frame.timestamp in sampled:
+            continue
+        if len(read) >= MAX_PROBE_READS or len(found) >= room:
+            complete = False
+            break
+        shown = words(i)
+        if shown:
+            around = [words(max((s for s in samples if s < i), default=i)),
+                      words(min((s for s in samples if s > i), default=i))]
+            if i > samples[-1]:
+                around.pop()
+            if any(all(p not in w for w in around) for p in shown):
+                found.append(frame)
+    merged = sorted([*frames, *found], key=lambda f: f.timestamp)
+    return ([replace(f, frame_number=n) for n, f in enumerate(merged)],
+            {"fps": fps, "complete": complete})
 
 
 def _lines(text_fields: dict) -> list[str]:
