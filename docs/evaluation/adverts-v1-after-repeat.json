@@ -1,0 +1,525 @@
+{
+ "set": "adverts-v1",
+ "synthetic": true,
+ "summary": {
+  "clips": 10,
+  "events": 12,
+  "tp": 11,
+  "fp": 0,
+  "fn": 1,
+  "event_precision": 1.0,
+  "event_precision_ci95": [
+   0.7412,
+   1.0
+  ],
+  "event_recall": 0.917,
+  "event_recall_ci95": [
+   0.6461,
+   0.9851
+  ],
+  "event_f1": 0.957,
+  "clean_rule_checks": 19,
+  "false_positive_rate": 0.0,
+  "split_events": 0,
+  "mean_time_overlap": 0.824,
+  "mean_region_iou": 0.455,
+  "rule_severity_correct": 1.0,
+  "frame": {
+   "tp": 31,
+   "fp": 3,
+   "fn": 0,
+   "tn": 90,
+   "precision": 0.912,
+   "recall": 1.0
+  }
+ },
+ "seconds": 469,
+ "clips": {
+  "clean": {
+   "events": [],
+   "extra_issues": [],
+   "frames": {
+    "tp": 0,
+    "fp": 0,
+    "fn": 0,
+    "tn": 12
+   },
+   "set_aside": 0,
+   "provider_calls": 1,
+   "reused_frames": 5,
+   "at": 23,
+   "checks": {
+    "rival": "no_findings",
+    "claim": "no_findings",
+    "notice": "observed"
+   }
+  },
+  "rival-can": {
+   "events": [
+    {
+     "rule": "rival",
+     "start": 1.5,
+     "end": 4.5,
+     "box": [
+      300,
+      600,
+      820,
+      800
+     ],
+     "speed": 0,
+     "found": true,
+     "issues": 1,
+     "reported": [
+      2.0,
+      4.0
+     ],
+     "time_overlap": 0.667,
+     "region_iou": 0.595,
+     "severity_ok": true
+    }
+   ],
+   "extra_issues": [],
+   "frames": {
+    "tp": 3,
+    "fp": 0,
+    "fn": 0,
+    "tn": 9
+   },
+   "set_aside": 0,
+   "provider_calls": 3,
+   "reused_frames": 3,
+   "at": 61,
+   "checks": {
+    "rival": "findings",
+    "claim": "no_findings",
+    "notice": "observed"
+   }
+  },
+  "rival-small-poster": {
+   "events": [
+    {
+     "rule": "rival",
+     "start": 2,
+     "end": 5,
+     "box": [
+      150,
+      700,
+      200,
+      800
+     ],
+     "speed": 0,
+     "found": true,
+     "issues": 1,
+     "reported": [
+      2.0,
+      4.0
+     ],
+     "time_overlap": 0.667,
+     "region_iou": 0.855,
+     "severity_ok": true
+    }
+   ],
+   "extra_issues": [],
+   "frames": {
+    "tp": 3,
+    "fp": 0,
+    "fn": 0,
+    "tn": 9
+   },
+   "set_aside": 0,
+   "provider_calls": 3,
+   "reused_frames": 3,
+   "at": 104,
+   "checks": {
+    "rival": "findings",
+    "claim": "no_findings",
+    "notice": "observed"
+   }
+  },
+  "rival-moving": {
+   "events": [
+    {
+     "rule": "rival",
+     "start": 0,
+     "end": 6,
+     "box": [
+      300,
+      50,
+      820,
+      250
+     ],
+     "speed": 110,
+     "found": true,
+     "issues": 1,
+     "reported": [
+      0.0,
+      6.0
+     ],
+     "time_overlap": 1.0,
+     "region_iou": 0.174,
+     "severity_ok": true
+    }
+   ],
+   "extra_issues": [],
+   "frames": {
+    "tp": 6,
+    "fp": 0,
+    "fn": 0,
+    "tn": 6
+   },
+   "set_aside": 0,
+   "provider_calls": 6,
+   "reused_frames": 0,
+   "at": 206,
+   "checks": {
+    "rival": "findings",
+    "claim": "no_findings",
+    "notice": "observed"
+   }
+  },
+  "rival-obscured": {
+   "events": [
+    {
+     "rule": "rival",
+     "start": 2,
+     "end": 5,
+     "box": [
+      300,
+      600,
+      820,
+      800
+     ],
+     "speed": 0,
+     "found": true,
+     "issues": 1,
+     "reported": [
+      2.0,
+      4.0
+     ],
+     "time_overlap": 0.667,
+     "region_iou": 0.381,
+     "severity_ok": true
+    }
+   ],
+   "extra_issues": [],
+   "frames": {
+    "tp": 3,
+    "fp": 0,
+    "fn": 0,
+    "tn": 9
+   },
+   "set_aside": 0,
+   "provider_calls": 4,
+   "reused_frames": 3,
+   "at": 257,
+   "checks": {
+    "rival": "findings",
+    "claim": "no_findings",
+    "notice": "observed"
+   }
+  },
+  "claim-no-notice": {
+   "events": [
+    {
+     "rule": "claim",
+     "start": 3,
+     "end": 6,
+     "box": [
+      80,
+      200,
+      170,
+      800
+     ],
+     "speed": 0,
+     "found": true,
+     "issues": 1,
+     "reported": [
+      3.0,
+      6.0
+     ],
+     "time_overlap": 1.0,
+     "region_iou": 0.458,
+     "severity_ok": true
+    },
+    {
+     "rule": "notice",
+     "start": null,
+     "end": null,
+     "box": null,
+     "speed": 0,
+     "found": true,
+     "issues": 1
+    }
+   ],
+   "extra_issues": [],
+   "frames": {
+    "tp": 3,
+    "fp": 3,
+    "fn": 0,
+    "tn": 6
+   },
+   "set_aside": 1,
+   "provider_calls": 2,
+   "reused_frames": 4,
+   "at": 291,
+   "checks": {
+    "rival": "findings",
+    "claim": "findings",
+    "notice": "not_observed"
+   }
+  },
+  "multiple": {
+   "events": [
+    {
+     "rule": "rival",
+     "start": 1,
+     "end": 5,
+     "box": [
+      300,
+      600,
+      820,
+      800
+     ],
+     "speed": 0,
+     "found": true,
+     "issues": 1,
+     "reported": [
+      1.0,
+      4.0
+     ],
+     "time_overlap": 0.75,
+     "region_iou": 0.472,
+     "severity_ok": true
+    },
+    {
+     "rule": "claim",
+     "start": 2,
+     "end": 5,
+     "box": [
+      80,
+      200,
+      170,
+      800
+     ],
+     "speed": 0,
+     "found": true,
+     "issues": 1,
+     "reported": [
+      2.0,
+      4.0
+     ],
+     "time_overlap": 0.667,
+     "region_iou": 0.479,
+     "severity_ok": true
+    },
+    {
+     "rule": "notice",
+     "start": null,
+     "end": null,
+     "box": null,
+     "speed": 0,
+     "found": true,
+     "issues": 1
+    }
+   ],
+   "extra_issues": [],
+   "frames": {
+    "tp": 7,
+    "fp": 0,
+    "fn": 0,
+    "tn": 5
+   },
+   "set_aside": 0,
+   "provider_calls": 4,
+   "reused_frames": 2,
+   "at": 362,
+   "checks": {
+    "rival": "findings",
+    "claim": "findings",
+    "notice": "not_observed"
+   }
+  },
+  "other-brand-allowed": {
+   "events": [],
+   "extra_issues": [],
+   "frames": {
+    "tp": 0,
+    "fp": 0,
+    "fn": 0,
+    "tn": 12
+   },
+   "set_aside": 0,
+   "provider_calls": 3,
+   "reused_frames": 3,
+   "at": 400,
+   "checks": {
+    "rival": "no_findings",
+    "claim": "no_findings",
+    "notice": "observed"
+   }
+  },
+  "brief-claim": {
+   "events": [
+    {
+     "rule": "claim",
+     "start": 2.2,
+     "end": 2.7,
+     "box": [
+      80,
+      200,
+      170,
+      800
+     ],
+     "speed": 0,
+     "found": false,
+     "issues": 0
+    }
+   ],
+   "extra_issues": [],
+   "frames": {
+    "tp": 0,
+    "fp": 0,
+    "fn": 0,
+    "tn": 12
+   },
+   "set_aside": 0,
+   "provider_calls": 1,
+   "reused_frames": 5,
+   "at": 418,
+   "checks": {
+    "rival": "no_findings",
+    "claim": "no_findings",
+    "notice": "observed"
+   }
+  },
+  "two-scenes": {
+   "events": [
+    {
+     "rule": "rival",
+     "start": 0,
+     "end": 3,
+     "box": [
+      300,
+      600,
+      820,
+      800
+     ],
+     "speed": 0,
+     "found": true,
+     "issues": 1,
+     "reported": [
+      0.0,
+      3.0
+     ],
+     "time_overlap": 1.0,
+     "region_iou": 0.433,
+     "severity_ok": true
+    },
+    {
+     "rule": "rival",
+     "start": 5,
+     "end": 8,
+     "box": [
+      300,
+      150,
+      820,
+      350
+     ],
+     "speed": 0,
+     "found": true,
+     "issues": 1,
+     "reported": [
+      5.0,
+      8.0
+     ],
+     "time_overlap": 1.0,
+     "region_iou": 0.247,
+     "severity_ok": true
+    }
+   ],
+   "extra_issues": [],
+   "frames": {
+    "tp": 6,
+    "fp": 0,
+    "fn": 0,
+    "tn": 10
+   },
+   "set_aside": 0,
+   "provider_calls": 3,
+   "reused_frames": 5,
+   "at": 469,
+   "checks": {
+    "rival": "findings",
+    "claim": "no_findings",
+    "notice": "observed"
+   }
+  }
+ },
+ "general": {
+  "clean": [],
+  "rival-can": [
+   [
+    "Third-party branding: \u201cZESTRA\u201d",
+    "0:02\u20130:04",
+    "medium",
+    "needs_confirmation"
+   ]
+  ],
+  "other-brand-allowed": [
+   [
+    "Third-party branding: \u201cMERIDIAN\u201d",
+    "0:01\u20130:04",
+    "medium",
+    "needs_confirmation"
+   ]
+  ]
+ },
+ "speech": [
+  [
+   "Prohibited phrase heard: \u201cguaranteed results\u201d",
+   "Heard at 0:00",
+   "transcript"
+  ]
+ ],
+ "corrections": [
+  {
+   "rule": "rival",
+   "method": "mask",
+   "window": [
+    1.0,
+    3.0
+   ],
+   "state": "verification_failed",
+   "result": "target_visible_outside_window",
+   "reason": "The corrected time (1.0\u20133.0 s) is clear, but the same item is still visible at 3.0 s, 4.0 s.",
+   "next_step": "Correct it again from the original, with a time that covers the whole appearance.",
+   "seconds": 89
+  },
+  {
+   "rule": "rival",
+   "method": "mask",
+   "window": [
+    0.0,
+    5.0
+   ],
+   "state": "verified",
+   "result": "target_resolved_other_findings",
+   "reason": "The targeted finding (\u201ccompetitor branding\u201d) is no longer detected at its place in the corrected video.",
+   "next_step": "Other findings remain. Open the corrected video and correct them there, so this correction is kept.",
+   "seconds": 97
+  },
+  {
+   "rule": "claim",
+   "method": "blur",
+   "window": [
+    1.0,
+    5.0
+   ],
+   "state": "verified",
+   "result": "target_resolved_other_findings",
+   "reason": "The targeted finding (\u201cclaims\u201d) is no longer detected at its place in the corrected video.",
+   "next_step": "Other findings remain. Open the corrected video and correct them there, so this correction is kept.",
+   "seconds": 61
+  }
+ ]
+}

@@ -1,0 +1,515 @@
+{
+ "set": "adverts-v1",
+ "synthetic": true,
+ "summary": {
+  "clips": 10,
+  "events": 12,
+  "tp": 11,
+  "fp": 2,
+  "fn": 1,
+  "event_precision": 0.846,
+  "event_precision_ci95": [
+   0.5776,
+   0.9567
+  ],
+  "event_recall": 0.917,
+  "event_recall_ci95": [
+   0.6461,
+   0.9851
+  ],
+  "event_f1": 0.88,
+  "clean_rule_checks": 19,
+  "false_positive_rate": 0.053,
+  "split_events": 1,
+  "mean_time_overlap": 0.695,
+  "mean_region_iou": 0.363,
+  "rule_severity_correct": 1.0,
+  "frame": {
+   "tp": 31,
+   "fp": 5,
+   "fn": 0,
+   "tn": 88,
+   "precision": 0.861,
+   "recall": 1.0
+  }
+ },
+ "seconds": 746,
+ "clips": {
+  "clean": {
+   "events": [],
+   "extra_issues": [],
+   "frames": {
+    "tp": 0,
+    "fp": 0,
+    "fn": 0,
+    "tn": 12
+   },
+   "set_aside": 0,
+   "provider_calls": 2,
+   "reused_frames": 4,
+   "at": 47,
+   "checks": {
+    "rival": "no_findings",
+    "claim": "no_findings",
+    "notice": "observed"
+   }
+  },
+  "rival-can": {
+   "events": [
+    {
+     "rule": "rival",
+     "start": 1.5,
+     "end": 4.5,
+     "box": [
+      300,
+      600,
+      820,
+      800
+     ],
+     "speed": 0,
+     "found": true,
+     "issues": 1,
+     "reported": [
+      2.0,
+      4.0
+     ],
+     "time_overlap": 0.667,
+     "region_iou": 0.522,
+     "severity_ok": true
+    }
+   ],
+   "extra_issues": [],
+   "frames": {
+    "tp": 3,
+    "fp": 0,
+    "fn": 0,
+    "tn": 9
+   },
+   "set_aside": 0,
+   "provider_calls": 5,
+   "reused_frames": 2,
+   "at": 105,
+   "checks": {
+    "rival": "findings",
+    "claim": "no_findings",
+    "notice": "observed"
+   }
+  },
+  "rival-small-poster": {
+   "events": [
+    {
+     "rule": "rival",
+     "start": 2,
+     "end": 5,
+     "box": [
+      150,
+      700,
+      200,
+      800
+     ],
+     "speed": 0,
+     "found": true,
+     "issues": 1,
+     "reported": [
+      2.0,
+      4.0
+     ],
+     "time_overlap": 0.667,
+     "region_iou": 0.238,
+     "severity_ok": true
+    }
+   ],
+   "extra_issues": [],
+   "frames": {
+    "tp": 3,
+    "fp": 0,
+    "fn": 0,
+    "tn": 9
+   },
+   "set_aside": 0,
+   "provider_calls": 7,
+   "reused_frames": 1,
+   "at": 184,
+   "checks": {
+    "rival": "findings",
+    "claim": "no_findings",
+    "notice": "observed"
+   }
+  },
+  "rival-moving": {
+   "events": [
+    {
+     "rule": "rival",
+     "start": 0,
+     "end": 6,
+     "box": [
+      300,
+      50,
+      820,
+      250
+     ],
+     "speed": 110,
+     "found": true,
+     "issues": 2,
+     "reported": [
+      0.0,
+      5.0
+     ],
+     "time_overlap": 0.833,
+     "region_iou": 0.256,
+     "severity_ok": true
+    }
+   ],
+   "extra_issues": [],
+   "frames": {
+    "tp": 6,
+    "fp": 0,
+    "fn": 0,
+    "tn": 6
+   },
+   "set_aside": 0,
+   "provider_calls": 12,
+   "reused_frames": 0,
+   "at": 323,
+   "checks": {
+    "rival": "findings",
+    "claim": "no_findings",
+    "notice": "observed"
+   }
+  },
+  "rival-obscured": {
+   "events": [
+    {
+     "rule": "rival",
+     "start": 2,
+     "end": 5,
+     "box": [
+      300,
+      600,
+      820,
+      800
+     ],
+     "speed": 0,
+     "found": true,
+     "issues": 1,
+     "reported": [
+      2.0,
+      4.0
+     ],
+     "time_overlap": 0.667,
+     "region_iou": 0.522,
+     "severity_ok": true
+    }
+   ],
+   "extra_issues": [],
+   "frames": {
+    "tp": 3,
+    "fp": 0,
+    "fn": 0,
+    "tn": 9
+   },
+   "set_aside": 0,
+   "provider_calls": 7,
+   "reused_frames": 1,
+   "at": 406,
+   "checks": {
+    "rival": "findings",
+    "claim": "no_findings",
+    "notice": "observed"
+   }
+  },
+  "claim-no-notice": {
+   "events": [
+    {
+     "rule": "claim",
+     "start": 3,
+     "end": 6,
+     "box": [
+      80,
+      200,
+      170,
+      800
+     ],
+     "speed": 0,
+     "found": true,
+     "issues": 1,
+     "reported": [
+      3.0,
+      5.0
+     ],
+     "time_overlap": 0.667,
+     "region_iou": null,
+     "severity_ok": true
+    },
+    {
+     "rule": "notice",
+     "start": null,
+     "end": null,
+     "box": null,
+     "speed": 0,
+     "found": true,
+     "issues": 1
+    }
+   ],
+   "extra_issues": [
+    {
+     "title": "Potential issue under \u201cNo Zestra branding\u201d",
+     "rule": "rival",
+     "certainty": "needs_confirmation"
+    }
+   ],
+   "frames": {
+    "tp": 3,
+    "fp": 3,
+    "fn": 0,
+    "tn": 6
+   },
+   "set_aside": 0,
+   "provider_calls": 3,
+   "reused_frames": 3,
+   "at": 452,
+   "checks": {
+    "rival": "findings",
+    "claim": "findings",
+    "notice": "not_observed"
+   }
+  },
+  "multiple": {
+   "events": [
+    {
+     "rule": "rival",
+     "start": 1,
+     "end": 5,
+     "box": [
+      300,
+      600,
+      820,
+      800
+     ],
+     "speed": 0,
+     "found": true,
+     "issues": 1,
+     "reported": [
+      1.0,
+      4.0
+     ],
+     "time_overlap": 0.75,
+     "region_iou": 0.46,
+     "severity_ok": true
+    },
+    {
+     "rule": "claim",
+     "start": 2,
+     "end": 5,
+     "box": [
+      80,
+      200,
+      170,
+      800
+     ],
+     "speed": 0,
+     "found": true,
+     "issues": 1,
+     "reported": [
+      2.0,
+      4.0
+     ],
+     "time_overlap": 0.667,
+     "region_iou": 0.541,
+     "severity_ok": true
+    },
+    {
+     "rule": "notice",
+     "start": null,
+     "end": null,
+     "box": null,
+     "speed": 0,
+     "found": true,
+     "issues": 1
+    }
+   ],
+   "extra_issues": [],
+   "frames": {
+    "tp": 7,
+    "fp": 0,
+    "fn": 0,
+    "tn": 5
+   },
+   "set_aside": 0,
+   "provider_calls": 10,
+   "reused_frames": 1,
+   "at": 554,
+   "checks": {
+    "rival": "findings",
+    "claim": "findings",
+    "notice": "not_observed"
+   }
+  },
+  "other-brand-allowed": {
+   "events": [],
+   "extra_issues": [],
+   "frames": {
+    "tp": 0,
+    "fp": 0,
+    "fn": 0,
+    "tn": 12
+   },
+   "set_aside": 0,
+   "provider_calls": 3,
+   "reused_frames": 3,
+   "at": 589,
+   "checks": {
+    "rival": "no_findings",
+    "claim": "no_findings",
+    "notice": "observed"
+   }
+  },
+  "brief-claim": {
+   "events": [
+    {
+     "rule": "claim",
+     "start": 2.2,
+     "end": 2.7,
+     "box": [
+      80,
+      200,
+      170,
+      800
+     ],
+     "speed": 0,
+     "found": false,
+     "issues": 0
+    }
+   ],
+   "extra_issues": [
+    {
+     "title": "Potential issue under \u201cNo clinical claims\u201d",
+     "rule": "claim",
+     "certainty": "text_confirmed"
+    }
+   ],
+   "frames": {
+    "tp": 0,
+    "fp": 2,
+    "fn": 0,
+    "tn": 10
+   },
+   "set_aside": 1,
+   "provider_calls": 5,
+   "reused_frames": 3,
+   "at": 659,
+   "checks": {
+    "rival": "findings",
+    "claim": "findings",
+    "notice": "observed"
+   }
+  },
+  "two-scenes": {
+   "events": [
+    {
+     "rule": "rival",
+     "start": 0,
+     "end": 3,
+     "box": [
+      300,
+      600,
+      820,
+      800
+     ],
+     "speed": 0,
+     "found": true,
+     "issues": 1,
+     "reported": [
+      0.0,
+      2.0
+     ],
+     "time_overlap": 0.667,
+     "region_iou": 0.474,
+     "severity_ok": true
+    },
+    {
+     "rule": "rival",
+     "start": 5,
+     "end": 8,
+     "box": [
+      300,
+      150,
+      820,
+      350
+     ],
+     "speed": 0,
+     "found": true,
+     "issues": 1,
+     "reported": [
+      5.0,
+      7.0
+     ],
+     "time_overlap": 0.667,
+     "region_iou": 0.255,
+     "severity_ok": true
+    }
+   ],
+   "extra_issues": [],
+   "frames": {
+    "tp": 6,
+    "fp": 0,
+    "fn": 0,
+    "tn": 10
+   },
+   "set_aside": 0,
+   "provider_calls": 8,
+   "reused_frames": 3,
+   "at": 746,
+   "checks": {
+    "rival": "findings",
+    "claim": "no_findings",
+    "notice": "observed"
+   }
+  }
+ },
+ "general": {
+  "clean": [
+   [
+    "Possible competitor branding",
+    "0:00\u20130:05",
+    "medium",
+    "needs_confirmation"
+   ]
+  ],
+  "rival-can": [
+   [
+    "Possible competitor branding",
+    "0:00\u20130:05",
+    "medium",
+    "needs_confirmation"
+   ],
+   [
+    "Possible competitor branding",
+    "0:02\u20130:04",
+    "medium",
+    "needs_confirmation"
+   ]
+  ],
+  "other-brand-allowed": [
+   [
+    "Possible competitor branding",
+    "0:00\u20130:05",
+    "medium",
+    "needs_confirmation"
+   ],
+   [
+    "Possible competitor branding",
+    "0:01\u20130:04",
+    "medium",
+    "needs_confirmation"
+   ]
+  ]
+ },
+ "speech": [
+  [
+   "Prohibited phrase heard: No spoken guarantee",
+   "Heard at 0:00",
+   "transcript"
+  ]
+ ]
+}
