@@ -47,9 +47,11 @@ export function SpokenAndOnScreenText({ transcript, onScreenText, onSeek }: Prop
         </div>
       ) : null}
       {lines.length ? (
-        <div className="flex flex-col gap-2">
-          <h3 className="type-small text-ink">Text recognised in analysed frames</h3>
-          <ol aria-label="On-screen text" className="border-rule flex flex-col border-t">
+        <details>
+          <summary className="type-small text-ink cursor-pointer">
+            Text recognised in analysed frames ({lines.length})
+          </summary>
+          <ol aria-label="On-screen text" className="border-rule mt-2 flex flex-col border-t">
             {lines.map((line) => (
               <li key={`${line.first_seen}:${line.text}`} className="border-rule border-b">
                 <button
@@ -70,7 +72,7 @@ export function SpokenAndOnScreenText({ transcript, onScreenText, onSeek }: Prop
           {onScreenText?.truncated ? (
             <p className="type-small text-muted">Only the first lines are listed.</p>
           ) : null}
-        </div>
+        </details>
       ) : null}
     </section>
   );

@@ -24,7 +24,7 @@ export const CERTAINTY_LABELS: Record<Issue["certainty"], string> = {
   close_up_confirmed: "Confirmed by a close-up reading",
   text_not_found: "Not found in the text read on screen",
   needs_confirmation: "Needs your confirmation",
-  allowed_name_read: "An allowed name was read: check",
+  allowed_name_read: "Set aside for a check",
   measured: "Measured from the file",
   transcript: "From the speech transcript",
 };
@@ -95,7 +95,7 @@ export function AnalysisSummary({
         Checked {result.frames_analyzed} sampled frames
         {result.policy
           ? ` against ${result.policy.name} v${result.policy.version}`
-          : " against the baseline checks"}
+          : " with the general check (no brand policy)"}
         . Findings are model judgments unless backed by text read on screen, and an analysis with no
         issues is not proof that none exist: frames between samples were not examined.
       </p>
@@ -149,8 +149,21 @@ function IssueCard({
         <dl className="flex flex-col gap-3 px-2 pb-4">
           {[
             ["What was detected", issue.observed],
+            ...(issue.seen_in ? [["Where and when", issue.seen_in]] : []),
             ["Why it matters", issue.why_it_matters],
             ["How certain", issue.certainty_basis],
+            ...(issue.severity
+              ? [
+                  [
+                    "Severity",
+                    `${SEVERITY[issue.severity]?.label} — ${
+                      issue.severity_source === "rule"
+                        ? "set by your policy rule"
+                        : "the model’s estimate, not a rule of yours"
+                    }`,
+                  ],
+                ]
+              : []),
             ["Recommended action", issue.recommended_action],
             [
               "Review status",
@@ -249,8 +262,8 @@ export function IssuesRail({
             Set aside for a check ({data.set_aside.length})
           </summary>
           <p className="type-small text-ink-2 mt-2">
-            The close-up showed only a name your rule allows. These are kept, not removed: confirm
-            before ignoring them.
+            Only a name you allow was read here, or the model’s own note says nothing is there.
+            These are kept, not removed: confirm before ignoring them.
           </p>
           <ol className="mt-2" aria-label="Set-aside issues">
             {data.set_aside.map((issue) => (

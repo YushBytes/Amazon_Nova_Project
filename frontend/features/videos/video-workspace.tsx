@@ -10,7 +10,7 @@ import { LoadingRegion, Skeleton } from "@/components/ui/skeleton";
 import { EmptyState, ErrorState } from "@/components/ui/states";
 import { StatusIndicator } from "@/components/ui/status-indicator";
 import { ApiError, describeError } from "@/lib/api/client";
-import type { Finding, Issue, ResultPolicy, Video } from "@/lib/api/videos";
+import type { Finding, Issue, IssueList, ResultPolicy, Video } from "@/lib/api/videos";
 import { KIND_LABELS, STATUS_LABELS } from "@/features/policies/labels";
 import { CitationQuote } from "@/features/knowledge/knowledge";
 import { ReviewWorkflow } from "@/features/workflows/review-workflow";
@@ -175,9 +175,7 @@ function OutcomeNotice({ video, readOnly }: { video: Video; readOnly: boolean })
     );
   }
   if (job.state !== "failed" && job.state !== "cancelled") return null;
-  const kept = video.result
-    ? ` The result of analysis run ${video.result.attempt} is still shown below.`
-    : "";
+  const kept = video.result ? " The last completed result is still shown below." : "";
   return (
     <section className="flex flex-col items-start gap-3">
       <ErrorState
@@ -200,10 +198,12 @@ function OutcomeNotice({ video, readOnly }: { video: Video; readOnly: boolean })
           onClick={() => action.mutate("retry")}
         >
           <RotateCcw aria-hidden="true" className="size-4" strokeWidth={1.5} />
-          Retry analysis (attempt {job.attempt + 1} of {job.max_attempts})
+          Retry analysis
         </Button>
       ) : job.state === "failed" && job.attempt >= job.max_attempts ? (
-        <p className="type-small text-ink-2">No attempts remain for this video.</p>
+        <p className="type-small text-ink-2">
+          This video cannot be retried again. Upload it once more to analyse it.
+        </p>
       ) : null}
       {action.isError ? (
         <p role="alert" className="type-small text-danger">
@@ -235,6 +235,8 @@ function Viewer({
   const [time, setTime] = useState(0);
   const [intrinsic, setIntrinsic] = useState<{ width: number; height: number } | null>(null);
   const [unplayable, setUnplayable] = useState(false);
+  // The viewer takes the video's own shape, capped so a portrait ad fits a screen.
+  const shape = intrinsic ?? video.media;
   const duration = video.media?.duration_seconds ?? null;
   const fps = video.result?.sample_fps ?? 1;
   // The overlay belongs to one sampled instant; it shows only while the
@@ -244,7 +246,11 @@ function Viewer({
 
   return (
     <div className="bg-viewer flex flex-col">
-      <div ref={frameRef} className="relative aspect-video w-full overflow-hidden">
+      <div
+        ref={frameRef}
+        className="relative max-h-[70vh] w-full overflow-hidden"
+        style={{ aspectRatio: shape ? `${shape.width} / ${shape.height}` : "16 / 9" }}
+      >
         {video.playback_url ? (
           <video
             ref={player}
@@ -400,7 +406,7 @@ function FindingsRail({
           Findings
         </h2>
         <p className="type-small text-ink-2">
-          From analysis run {video.result.attempt}, {video.result.frames_analyzed} sampled frames.
+          Every finding, frame by frame, from {video.result.frames_analyzed} sampled frames.
         </p>
       </div>
       <FilterChips
@@ -505,81 +511,81 @@ function FindingDetail({
   videoId,
   duration,
   canAct,
+  issue,
+  projectId,
 }: {
   finding: Finding;
   policy: ResultPolicy | null;
   videoId: string;
   duration: number | null;
   canAct: boolean;
+  issue: Issue | null;
+  projectId: string;
 }) {
   const rule =
     policy && finding.rule_id ? policy.rules.find((r) => r.rule_id === finding.rule_id) : undefined;
   return (
     <section aria-labelledby="detail-heading" className="flex flex-col gap-4">
       <h2 id="detail-heading" className="type-h3">
-        {findingTitle(finding, policy)} at {formatTimecode(finding.timestamp)}
+        {issue?.title ?? findingTitle(finding, policy)}
+        {" · "}
+        <span className="text-muted">{issue?.time_label ?? formatTimecode(finding.timestamp)}</span>
       </h2>
-      <AnalysedFrame finding={finding} />
-      <dl className="border-ink border-t">
-        {[
-          ...(policy
-            ? [
-                [
-                  "Policy rule",
-                  rule ? (
-                    <span key="r">
-                      {rule.title} <span className="type-data text-muted">{rule.rule_id}</span>
-                    </span>
-                  ) : (
-                    "The model did not cite a rule of this policy"
-                  ),
-                ],
-              ]
-            : []),
-          ["Description", finding.description || "Not reported"],
-          ...(finding.second_look
-            ? [
-                [
-                  "Close-up text",
-                  <span key="s">
-                    {finding.second_look.read ? `“${finding.second_look.read}”` : "Nothing legible"}{" "}
-                    <span className="text-muted">
-                      — what the model read on a close-up of the region. Compare it with the rule.
-                    </span>
-                  </span>,
-                ],
-              ]
-            : []),
-          ["Model’s label", finding.category],
-          ["Severity", severityLabel(finding.severity)],
-          ["Confidence", confidenceLabel(finding.model_confidence)],
-          [
-            "Region",
-            finding.bounding_box ? (
-              <span key="r" className="type-data">
-                [{finding.bounding_box.map((v) => Math.round(v)).join(", ")}] of 1000
-              </span>
-            ) : (
-              "No single location reported"
-            ),
-          ],
-          [
-            "Frame",
-            <span key="f" className="type-data">
-              #{finding.frame_number}
-            </span>,
-          ],
-        ].map(([term, value]) => (
-          <div
-            key={String(term)}
-            className="border-rule grid grid-cols-[7.5rem_1fr] gap-3 border-b py-2.5"
-          >
-            <dt className="type-small text-muted">{term}</dt>
-            <dd className="type-small min-w-0 break-words">{value}</dd>
-          </div>
-        ))}
-      </dl>
-      <CorrectionPanel videoId={videoId} finding={finding} duration={duration} canAct={canAct} />
+      <CorrectionPanel
+        videoId={videoId}
+        finding={finding}
+        duration={duration}
+        canAct={canAct}
+        suggestion={issue?.suggested_correction}
+        correctionId={issue?.correction?.remediation_id}
+        projectId={projectId}
+      />
+      <details className="border-rule border-t pt-3">
+        <summary className="type-label cursor-pointer">
+          The analysed frame at {formatTimecode(finding.timestamp)} and what the model reported
+        </summary>
+        <div className="mt-4 flex flex-col gap-4">
+          <AnalysedFrame finding={finding} />
+          <dl className="border-ink border-t">
+            {[
+              ...(policy
+                ? [["Policy rule", rule?.title ?? "The model did not cite a rule of this policy"]]
+                : []),
+              ["Description", finding.description || "Not reported"],
+              ...(finding.second_look
+                ? [
+                    [
+                      "Close-up text",
+                      <span key="s">
+                        {finding.second_look.read
+                          ? `“${finding.second_look.read}”`
+                          : "Nothing legible"}{" "}
+                        <span className="text-muted">
+                          — what the model read on a close-up of the region.
+                        </span>
+                      </span>,
+                    ],
+                  ]
+                : []),
+              ["Model’s label", finding.category],
+              ["Severity in this frame", severityLabel(finding.severity)],
+              ["Confidence", confidenceLabel(finding.model_confidence)],
+              [
+                "Region",
+                finding.bounding_box ? "Shown on the frame above" : "No single location reported",
+              ],
+            ].map(([term, value]) => (
+              <div
+                key={String(term)}
+                className="border-rule grid grid-cols-[7.5rem_1fr] gap-3 border-b py-2.5"
+              >
+                <dt className="type-small text-muted">{term}</dt>
+                <dd className="type-small min-w-0 break-words">{value}</dd>
+              </div>
+            ))}
+          </dl>
+        </div>
+      </details>
     </section>
   );
 }
@@ -588,7 +594,19 @@ function FindingDetail({
 // policy outcomes
 // ---------------------------------------------------------------------------
 
-function PolicyChecks({ policy, projectId }: { policy: ResultPolicy; projectId: string }) {
+function PolicyChecks({
+  policy,
+  projectId,
+  issues,
+}: {
+  policy: ResultPolicy;
+  projectId: string;
+  issues: IssueList | undefined;
+}) {
+  // Every finding of the rule was set aside: a red "Findings" would contradict the issue list.
+  const onlySetAside = (id: string) =>
+    Boolean(issues?.set_aside?.some((i) => i.rule_id === id)) &&
+    !issues?.issues?.some((i) => i.rule_id === id);
   const rules = new Map(policy.rules.map((r) => [r.rule_id, r]));
   return (
     <section aria-labelledby="policy-checks-heading" className="flex flex-col gap-3">
@@ -611,7 +629,10 @@ function PolicyChecks({ policy, projectId }: { policy: ResultPolicy; projectId: 
       <ul className="border-ink border-t" aria-label="Outcome per rule">
         {policy.rule_checks.map((check) => {
           const rule = rules.get(check.rule_id);
-          const status = STATUS_LABELS[check.status];
+          const status =
+            check.status === "findings" && onlySetAside(check.rule_id)
+              ? ({ label: "Set aside for a check", tone: "neutral" } as const)
+              : STATUS_LABELS[check.status];
           return (
             <li key={check.rule_id} className="border-rule flex flex-col gap-1 border-b py-3">
               <span className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
@@ -705,7 +726,7 @@ function Metadata({ video }: { video: Video }) {
             {result.policy.name} v{result.policy.version}
           </Link>
         ) : (
-          "Baseline (four fixed categories)"
+          "General check (no brand policy)"
         ),
       ],
       [
@@ -860,10 +881,37 @@ export function VideoWorkspace({ projectId, videoId }: { projectId: string; vide
           (f) => f.frame_number === ev.frame_number && f.detection_index === ev.detection_index,
         )
       : undefined;
-    setSelected(match ?? null);
+    // The evidence may sit on a findings page that is not loaded or is filtered out.
+    setSelected(
+      match ??
+        (ev && ev.detection_index != null
+          ? {
+              finding_id: `${ev.frame_number}:${ev.detection_index}`,
+              frame_number: ev.frame_number,
+              detection_index: ev.detection_index,
+              timestamp: ev.timestamp,
+              category: issue.title,
+              category_key: issue.category_key ?? "other",
+              description: issue.observed,
+              severity: issue.severity,
+              bounding_box: ev.bounding_box,
+              rule_id: issue.rule_id,
+              frame_url: issue.frame_url,
+            }
+          : null),
+    );
     const at = issue.start ?? ev?.timestamp;
     if (at !== null && at !== undefined) seek(at);
   };
+
+  const issueOf = (finding: Finding | null) =>
+    [...(issuesQuery.data?.issues ?? []), ...(issuesQuery.data?.set_aside ?? [])].find((i) =>
+      i.findings?.some(
+        (f) =>
+          f.frame_number === finding?.frame_number &&
+          f.detection_index === finding?.detection_index,
+      ),
+    ) ?? null;
 
   return (
     <>
@@ -901,7 +949,7 @@ export function VideoWorkspace({ projectId, videoId }: { projectId: string; vide
 
       {/* DOM order is the phone order - viewer, findings, evidence, details;
           on wide screens the findings become a rail beside the viewer. */}
-      <div className="grid gap-10 lg:grid-cols-[minmax(0,1.7fr)_minmax(20rem,1fr)]">
+      <div className="grid gap-10 lg:grid-cols-[minmax(0,1.7fr)_minmax(20rem,1fr)] lg:grid-rows-[auto_1fr]">
         <div className="flex min-w-0 flex-col gap-8 lg:col-start-1">
           <Viewer
             video={video}
@@ -912,36 +960,8 @@ export function VideoWorkspace({ projectId, videoId }: { projectId: string; vide
           />
           {isWorking(video) ? <ProcessingPanel video={video} /> : null}
           <OutcomeNotice video={video} readOnly={readOnly} />
-          {video.result ? (
-            <section aria-labelledby="coverage-heading" className="flex flex-col gap-2">
-              <h2 id="coverage-heading" className="type-caption text-muted">
-                Coverage
-              </h2>
-              <ul className="type-small text-ink-2 flex list-disc flex-col gap-1 pl-5">
-                {coverageSummary(
-                  video.result.sampling,
-                  video.result.audio,
-                  video.media?.has_audio,
-                  video.result.transcript,
-                  video.result.on_screen_text,
-                ).map((line) => (
-                  <li key={line}>{line}</li>
-                ))}
-              </ul>
-            </section>
-          ) : null}
-          {video.result ? (
-            <SpokenAndOnScreenText
-              transcript={video.result.transcript}
-              onScreenText={video.result.on_screen_text}
-              onSeek={seek}
-            />
-          ) : null}
         </div>
         <div className="flex min-w-0 flex-col gap-8 lg:col-start-2 lg:row-span-2 lg:row-start-1">
-          {video.result?.policy ? (
-            <PolicyChecks policy={video.result.policy} projectId={projectId} />
-          ) : null}
           {video.result ? (
             <>
               <IssuesRail
@@ -950,6 +970,13 @@ export function VideoWorkspace({ projectId, videoId }: { projectId: string; vide
                 onSelect={selectIssue}
                 onSeek={seek}
               />
+              {video.result.policy ? (
+                <PolicyChecks
+                  policy={video.result.policy}
+                  projectId={projectId}
+                  issues={issuesQuery.data}
+                />
+              ) : null}
               <details className="border-rule border-t pt-3">
                 <summary className="type-label cursor-pointer">
                   All findings by frame
@@ -995,6 +1022,33 @@ export function VideoWorkspace({ projectId, videoId }: { projectId: string; vide
               videoId={video.video_id}
               duration={video.media?.duration_seconds ?? null}
               canAct={!readOnly}
+              issue={issueOf(selected)}
+              projectId={projectId}
+            />
+          ) : null}
+          {video.result ? (
+            <section aria-labelledby="coverage-heading" className="flex flex-col gap-2">
+              <h2 id="coverage-heading" className="type-caption text-muted">
+                Coverage
+              </h2>
+              <ul className="type-small text-ink-2 flex list-disc flex-col gap-1 pl-5">
+                {coverageSummary(
+                  video.result.sampling,
+                  video.result.audio,
+                  video.media?.has_audio,
+                  video.result.transcript,
+                  video.result.on_screen_text,
+                ).map((line) => (
+                  <li key={line}>{line}</li>
+                ))}
+              </ul>
+            </section>
+          ) : null}
+          {video.result ? (
+            <SpokenAndOnScreenText
+              transcript={video.result.transcript}
+              onScreenText={video.result.on_screen_text}
+              onSeek={seek}
             />
           ) : null}
           <Metadata video={video} />

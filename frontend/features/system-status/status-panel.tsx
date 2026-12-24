@@ -100,7 +100,7 @@ function Loaded({ snapshot }: { snapshot: HealthSnapshot }) {
         </thead>
         <tbody>
           {rows.map((row) => (
-            <tr key={row.source} className="border-rule border-t align-top">
+            <tr key={row.name} className="border-rule border-t align-top">
               <th scope="row" className="py-3 pr-4 font-normal">
                 <span className="type-label block">{row.name}</span>
               </th>
@@ -119,7 +119,7 @@ function Loaded({ snapshot }: { snapshot: HealthSnapshot }) {
           <h3 id="queue-title" className="type-caption text-muted">
             Jobs by state
           </h3>
-          <dl className="grid grid-cols-2 gap-px border border-rule bg-rule sm:grid-cols-3 xl:grid-cols-6">
+          <dl className="grid grid-cols-2 gap-px border border-rule bg-rule sm:grid-cols-4 xl:grid-cols-7">
             {counts.map(([state, count]) => (
               <div key={state} className="bg-raised flex flex-col gap-1 px-3 py-2">
                 <dt className="type-caption text-muted">{state}</dt>

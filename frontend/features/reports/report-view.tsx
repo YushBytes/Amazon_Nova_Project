@@ -41,6 +41,7 @@ const RULE_STATUS: Record<string, string> = {
   passed: "Passed",
   failed: "Failed",
   not_checked: "Not checked",
+  incomplete: "Not fully checked",
 };
 
 const CERTAINTY: Record<string, string> = {
@@ -48,7 +49,7 @@ const CERTAINTY: Record<string, string> = {
   close_up_confirmed: "Confirmed by a close-up reading",
   text_not_found: "Not found in the text read on screen",
   needs_confirmation: "Needs human confirmation",
-  allowed_name_read: "An allowed name was read",
+  allowed_name_read: "Set aside for a check",
   measured: "Measured from the file",
   transcript: "From the speech transcript",
 };
@@ -159,7 +160,7 @@ function VideoSection({ video, source }: { video: ReportVideo; source?: ReportVi
               video.duration_seconds ? `${video.duration_seconds.toFixed(0)} s long` : null,
               video.policy_name
                 ? `checked against ${video.policy_name}`
-                : "checked against the baseline checks",
+                : "general check, no brand policy",
               video.is_test_provider
                 ? "test provider (scripted, not model output)"
                 : video.model_id
@@ -179,7 +180,14 @@ function VideoSection({ video, source }: { video: ReportVideo; source?: ReportVi
                 <th scope="row" className="py-1.5 pr-3 text-left font-normal">
                   {c.title ?? "Rule"}
                 </th>
-                <td className="pr-3 whitespace-nowrap">{RULE_STATUS[c.status] ?? c.status}</td>
+                <td className="pr-3 whitespace-nowrap">
+                  {c.status === "findings" &&
+                  video.set_aside &&
+                  !video.issues_truncated &&
+                  !issues.some((i) => i.rule_title === c.title)
+                    ? "Set aside for a check"
+                    : (RULE_STATUS[c.status] ?? c.status)}
+                </td>
                 <td className="text-ink-2">{c.detail}</td>
               </tr>
             ))}
@@ -204,8 +212,8 @@ function VideoSection({ video, source }: { video: ReportVideo; source?: ReportVi
       ) : null}
       {video.set_aside ? (
         <p className="type-small text-ink-2">
-          {plural(video.set_aside, "finding")} set aside because a close-up read only a name the
-          rule allows; see the video in NovaFlow.
+          {plural(video.set_aside, "finding")} set aside: an allowed name was read, or the model
+          noted nothing there. See the video in NovaFlow.
         </p>
       ) : null}
     </section>
@@ -332,9 +340,7 @@ export function ReportBody({ report: r }: { report: Report }) {
                     {v.filename}
                   </th>
                   <td className="pr-3">
-                    {v.status === "analysed"
-                      ? `Analysed (run ${v.published_attempt})`
-                      : `Not analysed (${v.status})`}
+                    {v.status === "analysed" ? "Analysed" : `Not analysed (${v.status})`}
                   </td>
                   <td className="pr-3">
                     {v.is_test_provider ? (
@@ -415,7 +421,7 @@ export function ReportView({ projectId, reportId }: { projectId: string; reportI
       <WorkspaceHeader
         crumbs={[...crumbs, { label: formatDateTime(r.generated_at) }]}
         title={`${r.project.name}: compliance report`}
-        description={`Snapshot generated ${formatDateTime(r.generated_at)}${r.project.policy ? ` · policy ${r.project.policy.name} v${r.project.policy.version}` : " · baseline policy"}.`}
+        description={`Snapshot generated ${formatDateTime(r.generated_at)}${r.project.policy ? ` · policy ${r.project.policy.name} v${r.project.policy.version}` : " · general check, no brand policy"}.`}
         actions={
           <div className="flex flex-wrap gap-2 print:hidden">
             <Button

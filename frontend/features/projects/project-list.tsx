@@ -111,7 +111,7 @@ export function ProjectList() {
       <WorkspaceHeader
         crumbs={[{ label: "Workspace" }, { label: "Projects" }]}
         title="Projects"
-        description="Each project is a private workspace. Videos, brand policies and reports attach to projects as those phases are built."
+        description="Each project is a private workspace for one brand or campaign: its videos, brand policy, guideline documents and reports."
         actions={
           <Button onClick={openCreate}>
             <Plus aria-hidden="true" className="size-4" strokeWidth={1.5} />

@@ -94,7 +94,7 @@ export function AccountSettings() {
           <Section
             id="sign-in-heading"
             title="Sign-in email"
-            description="Changing it, verifying it and resetting a forgotten password all need an email service, which NovaFlow does not have yet."
+            description="Changing it, verifying it and resetting a forgotten password all need an email service, which this installation does not have."
           >
             <dl className="grid grid-cols-[7rem_1fr] gap-x-4 gap-y-3">
               <dt className="type-small text-muted">Email</dt>

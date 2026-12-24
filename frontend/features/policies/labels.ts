@@ -28,7 +28,14 @@ export function describeMediaRule(check: string | null | undefined, value: unkno
 }
 
 export type CheckStatus =
-  "findings" | "no_findings" | "observed" | "not_observed" | "passed" | "failed" | "not_checked";
+  | "findings"
+  | "no_findings"
+  | "observed"
+  | "not_observed"
+  | "passed"
+  | "failed"
+  | "not_checked"
+  | "incomplete";
 
 /** Words first; the tone only reinforces them. None of these says "compliant". */
 export const STATUS_LABELS: Record<CheckStatus, { label: string; tone: Tone }> = {
@@ -39,4 +46,5 @@ export const STATUS_LABELS: Record<CheckStatus, { label: string; tone: Tone }> =
   passed: { label: "Passed", tone: "success" },
   failed: { label: "Failed", tone: "danger" },
   not_checked: { label: "Not checked", tone: "warning" },
+  incomplete: { label: "Not fully checked", tone: "warning" },
 };

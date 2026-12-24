@@ -128,7 +128,7 @@ export function Dashboard() {
         ) : projects.length === 0 ? (
           <EmptyState
             title="No projects yet"
-            description="A project is the workspace your videos, brand policies and reports belong to. Create one, then upload a video to it for analysis."
+            description="Create a project for a brand or campaign, upload an advert, and read what NovaFlow marks. You can correct an issue, check the corrected video and export a report."
             action={<Button onClick={openCreate}>Create your first project</Button>}
           />
         ) : (

@@ -118,7 +118,9 @@ function RuleFields({
         <span className="flex items-center gap-3">
           <span className="type-data text-muted">{String(index + 1).padStart(2, "0")}</span>
           <Badge tone={rule.kind === "audio_content" ? "warning" : "neutral"}>
-            {KIND_LABELS[rule.kind].decidedBy}
+            {rule.phrases?.some((p) => p.trim()) && rule.kind.endsWith("visual")
+              ? "Text read on screen, and the model"
+              : KIND_LABELS[rule.kind].decidedBy}
           </Badge>
         </span>
         {!disabled ? (
@@ -425,8 +427,7 @@ function VersionRules({ policyId, version }: { policyId: string; version: number
           <span className="text-ink">{rule.title}</span>
           <span className="text-muted">
             {KIND_LABELS[rule.kind].label} ·{" "}
-            {rule.kind === "media" ? describeMediaRule(rule.check, rule.value) : rule.category} ·{" "}
-            <span className="type-data">{rule.rule_id}</span>
+            {rule.kind === "media" ? describeMediaRule(rule.check, rule.value) : rule.category}
           </span>
         </li>
       ))}

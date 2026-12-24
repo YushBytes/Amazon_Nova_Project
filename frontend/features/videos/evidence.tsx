@@ -74,7 +74,11 @@ export function AnalysedFrame({ finding }: { finding: Finding }) {
   if (!finding.frame_url) return null;
   return (
     <figure className="flex flex-col gap-2">
-      <div ref={ref} className="bg-viewer relative aspect-video w-full overflow-hidden">
+      <div
+        ref={ref}
+        className="bg-viewer relative max-h-[60vh] w-full overflow-hidden"
+        style={{ aspectRatio: media ? `${media.width} / ${media.height}` : "16 / 9" }}
+      >
         {/* eslint-disable-next-line @next/next/no-img-element -- token-scoped API image */}
         <img
           src={finding.frame_url}

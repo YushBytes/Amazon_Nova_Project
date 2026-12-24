@@ -112,7 +112,8 @@ export function StateNotice({ project }: { project: Project }) {
   if (project.access === "assigned") {
     return (
       <p className="type-small border-info text-ink-2 mb-6 border-l-2 pl-3">
-        Shared with you read-only: this project was assigned to you in the retired marketplace.
+        Shared with you read-only: this project was assigned to you in an earlier version of
+        NovaFlow.
       </p>
     );
   }
@@ -154,6 +155,44 @@ function LifecycleActions({ project, onArchived }: { project: Project; onArchive
   );
 }
 
+/** What shapes an analysis, shown until it is set up. Never blocks an upload. */
+function SetupSteps({ project }: { project: Project }) {
+  const base = `/projects/${project.project_id}`;
+  const missing = [
+    !project.brand_names?.length && {
+      href: `${base}/settings`,
+      label: "List your brand names",
+      why: "so your own logo and products are not flagged as another company’s.",
+    },
+    !project.policy && {
+      href: "/policies",
+      label: "Add a brand policy",
+      why: "to check your own rules. Without one, NovaFlow runs a general check and lists potential concerns for you to judge.",
+    },
+  ].filter((step) => step !== false);
+  if (!missing.length || project.access !== "owner" || project.lifecycle !== "active") return null;
+  return (
+    <section
+      aria-labelledby="setup-heading"
+      className="border-info flex flex-col gap-2 border-l-2 pl-4"
+    >
+      <h2 id="setup-heading" className="type-label">
+        For more useful results
+      </h2>
+      <ul className="type-small text-ink-2 flex max-w-prose flex-col gap-1">
+        {missing.map((step) => (
+          <li key={step.label}>
+            <Link href={step.href} className="text-ink underline underline-offset-4">
+              {step.label}
+            </Link>{" "}
+            {step.why}
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
 export function ProjectOverview({ projectId }: { projectId: string }) {
   return (
     <WithProject projectId={projectId}>
@@ -179,17 +218,16 @@ export function ProjectOverview({ projectId }: { projectId: string }) {
           />
           <ProjectNav project={project} current="overview" />
           <StateNotice project={project} />
-          <div className="grid gap-10 lg:grid-cols-[minmax(0,2fr)_minmax(16rem,1fr)]">
-            <section aria-labelledby="brief" className="flex flex-col gap-3">
-              <h2 id="brief" className="type-caption text-muted">
-                Brief
-              </h2>
+          <div className="grid gap-x-10 gap-y-12 lg:grid-cols-[minmax(0,1fr)_18rem]">
+            <div className="flex min-w-0 flex-col gap-8">
               {project.description ? (
-                <p className="type-body max-w-prose whitespace-pre-line">{project.description}</p>
-              ) : (
-                <p className="type-body text-muted">No description yet.</p>
-              )}
-            </section>
+                <section aria-label="Brief">
+                  <p className="type-body max-w-prose whitespace-pre-line">{project.description}</p>
+                </section>
+              ) : null}
+              <SetupSteps project={project} />
+              <VideoLibrary project={project} />
+            </div>
             <section aria-labelledby="details">
               <h2 id="details" className="type-caption text-muted mb-3">
                 Details
@@ -198,6 +236,7 @@ export function ProjectOverview({ projectId }: { projectId: string }) {
                 {[
                   ["State", <LifecycleIndicator key="s" lifecycle={project.lifecycle} />],
                   ["Brand policy", <ProjectPolicySummary key="p" project={project} />],
+                  ["Your brand names", project.brand_names?.join(", ") || "None listed"],
                   ["Created", formatDateTime(project.created_at)],
                   ["Last updated", formatDateTime(project.updated_at)],
                 ].map(([term, value]) => (
@@ -211,9 +250,6 @@ export function ProjectOverview({ projectId }: { projectId: string }) {
                 ))}
               </dl>
             </section>
-          </div>
-          <div className="mt-12">
-            <VideoLibrary project={project} />
           </div>
         </>
       )}
@@ -264,7 +300,7 @@ export function ProjectSettings({ projectId }: { projectId: string }) {
                 </h2>
                 <p className="type-body text-ink-2 max-w-prose">
                   {project.lifecycle === "active"
-                    ? "Archiving hides the project from your active list. Nothing is deleted and you can restore it. Projects cannot be deleted permanently yet."
+                    ? "Archiving hides the project from your active list. Nothing is deleted and you can restore it."
                     : "Restoring returns the project to your active list, ready to edit."}
                 </p>
                 <LifecycleActions

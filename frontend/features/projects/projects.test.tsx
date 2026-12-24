@@ -171,6 +171,7 @@ describe("ProjectList", () => {
     await userEvent.click(within(dialog).getByRole("button", { name: "Create project" }));
     expect(within(dialog).getByText("Give the project a name.")).toBeInTheDocument();
     await userEvent.type(within(dialog).getByLabelText("Name"), "  New one ");
+    await userEvent.type(screen.getByLabelText("Your brand names"), "NovaFlow, NOVA,");
     await userEvent.click(within(dialog).getByRole("button", { name: "Create project" }));
     await waitFor(() =>
       expect(router.push).toHaveBeenCalledWith("/projects/7c2b3c3e-0000-4000-8000-000000000001"),
@@ -178,6 +179,7 @@ describe("ProjectList", () => {
     expect(api.calls.find((c) => c.method === "POST")!.body).toEqual({
       name: "New one",
       description: "",
+      brand_names: ["NovaFlow", "NOVA"],
     });
   });
 });
@@ -220,7 +222,7 @@ describe("project detail", () => {
     expect(screen.queryByText("Not built yet · Phase 3")).not.toBeInTheDocument();
     // Upgrade Phase 4 built brand policies: the project names its policy instead.
     expect(screen.queryByText("Not built yet · Phase 4")).not.toBeInTheDocument();
-    expect(screen.getByText("Baseline (four fixed categories)")).toBeInTheDocument();
+    expect(screen.getByText("General check (no brand policy)")).toBeInTheDocument();
     // Every planned area is built now; nothing is advertised as unbuilt.
     expect(screen.queryByText(/Not built yet/)).not.toBeInTheDocument();
   });
@@ -287,6 +289,7 @@ describe("project detail", () => {
       revision: 1,
       name: "My edit",
       description: "30s vertical cut",
+      brand_names: [],
     });
     version = 2;
     await userEvent.click(screen.getByRole("button", { name: "Load the latest version" }));

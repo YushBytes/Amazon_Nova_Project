@@ -2,7 +2,6 @@ import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { SiteHeader } from "@/components/marketing/site-header";
 import { AppNav } from "./app-nav";
-import { APP_NAV } from "./navigation";
 
 vi.mock("next/navigation", () => ({ usePathname: () => "/status" }));
 
@@ -15,7 +14,7 @@ describe("AppNav", () => {
     );
   });
 
-  it("renders unbuilt areas as plain text with their phase, never as links", () => {
+  it("links every area, and no more than exist", () => {
     render(<AppNav />);
     const nav = screen.getByRole("navigation", { name: "Application" });
     const links = within(nav).getAllByRole("link");
@@ -26,10 +25,6 @@ describe("AppNav", () => {
       "Evaluation",
       "System status",
     ]);
-    for (const item of APP_NAV.flatMap((group) => group.items).filter((i) => !i.href)) {
-      expect(within(nav).getByText(item.label)).toBeInTheDocument();
-      expect(within(nav).getByText(new RegExp(`${item.phase}$`))).toBeInTheDocument();
-    }
   });
 });
 

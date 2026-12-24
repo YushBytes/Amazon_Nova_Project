@@ -20,36 +20,23 @@ export function AppNav({ onNavigate }: { onNavigate?: () => void }) {
             {group}
           </p>
           <ul aria-labelledby={`nav-group-${group}`} className="flex flex-col">
-            {items.map((item) =>
-              item.href ? (
-                <li key={item.label}>
-                  <Link
-                    href={item.href}
-                    onClick={onNavigate}
-                    aria-current={isCurrent(item.href) ? "page" : undefined}
-                    className={cn(
-                      "type-body flex min-h-10 items-center px-3 transition-colors duration-(--duration-micro)",
-                      isCurrent(item.href)
-                        ? "bg-raised text-ink shadow-[inset_2px_0_0_var(--color-accent)]"
-                        : "text-ink-2 hover:bg-sunken hover:text-ink",
-                    )}
-                  >
-                    {item.label}
-                  </Link>
-                </li>
-              ) : (
-                <li
-                  key={item.label}
-                  className="flex min-h-10 items-center justify-between gap-2 px-3"
+            {items.map((item) => (
+              <li key={item.label}>
+                <Link
+                  href={item.href}
+                  onClick={onNavigate}
+                  aria-current={isCurrent(item.href) ? "page" : undefined}
+                  className={cn(
+                    "type-body flex min-h-10 items-center px-3 transition-colors duration-(--duration-micro)",
+                    isCurrent(item.href)
+                      ? "bg-raised text-ink shadow-[inset_2px_0_0_var(--color-accent)]"
+                      : "text-ink-2 hover:bg-sunken hover:text-ink",
+                  )}
                 >
-                  <span className="type-body text-muted">{item.label}</span>
-                  <span className="type-caption text-muted">
-                    <span className="sr-only">not built yet, planned for </span>
-                    {item.phase}
-                  </span>
-                </li>
-              ),
-            )}
+                  {item.label}
+                </Link>
+              </li>
+            ))}
           </ul>
         </div>
       ))}

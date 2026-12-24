@@ -140,7 +140,7 @@ describe("policy library", () => {
     fail = false;
     await userEvent.click(screen.getByRole("button", { name: "Retry" }));
     expect(await screen.findByText("No brand policies yet")).toBeInTheDocument();
-    expect(screen.getByText(/fixed baseline/)).toBeInTheDocument();
+    expect(screen.getByText(/general check/)).toBeInTheDocument();
   });
 
   it("creates a policy and opens it", async () => {
@@ -510,7 +510,6 @@ describe("policy editor - rule editing", () => {
     await userEvent.click(await screen.findByRole("button", { name: /Version 1/ }));
     const rules = await screen.findByRole("list", { name: "Rules of version 1" });
     expect(within(rules).getByText("At most 30 s long", { exact: false })).toBeInTheDocument();
-    expect(within(rules).getByText("r_00000000aa")).toBeInTheDocument();
   });
 
   it("archiving a policy in use explains why it was refused", async () => {

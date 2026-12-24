@@ -52,24 +52,35 @@ export function InlineError({ message }: { message: string | null }) {
   );
 }
 
-type FieldErrors = Partial<Record<"name" | "description", string>>;
+type FieldErrors = Partial<Record<"name" | "description" | "brands", string>>;
 
-function validate(name: string, description: string): FieldErrors {
+/** "NovaFlow, NOVA" -> ["NovaFlow", "NOVA"]; the server validates again. */
+const parseBrands = (text: string) =>
+  text
+    .split(/[,\n]/)
+    .map((name) => name.trim())
+    .filter(Boolean);
+
+function validate(name: string, description: string, brands: string[]): FieldErrors {
   const errors: FieldErrors = {};
   if (!name.trim()) errors.name = "Give the project a name.";
   else if (name.trim().length > PROJECT_LIMITS.name)
     errors.name = `Use ${PROJECT_LIMITS.name} characters or fewer.`;
   if (description.trim().length > PROJECT_LIMITS.description)
     errors.description = `Use ${PROJECT_LIMITS.description} characters or fewer.`;
+  if (brands.length > PROJECT_LIMITS.brandNames)
+    errors.brands = `List at most ${PROJECT_LIMITS.brandNames} names.`;
+  else if (brands.some((b) => b.length < 2 || b.length > PROJECT_LIMITS.brandName))
+    errors.brands = `Each name must be 2 to ${PROJECT_LIMITS.brandName} characters.`;
   return errors;
 }
 
-/** The two project fields, shared by the create dialog and settings page. */
+/** The three project fields, shared by the create dialog and settings page. */
 export function ProjectFields({
   defaults,
   errors,
 }: {
-  defaults?: { name: string; description: string };
+  defaults?: { name: string; description: string; brand_names?: string[] };
   errors: FieldErrors;
 }) {
   const [description, setDescription] = useState(defaults?.description ?? "");
@@ -83,10 +94,18 @@ export function ProjectFields({
         autoComplete="off"
         error={errors.name}
       />
+      <Input
+        label="Your brand names"
+        name="brands"
+        defaultValue={defaults?.brand_names?.join(", ")}
+        autoComplete="off"
+        help="Optional, separated by commas. Include short forms and product names, so they are not flagged as another company’s branding."
+        error={errors.brands}
+      />
       <Textarea
         label="Description"
         name="description"
-        rows={5}
+        rows={3}
         value={description}
         onChange={(event) => setDescription(event.target.value)}
         maxLength={PROJECT_LIMITS.description}
@@ -102,6 +121,7 @@ function readForm(form: HTMLFormElement) {
   return {
     name: String(data.get("name") ?? ""),
     description: String(data.get("description") ?? ""),
+    brands: parseBrands(String(data.get("brands") ?? "")),
   };
 }
 
@@ -131,12 +151,12 @@ export function CreateProjectDialog({
   function onSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (create.isPending) return;
-    const { name, description } = readForm(event.currentTarget);
-    const found = validate(name, description);
+    const { name, description, brands } = readForm(event.currentTarget);
+    const found = validate(name, description, brands);
     setErrors(found);
     if (Object.keys(found).length) return;
     create.mutate(
-      { name: name.trim(), description: description.trim() },
+      { name: name.trim(), description: description.trim(), brand_names: brands },
       {
         onSuccess: (project) => {
           onOpenChange(false);
@@ -180,7 +200,7 @@ export function CreateProjectDialog({
   );
 }
 
-/** Inline edit form (settings page). Saves name and description together. */
+/** Inline edit form (settings page). Saves the fields together. */
 export function EditProjectForm({ project }: { project: Project }) {
   const toast = useToast();
   const update = useUpdateProject(project.project_id);
@@ -192,12 +212,17 @@ export function EditProjectForm({ project }: { project: Project }) {
   function onSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (update.isPending) return;
-    const { name, description } = readForm(event.currentTarget);
-    const found = validate(name, description);
+    const { name, description, brands } = readForm(event.currentTarget);
+    const found = validate(name, description, brands);
     setErrors(found);
     if (Object.keys(found).length) return;
     update.mutate(
-      { revision: project.revision, name: name.trim(), description: description.trim() },
+      {
+        revision: project.revision,
+        name: name.trim(),
+        description: description.trim(),
+        brand_names: brands,
+      },
       { onSuccess: () => toast({ tone: "success", title: "Changes saved" }) },
     );
   }

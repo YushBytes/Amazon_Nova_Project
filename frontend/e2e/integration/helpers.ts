@@ -45,7 +45,7 @@ export async function createProject(page: Page, name: string, description = "") 
   await page.goto("/projects");
   await page.getByRole("button", { name: "New project" }).click();
   const dialog = page.getByRole("dialog", { name: "New project" });
-  await dialog.getByLabel("Name").fill(name);
+  await dialog.getByLabel("Name", { exact: true }).fill(name);
   if (description) await dialog.getByLabel("Description").fill(description);
   await dialog.getByRole("button", { name: "Create project" }).click();
   await expect(page.getByRole("heading", { level: 1, name })).toBeVisible();

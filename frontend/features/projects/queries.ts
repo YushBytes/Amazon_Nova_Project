@@ -75,8 +75,12 @@ export function useCreateProject() {
 export function useUpdateProject(projectId: string) {
   const apply = useApplyProject();
   return useMutation({
-    mutationFn: (body: { revision: number; name?: string; description?: string }) =>
-      updateProject(projectId, body),
+    mutationFn: (body: {
+      revision: number;
+      name?: string;
+      description?: string;
+      brand_names?: string[];
+    }) => updateProject(projectId, body),
     onSuccess: apply,
   });
 }

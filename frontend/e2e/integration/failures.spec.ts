@@ -67,7 +67,7 @@ test("a failed create is reported and creates nothing", async ({ page }) => {
   );
   await page.getByRole("button", { name: "New project" }).click();
   const dialog = page.getByRole("dialog", { name: "New project" });
-  await dialog.getByLabel("Name").fill("Never saved");
+  await dialog.getByLabel("Name", { exact: true }).fill("Never saved");
   await dialog.getByRole("button", { name: "Create project" }).click();
   await expect(dialog.getByRole("alert").filter({ hasText: "could not be reached" })).toBeVisible();
   await expect(dialog).toBeVisible(); // the typed name is not lost
@@ -83,15 +83,15 @@ test("a concurrent edit is a conflict the person can resolve", async ({ page, co
   await page.goto(`/projects/${id}/settings`);
   await other.goto(`/projects/${id}/settings`);
 
-  await other.getByLabel("Name").fill("Saved first");
+  await other.getByLabel("Name", { exact: true }).fill("Saved first");
   await other.getByRole("button", { name: "Save changes" }).click();
   await expect(other.getByText("Changes saved").first()).toBeVisible();
 
-  await page.getByLabel("Name").fill("Saved second");
+  await page.getByLabel("Name", { exact: true }).fill("Saved second");
   await page.getByRole("button", { name: "Save changes" }).click();
   await expect(page.getByRole("alert").filter({ hasText: "changed somewhere else" })).toBeVisible();
   await page.getByRole("button", { name: "Load the latest version" }).click();
-  await expect(page.getByLabel("Name")).toHaveValue("Saved first");
+  await expect(page.getByLabel("Name", { exact: true })).toHaveValue("Saved first");
   const stored = await apiFromPage(page, "GET", `/projects/${id}`);
   expect(stored.body).toMatchObject({ name: "Saved first", revision: 2 });
 });

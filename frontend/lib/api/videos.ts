@@ -103,6 +103,7 @@ export const resultPolicySchema = z.object({
         "passed",
         "failed",
         "not_checked",
+        "incomplete",
       ]),
       detail: z.string(),
       checked_by: opt(z.enum(["recognised_text", "model"])),
@@ -307,6 +308,18 @@ const issueSchema = z.object({
   ]),
   certainty_basis: z.string(),
   recommended_action: z.string(),
+  severity_source: z.optional(z.enum(["rule", "model"])),
+  where: opt(z.string()),
+  seen_in: opt(z.string()),
+  observed_by: z.optional(z.enum(["model", "text_recognition", "check"])),
+  suggested_correction: opt(
+    z.object({
+      bounding_box: z.array(z.number()),
+      start_seconds: z.number(),
+      end_seconds: z.number(),
+      motion: z.enum(["static", "tracked"]),
+    }),
+  ),
   needs_review: z.boolean(),
   evidence: opt(
     z.object({

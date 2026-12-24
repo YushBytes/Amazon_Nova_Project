@@ -28,7 +28,7 @@ test.describe("phone (390 px)", () => {
     await page.getByRole("button", { name: "New project" }).click();
     const create = page.getByRole("dialog", { name: "New project" });
     const name = uniqueName("Phone project");
-    await create.getByLabel("Name").fill(name);
+    await create.getByLabel("Name", { exact: true }).fill(name);
     await create.getByRole("button", { name: "Create project" }).click();
     await expect(page.getByRole("heading", { level: 1, name })).toBeVisible();
     await noHorizontalScroll(page);
@@ -70,7 +70,7 @@ test.describe("400% zoom equivalent (320 CSS px)", () => {
       await noHorizontalScroll(page);
     }
     await page.goto("/sign-up");
-    await page.getByLabel("Name").fill("Zoom Person");
+    await page.getByLabel("Name", { exact: true }).fill("Zoom Person");
     await page.getByLabel("Email").fill(uniqueEmail("zoom"));
     await page.getByLabel("Password", { exact: true }).fill(PASSWORD);
     await page.getByRole("button", { name: "Create account" }).click();

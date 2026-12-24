@@ -1,57 +1,33 @@
-import { Badge } from "@/components/ui/badge";
-import type { Tone } from "@/components/ui/tone";
 import { Section } from "./section";
 
-// Evidence levels from docs/architecture/SYSTEM_ARCHITECTURE.md §1.
-const LAYERS: ReadonlyArray<{ name: string; role: string; evidence: string; tone: Tone }> = [
+const PARTS: ReadonlyArray<{ name: string; role: string }> = [
   {
-    name: "FastAPI service",
-    role: "Authentication, an ownership check on every user-owned resource, durable job submission.",
-    evidence: "Integration-tested on the local stack",
-    tone: "success",
+    name: "Runs on your hardware",
+    role: "An open-weight vision-language model checks the frames, and separate engines read the words on screen and transcribe speech. By default no video leaves your machine.",
   },
   {
-    name: "Worker process",
-    role: "Claims queued jobs under a lease, recovers abandoned ones, and retries only failures that could succeed later.",
-    evidence: "Integration-tested on the local stack",
-    tone: "success",
+    name: "Checked twice",
+    role: "Exact wording is matched against text that was actually read, frame by frame. A rule that could not be checked is never shown as passed.",
   },
   {
-    name: "MongoDB",
-    role: "Accounts, ownership and the job queue itself.",
-    evidence: "Integration-tested",
-    tone: "success",
+    name: "Private by design",
+    role: "Every project, video and report belongs to one account, and ownership is checked on every request.",
   },
   {
-    name: "FFmpeg",
-    role: "Frame extraction at one per second, and building corrected videos.",
-    evidence: "Integration-tested",
-    tone: "success",
+    name: "Survives a restart",
+    role: "An accepted analysis is stored before it starts, so an interruption resumes instead of losing work.",
   },
-  {
-    name: "Local models · Ollama",
-    role: "Default: an open-weight vision-language model analyses frames and plans review steps on your own hardware.",
-    evidence: "Measured on synthetic scenes",
-    tone: "success",
-  },
-  {
-    name: "SeaweedFS",
-    role: "Default: private, persistent, S3-compatible media storage with encryption at rest.",
-    evidence: "Integration-tested",
-    tone: "success",
-  },
-  {
-    name: "Amazon Bedrock · Nova",
-    role: "Optional cloud mode for the same analysis and planning, billed per call.",
-    evidence: "Not yet run on live AWS",
-    tone: "warning",
-  },
-  {
-    name: "Amazon S3",
-    role: "Optional cloud media storage, same contract as the local store.",
-    evidence: "Not yet run on live AWS",
-    tone: "warning",
-  },
+];
+
+const COMPONENTS: ReadonlyArray<[string, string]> = [
+  ["FastAPI", "Accounts, ownership, policies, uploads, reports and job submission"],
+  ["Worker", "Claims queued jobs under a lease and recovers abandoned ones"],
+  ["MongoDB", "Records and the job queue"],
+  ["SeaweedFS", "Private, encrypted, S3-compatible media storage"],
+  ["FFmpeg", "Frame sampling and corrected videos"],
+  ["Ollama", "The local vision-language model"],
+  ["RapidOCR and Whisper", "On-screen text and English speech"],
+  ["Amazon Bedrock and S3", "Optional, billed cloud mode. Not yet run against the live services"],
 ];
 
 export function Architecture() {
@@ -61,27 +37,33 @@ export function Architecture() {
       number="03"
       label="Architecture"
       title="Built to be inspected."
-      intro="Two processes, explicit state machines and a human approval gate. Each part below carries the evidence that exists for it today."
+      intro="What you can rely on, and what it is made of."
     >
-      <ol className="border-ink border-t">
-        {LAYERS.map((layer) => (
+      <ul className="border-ink border-t">
+        {PARTS.map((part) => (
           <li
-            key={layer.name}
+            key={part.name}
             className="border-rule grid gap-x-6 gap-y-2 border-b py-4 md:grid-cols-[16rem_1fr] md:items-baseline"
           >
-            <div className="flex flex-col items-start gap-2">
-              <h3 className="type-h4">{layer.name}</h3>
-              <Badge tone={layer.tone}>{layer.evidence}</Badge>
-            </div>
-            <p className="type-body text-ink-2 max-w-prose">{layer.role}</p>
+            <h3 className="type-h4">{part.name}</h3>
+            <p className="type-body text-ink-2 max-w-prose">{part.role}</p>
           </li>
         ))}
-      </ol>
-      <p className="type-small text-muted max-w-prose">
-        Also built and running locally: per-project brand policies, retrieval over guideline
-        documents, a bounded review workflow with human approvals, on-screen text recognition and
-        English transcription.
-      </p>
+      </ul>
+      <details>
+        <summary className="type-label cursor-pointer">Technical components</summary>
+        <dl className="mt-3">
+          {COMPONENTS.map(([name, role]) => (
+            <div
+              key={name}
+              className="border-rule grid gap-x-6 border-b py-2.5 md:grid-cols-[16rem_1fr]"
+            >
+              <dt className="type-label">{name}</dt>
+              <dd className="type-small text-ink-2">{role}</dd>
+            </div>
+          ))}
+        </dl>
+      </details>
     </Section>
   );
 }

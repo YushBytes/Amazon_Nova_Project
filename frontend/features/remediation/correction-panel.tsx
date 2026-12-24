@@ -1,6 +1,7 @@
 "use client";
 
 import { useRef, useState } from "react";
+import Link from "next/link";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -25,6 +26,7 @@ import {
   type CorrectionMethod,
   type CorrectionPreview,
   type Remediation,
+  type Suggestion,
   type Track,
 } from "@/lib/api/remediations";
 import { cn } from "@/lib/utils/cn";
@@ -105,7 +107,7 @@ export function RegionEditor({
     <div className="flex flex-col gap-3">
       <div
         ref={ref}
-        className="bg-viewer relative w-full touch-none select-none"
+        className="bg-viewer relative mx-auto w-fit touch-none select-none"
         onPointerDown={(e) => {
           if (disabled) return;
           e.currentTarget.setPointerCapture(e.pointerId);
@@ -125,7 +127,7 @@ export function RegionEditor({
         <img
           src={src}
           alt="Analysed frame: drag to draw the region to correct"
-          className="block h-auto w-full"
+          className="block max-h-[60vh] w-auto max-w-full"
           draggable={false}
         />
         <div
@@ -139,13 +141,20 @@ export function RegionEditor({
           }}
         />
       </div>
-      <fieldset className="grid grid-cols-2 gap-3 sm:grid-cols-4" disabled={disabled}>
-        <legend className="type-caption text-muted mb-1">Region (0-1000 of the frame)</legend>
-        {field("Top", 0)}
-        {field("Left", 1)}
-        {field("Bottom", 2)}
-        {field("Right", 3)}
-      </fieldset>
+      <details>
+        <summary className="type-small text-ink-2 cursor-pointer">
+          Drag on the picture to set the region, or enter it as numbers
+        </summary>
+        <fieldset className="mt-2 grid grid-cols-2 gap-3 sm:grid-cols-4" disabled={disabled}>
+          <legend className="type-caption text-muted mb-1">
+            Edges, from 0 (top or left) to 1000 (bottom or right)
+          </legend>
+          {field("Top", 0)}
+          {field("Left", 1)}
+          {field("Bottom", 2)}
+          {field("Right", 3)}
+        </fieldset>
+      </details>
     </div>
   );
 }
@@ -195,7 +204,7 @@ function Output({ record }: { record: Remediation }) {
         controls
         playsInline
         preload="metadata"
-        className="bg-viewer aspect-video w-full object-contain"
+        className="bg-viewer mx-auto max-h-[60vh] w-full object-contain"
         aria-label="Corrected video (a new file; the original is unchanged)"
       />
       <figcaption className="type-small text-muted">
@@ -205,14 +214,37 @@ function Output({ record }: { record: Remediation }) {
   );
 }
 
-/** The evidence behind a verdict, exactly as verification recorded it. */
-export function VerdictEvidence({ record }: { record: Remediation }) {
+/** What each verification result means, in words (backend/verification.py). */
+const RESULTS: Record<string, { title: string; tone: Tone }> = {
+  pending: { title: "Being checked", tone: "info" },
+  target_resolved: { title: "This issue is no longer detected", tone: "success" },
+  target_resolved_other_findings: {
+    title: "This issue is no longer detected; others remain",
+    tone: "warning",
+  },
+  target_still_present: { title: "This issue is still visible", tone: "danger" },
+  target_visible_outside_window: {
+    title: "Still visible outside the corrected time",
+    tone: "danger",
+  },
+  insufficient_evidence: { title: "Not enough evidence to tell", tone: "warning" },
+  analysis_failed: { title: "The check could not be completed", tone: "warning" },
+};
+
+/** The verdict and what to do next, with the recorded evidence behind it. */
+export function VerdictEvidence({
+  record,
+  projectId,
+}: {
+  record: Remediation;
+  projectId?: string | null;
+}) {
   const v = record.verification as Record<string, unknown> | null | undefined;
   if (!v || typeof v.reason !== "string") return null;
   const covered = Array.isArray(v.covered_timestamps) ? (v.covered_timestamps as number[]) : null;
   const matches = Array.isArray(v.target_matches) ? v.target_matches.length : null;
+  const result = typeof v.result === "string" ? RESULTS[v.result] : undefined;
   const rows: Array<[string, string]> = [
-    ["Verdict reason", v.reason],
     [
       "Frames covering the correction",
       covered
@@ -229,24 +261,42 @@ export function VerdictEvidence({ record }: { record: Remediation }) {
         ? "Same policy version for both"
         : `${String(v.source_policy_version ?? "unknown")} → ${String(v.output_policy_version ?? "unknown")}`,
     ],
-    [
-      "Analysis runs (original → corrected)",
-      `${String(v.source_published_attempt ?? "?")} → ${String(v.output_published_attempt ?? "?")}`,
-    ],
   ];
   return (
-    <section aria-labelledby="verdict-heading" className="flex flex-col gap-2">
+    <section
+      aria-labelledby="verdict-heading"
+      className="border-ink flex flex-col gap-2 border-t pt-4"
+    >
       <h4 id="verdict-heading" className="type-caption text-muted">
-        Verification evidence
+        Check of the corrected video
       </h4>
-      <dl className="border-ink border-t">
-        {rows.map(([term, value]) => (
-          <div key={term} className="border-rule grid grid-cols-[11rem_1fr] gap-3 border-b py-2">
-            <dt className="type-small text-muted">{term}</dt>
-            <dd className="type-small break-words">{value}</dd>
-          </div>
-        ))}
-      </dl>
+      {result ? <StatusIndicator tone={result.tone} label={result.title} size="large" /> : null}
+      <p className="type-small text-ink-2">{v.reason}</p>
+      {typeof v.next_step === "string" ? (
+        <p className="type-small">
+          <span className="type-label">Next: </span>
+          {v.next_step}
+        </p>
+      ) : null}
+      {projectId && record.output_video_id ? (
+        <Link
+          href={`/projects/${projectId}/videos/${record.output_video_id}`}
+          className="type-small self-start underline underline-offset-4"
+        >
+          Open the corrected video
+        </Link>
+      ) : null}
+      <details>
+        <summary className="type-small text-ink-2 cursor-pointer">Evidence behind this</summary>
+        <dl className="mt-2">
+          {rows.map(([term, value]) => (
+            <div key={term} className="border-rule grid grid-cols-[11rem_1fr] gap-3 border-b py-2">
+              <dt className="type-small text-muted">{term}</dt>
+              <dd className="type-small break-words">{value}</dd>
+            </div>
+          ))}
+        </dl>
+      </details>
     </section>
   );
 }
@@ -260,7 +310,7 @@ const MOTIONS = [
   {
     value: "tracked" as const,
     label: "Follow the object",
-    help: "Saving tracks the region through the window on the real video (optical flow). Tracking stops at a scene change or when it loses the object; it is never extended past that.",
+    help: "Saving tracks the region through the window on the real video. Tracking stops at a scene change or when it loses the object; it is never extended past that.",
   },
 ];
 
@@ -386,39 +436,56 @@ export function CorrectionPanel({
   finding,
   duration,
   canAct,
+  suggestion,
+  correctionId,
+  projectId,
 }: {
   videoId: string;
   finding: Finding;
   duration: number | null;
   canAct: boolean;
+  /** Region and time covering the whole issue, from the analysis. */
+  suggestion?: Suggestion | null;
+  /** The issue's existing correction, whichever of its frames it was made on. */
+  correctionId?: string | null;
+  projectId?: string | null;
 }) {
   const client = useQueryClient();
   const { id } = useAccount();
   const records = useRecords(videoId);
-  const record = records.data?.remediations.find(
-    (r) =>
-      r.frame_number === finding.frame_number &&
-      r.detection_index === finding.detection_index &&
-      !["cancelled", "rejected"].includes(r.state),
+  const open = records.data?.remediations.filter(
+    (r) => !["cancelled", "rejected"].includes(r.state),
   );
+  const record =
+    open?.find(
+      (r) =>
+        r.frame_number === finding.frame_number && r.detection_index === finding.detection_index,
+    ) ?? open?.find((r) => r.remediation_id === correctionId);
   const status = useStatus(record);
   // The status call advances verification, so it is fresher only WHILE verifying;
   // once the list shows a later state, a cached status result must not win.
   const current = record?.state === "verifying" ? (status.data ?? record) : record;
-  const initialBox = (current?.edit?.bounding_box ??
-    finding.bounding_box ?? [300, 300, 700, 700]) as Box;
+  const advice = current?.suggested ?? suggestion ?? null;
+  const initialBox = (
+    current?.edit?.bounding_box ??
+    advice?.bounding_box ??
+    finding.bounding_box ?? [300, 300, 700, 700]
+  ).map(Math.round) as Box;
   const [box, setBox] = useState<Box>(initialBox);
   const [method, setMethod] = useState<CorrectionMethod>(
     (current?.edit?.method as CorrectionMethod) ?? "blur",
   );
   const [start, setStart] = useState(
-    current?.edit?.start_seconds ?? Math.max(0, finding.timestamp - 1),
+    current?.edit?.start_seconds ?? advice?.start_seconds ?? Math.max(0, finding.timestamp - 1),
   );
   const [end, setEnd] = useState(
     current?.edit?.end_seconds ??
+      advice?.end_seconds ??
       Math.min(duration ?? finding.timestamp + 1, finding.timestamp + 1),
   );
-  const [motion, setMotion] = useState<"static" | "tracked">(current?.edit?.motion ?? "static");
+  const [motion, setMotion] = useState<"static" | "tracked">(
+    current?.edit?.motion ?? advice?.motion ?? "static",
+  );
   // The form state starts while the records are still loading; when the
   // loaded (or newly saved) revision arrives, take its values. React's
   // "adjust state during render" pattern - no effect, no extra paint.
@@ -432,6 +499,11 @@ export function CorrectionPanel({
       if (current.edit.start_seconds != null) setStart(current.edit.start_seconds);
       if (current.edit.end_seconds != null) setEnd(current.edit.end_seconds);
       setMotion(current.edit.motion ?? "static");
+    } else if (current?.suggested) {
+      setBox(current.suggested.bounding_box.map(Math.round) as Box);
+      setStart(current.suggested.start_seconds);
+      setEnd(current.suggested.end_seconds);
+      setMotion(current.suggested.motion);
     }
   }
   const [preview, setPreview] = useState<CorrectionPreview | null>(null);
@@ -467,6 +539,12 @@ export function CorrectionPanel({
         >
           Propose a correction
         </Button>
+        <p className="type-small text-muted">
+          {suggestion
+            ? `Suggested time: ${suggestion.start_seconds.toFixed(1)}–${suggestion.end_seconds.toFixed(1)} s, covering the whole appearance. `
+            : ""}
+          You choose blur, a solid mask or an image, and nothing is built until you approve it.
+        </p>
         <InlineError message={errorText} />
       </div>
     ) : null;
@@ -508,26 +586,7 @@ export function CorrectionPanel({
       ) : null}
 
       {editable || current.edit ? (
-        <>
-          <div role="radiogroup" aria-label="Correction method" className="flex flex-wrap gap-2">
-            {METHODS.map((m) => (
-              <label
-                key={m.value}
-                className="type-small border-control flex cursor-pointer items-center gap-2 rounded-sm border px-3 py-2 has-[:checked]:border-ink"
-              >
-                <input
-                  type="radio"
-                  name={`method-${current.remediation_id}`}
-                  value={m.value}
-                  checked={method === m.value}
-                  disabled={!editable}
-                  onChange={() => setMethod(m.value)}
-                />
-                {m.label}
-              </label>
-            ))}
-          </div>
-          <p className="type-small text-muted">{METHODS.find((m) => m.value === method)?.help}</p>
+        <div className="grid items-start gap-5 md:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)]">
           {finding.frame_url ? (
             <RegionEditor
               src={finding.frame_url}
@@ -536,102 +595,125 @@ export function CorrectionPanel({
               disabled={!editable}
             />
           ) : null}
-          <div className="grid grid-cols-2 gap-3">
-            <Input
-              label="From (seconds)"
-              type="number"
-              min={0}
-              step={0.1}
-              value={String(start)}
-              disabled={!editable}
-              onChange={(e) => setStart(Number(e.target.value))}
-            />
-            <Input
-              label="To (seconds)"
-              type="number"
-              min={0}
-              step={0.1}
-              value={String(end)}
-              disabled={!editable}
-              onChange={(e) => setEnd(Number(e.target.value))}
-            />
+          <div className="flex flex-col gap-4">
+            <div role="radiogroup" aria-label="Correction method" className="flex flex-wrap gap-2">
+              {METHODS.map((m) => (
+                <label
+                  key={m.value}
+                  className="type-small border-control flex cursor-pointer items-center gap-2 rounded-sm border px-3 py-2 has-[:checked]:border-ink"
+                >
+                  <input
+                    type="radio"
+                    name={`method-${current.remediation_id}`}
+                    value={m.value}
+                    checked={method === m.value}
+                    disabled={!editable}
+                    onChange={() => setMethod(m.value)}
+                  />
+                  {m.label}
+                </label>
+              ))}
+            </div>
+            <p className="type-small text-muted">{METHODS.find((m) => m.value === method)?.help}</p>
+            <div className="grid grid-cols-2 gap-3">
+              <Input
+                label="From (seconds)"
+                type="number"
+                min={0}
+                step={0.1}
+                value={String(start)}
+                disabled={!editable}
+                onChange={(e) => setStart(Number(e.target.value))}
+              />
+              <Input
+                label="To (seconds)"
+                type="number"
+                min={0}
+                step={0.1}
+                value={String(end)}
+                disabled={!editable}
+                onChange={(e) => setEnd(Number(e.target.value))}
+              />
+            </div>
+            <div role="radiogroup" aria-label="Region over time" className="flex flex-wrap gap-2">
+              {MOTIONS.map((m) => (
+                <label
+                  key={m.value}
+                  className="type-small border-control flex cursor-pointer items-center gap-2 rounded-sm border px-3 py-2 has-[:checked]:border-ink"
+                >
+                  <input
+                    type="radio"
+                    name={`motion-${current.remediation_id}`}
+                    value={m.value}
+                    checked={motion === m.value}
+                    disabled={!editable}
+                    onChange={() => setMotion(m.value)}
+                  />
+                  {m.label}
+                </label>
+              ))}
+            </div>
+            <p className="type-small text-muted">{MOTIONS.find((m) => m.value === motion)?.help}</p>
+            {current.edit?.motion === "tracked" && current.edit.track ? (
+              <TrackSummary
+                track={current.edit.track}
+                covers={current.edit.track_covers_window !== false}
+                onUseSpan={
+                  editable && current.edit.track_covers_window === false
+                    ? () => {
+                        const span = current.edit?.track;
+                        if (!span) return;
+                        setStart(span.start_t);
+                        setEnd(span.end_t);
+                        save(span.start_t, span.end_t);
+                      }
+                    : undefined
+                }
+              />
+            ) : null}
+            {editable ? (
+              <div className="flex flex-wrap gap-3">
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  loading={previewing.isPending}
+                  disabled={method === "overlay" && !current.has_asset}
+                  onClick={() => previewing.mutate()}
+                >
+                  Preview on this frame
+                </Button>
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  loading={act.isPending}
+                  disabled={savedMatches}
+                  onClick={() => save()}
+                >
+                  {motion === "tracked" ? "Save and track" : "Save correction"}
+                </Button>
+                <Button
+                  size="sm"
+                  disabled={!savedMatches || trackIncomplete}
+                  loading={act.isPending}
+                  onClick={() =>
+                    act.mutate(() =>
+                      approveRemediation(current.remediation_id, current.edit_revision),
+                    )
+                  }
+                >
+                  Approve this version
+                </Button>
+              </div>
+            ) : null}
+            {editable && !savedMatches ? (
+              <p className="type-small text-muted">
+                Save the correction, then approve exactly that version.
+              </p>
+            ) : null}
           </div>
-          <div role="radiogroup" aria-label="Region over time" className="flex flex-wrap gap-2">
-            {MOTIONS.map((m) => (
-              <label
-                key={m.value}
-                className="type-small border-control flex cursor-pointer items-center gap-2 rounded-sm border px-3 py-2 has-[:checked]:border-ink"
-              >
-                <input
-                  type="radio"
-                  name={`motion-${current.remediation_id}`}
-                  value={m.value}
-                  checked={motion === m.value}
-                  disabled={!editable}
-                  onChange={() => setMotion(m.value)}
-                />
-                {m.label}
-              </label>
-            ))}
-          </div>
-          <p className="type-small text-muted">{MOTIONS.find((m) => m.value === motion)?.help}</p>
-          {current.edit?.motion === "tracked" && current.edit.track ? (
-            <TrackSummary
-              track={current.edit.track}
-              covers={current.edit.track_covers_window !== false}
-              onUseSpan={
-                editable && current.edit.track_covers_window === false
-                  ? () => {
-                      const span = current.edit?.track;
-                      if (!span) return;
-                      setStart(span.start_t);
-                      setEnd(span.end_t);
-                      save(span.start_t, span.end_t);
-                    }
-                  : undefined
-              }
-            />
-          ) : null}
-        </>
-      ) : null}
-
-      {editable ? (
-        <div className="flex flex-wrap gap-3">
-          <Button
-            variant="secondary"
-            size="sm"
-            loading={previewing.isPending}
-            disabled={method === "overlay" && !current.has_asset}
-            onClick={() => previewing.mutate()}
-          >
-            Preview on this frame
-          </Button>
-          <Button
-            size="sm"
-            variant="secondary"
-            loading={act.isPending}
-            disabled={savedMatches}
-            onClick={() => save()}
-          >
-            {motion === "tracked" ? "Save and track" : "Save correction"}
-          </Button>
-          <Button
-            size="sm"
-            disabled={!savedMatches || trackIncomplete}
-            loading={act.isPending}
-            onClick={() =>
-              act.mutate(() => approveRemediation(current.remediation_id, current.edit_revision))
-            }
-          >
-            Approve this version
-          </Button>
         </div>
       ) : null}
-      {editable && !savedMatches ? (
-        <p className="type-small text-muted">
-          Save the correction, then approve exactly that version.
-        </p>
-      ) : null}
+
       {previewing.isError ? <InlineError message={describeError(previewing.error)} /> : null}
       {preview ? (
         <div className="grid grid-cols-2 gap-3">
@@ -640,7 +722,7 @@ export function CorrectionPanel({
             <img
               src={finding.frame_url ?? ""}
               alt="Before: the analysed frame"
-              className="w-full"
+              className="mx-auto max-h-[45vh] max-w-full"
             />
             <figcaption className="type-small text-muted">Before</figcaption>
           </figure>
@@ -649,7 +731,7 @@ export function CorrectionPanel({
             <img
               src={preview.image}
               alt="After: the correction applied to this frame"
-              className="w-full"
+              className="mx-auto max-h-[45vh] max-w-full"
             />
             <figcaption className="type-small text-muted">After (this frame only)</figcaption>
           </figure>
@@ -705,12 +787,6 @@ export function CorrectionPanel({
           Build requested; it will start shortly.
         </p>
       ) : null}
-      {current.state === "verification_failed" ? (
-        <p className="type-small text-danger">
-          The corrected video was analysed in its own right and this issue is still reported. It is
-          not compliant; try another correction, for example a solid mask or a larger region.
-        </p>
-      ) : null}
       {canAct && (current.state === "verification_failed" || current.state === "failed") ? (
         // A finished, unsuccessful correction stays on record; a new one starts fresh.
         <Button
@@ -752,11 +828,11 @@ export function CorrectionPanel({
       ) : null}
 
       <Output record={current} />
-      <VerdictEvidence record={current} />
+      <VerdictEvidence record={current} projectId={projectId} />
       {current.state === "verified" ? (
         <p className="type-small text-success">
-          The corrected video was analysed in its own right and no violation was found at this
-          point.
+          The corrected video was analysed again and this issue was not found in the corrected part.
+          This covers this correction only, not the whole video.
         </p>
       ) : ["applied", "verifying"].includes(current.state) ? (
         <p className="type-small text-ink-2">
@@ -764,10 +840,8 @@ export function CorrectionPanel({
         </p>
       ) : null}
       <p className="type-small text-muted">
-        Corrections conceal the region with hard edges for the chosen time. They do not inpaint or
-        match grain. A fixed region stays put; “Follow the object” moves it along a tracked path and
-        stops where tracking fails. A generated replacement is a new picture, not a repair of the
-        frame.
+        A correction covers the region with hard edges for the chosen time; it does not repair the
+        picture underneath.
       </p>
       <InlineError message={errorText} />
     </section>

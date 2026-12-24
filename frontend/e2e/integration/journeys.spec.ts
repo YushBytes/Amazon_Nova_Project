@@ -56,12 +56,12 @@ test("journey 2: an existing user signs back in, edits, and the edit persists", 
   await page.goto("/projects");
   await expect(page.getByRole("link", { name })).toBeVisible();
   await page.goto(`/projects/${id}/settings`);
-  await page.getByLabel("Name").fill(`${name} v2`);
+  await page.getByLabel("Name", { exact: true }).fill(`${name} v2`);
   await page.getByLabel("Description").fill("Updated brief");
   await page.getByRole("button", { name: "Save changes" }).click();
   await expect(page.getByText("Changes saved").first()).toBeVisible();
   await page.reload();
-  await expect(page.getByLabel("Name")).toHaveValue(`${name} v2`);
+  await expect(page.getByLabel("Name", { exact: true })).toHaveValue(`${name} v2`);
   await expect(page.getByLabel("Description")).toHaveValue("Updated brief");
 });
 
@@ -258,7 +258,7 @@ test("switching accounts in one tab never shows the previous account's projects"
     }).observe(document.body, { subtree: true, childList: true, characterData: true });
   }, secret);
   await page.getByRole("link", { name: "Create an account" }).click();
-  await page.getByLabel("Name").fill("Account B");
+  await page.getByLabel("Name", { exact: true }).fill("Account B");
   await page.getByLabel("Email").fill(uniqueEmail("switch-b"));
   await page.getByLabel("Password", { exact: true }).fill(PASSWORD);
   await page.getByRole("button", { name: "Create account" }).click();

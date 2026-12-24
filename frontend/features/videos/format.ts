@@ -26,7 +26,7 @@ export function formatTimecode(seconds: number): string {
 }
 
 export const CATEGORY_LABELS: Record<string, string> = {
-  competitor_branding: "Competitor branding",
+  competitor_branding: "Third-party branding",
   unsafe_content: "Unsafe content",
   offensive_text: "Offensive text",
   prohibited_activity: "Prohibited activity",

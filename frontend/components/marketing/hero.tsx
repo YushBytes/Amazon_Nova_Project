@@ -42,9 +42,8 @@ export function Hero() {
           </Button>
         </div>
         <p className="type-small text-ink-2 border-warning max-w-prose border-l-2 pl-3">
-          In active development. Analysis runs on open-weight models on your own hardware by
-          default; the optional Amazon Nova mode has not yet been run on live AWS. The review panel
-          on this page is an illustration, not a real result.
+          NovaFlow finds potential issues in sampled frames; it does not certify a video. A person
+          makes every decision. The review panel on this page is an illustration, not a real result.
         </p>
       </div>
 

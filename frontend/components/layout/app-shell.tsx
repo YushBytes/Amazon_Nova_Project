@@ -4,7 +4,6 @@ import { useState } from "react";
 import { Menu } from "lucide-react";
 import { Dialog, DialogContent, DialogTrigger } from "@/components/ui/dialog";
 import { Wordmark } from "@/components/shared/wordmark";
-import { Badge } from "@/components/ui/badge";
 import { AccountMenu } from "@/features/session/account-menu";
 import { AppNav } from "./app-nav";
 
@@ -29,10 +28,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           <Wordmark />
         </div>
         <div className="flex items-center gap-3">
-          {/* Visibility on a wrapper: Badge's own inline-flex would override hidden. */}
-          <span className="hidden sm:block">
-            <Badge tone="warning">In development</Badge>
-          </span>
           <AccountMenu />
         </div>
       </header>

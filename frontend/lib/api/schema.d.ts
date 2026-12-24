@@ -487,6 +487,7 @@ export interface ProfileUpdate {
 export interface ProjectCreate {
   name: string;
   description?: string;
+  brand_names?: Array<string>;
 }
 
 export interface ProjectPage {
@@ -512,6 +513,7 @@ export interface ProjectResponse {
   access: "owner" | "assigned";
   migrated: boolean;
   policy?: ProjectPolicy | null;
+  brand_names?: Array<string>;
 }
 
 export interface ProjectSummary {
@@ -524,6 +526,7 @@ export interface ProjectUpdate {
   revision: number;
   name?: string | null;
   description?: string | null;
+  brand_names?: Array<string> | null;
 }
 
 export interface ProposalCreate {
@@ -707,7 +710,7 @@ export interface RevisionBody {
 export interface RuleCheckView {
   rule_id: string;
   kind: "prohibited_visual" | "required_visual" | "media" | "audio_content";
-  status: "findings" | "no_findings" | "observed" | "not_observed" | "passed" | "failed" | "not_checked";
+  status: "findings" | "no_findings" | "observed" | "not_observed" | "passed" | "failed" | "not_checked" | "incomplete";
   detail: string;
   checked_by?: "recognised_text" | "model" | null;
   first_heard?: number | null;
@@ -825,6 +828,13 @@ export interface StepView {
   planner_model?: string | null;
   rejected_proposals?: Array<RejectedProposalView>;
   fallback_reason?: string | null;
+}
+
+export interface SuggestedCorrectionView {
+  bounding_box: Array<number>;
+  start_seconds: number;
+  end_seconds: number;
+  motion: "static" | "tracked";
 }
 
 export interface SuggestionView {
@@ -977,8 +987,13 @@ export interface video_routes__IssueView {
   end?: number | null;
   time_label: string;
   severity?: "high" | "medium" | "low" | null;
+  severity_source?: "rule" | "model";
+  where?: string | null;
+  seen_in?: string | null;
   observed: string;
+  observed_by?: "model" | "text_recognition" | "check";
   why_it_matters: string;
+  suggested_correction?: SuggestedCorrectionView | null;
   certainty: "text_confirmed" | "close_up_confirmed" | "text_not_found" | "needs_confirmation" | "allowed_name_read" | "measured" | "transcript";
   certainty_basis: string;
   recommended_action: string;

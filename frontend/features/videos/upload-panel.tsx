@@ -161,8 +161,8 @@ export function UploadPanel({ projectId, onClose }: { projectId: string; onClose
 
       {!uploadOrigin ? (
         <p role="alert" className="type-small border-warning text-ink-2 border-l-2 pl-3">
-          Uploads are not configured for this site: NEXT_PUBLIC_UPLOAD_ORIGIN is not set, so the
-          browser is not allowed to send files to storage.
+          Uploads are not set up on this installation. Ask the person who runs it to configure the
+          upload address.
         </p>
       ) : null}
 
@@ -268,7 +268,7 @@ export function UploadPanel({ projectId, onClose }: { projectId: string; onClose
             ) : null}
             <p role="status" className="type-small text-ink-2 min-h-5">
               {phase.kind === "uploading"
-                ? "Uploading to storage. Leaving this page cancels the upload."
+                ? "Uploading. Leaving this page cancels the upload."
                 : phase.kind === "finalizing"
                   ? "Checking the stored file…"
                   : ""}

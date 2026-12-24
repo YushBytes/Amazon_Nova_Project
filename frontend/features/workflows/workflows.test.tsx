@@ -2,6 +2,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { SESSION, fakeApi, renderApp, type Routes } from "@/test-utils/app";
 import { RequireSession } from "@/features/session/require-session";
+import { useVideo } from "@/features/videos/queries";
 import { ReviewWorkflow, summarize } from "./review-workflow";
 import type { WorkflowStep } from "@/lib/api/workflows";
 
@@ -84,7 +85,35 @@ function render(routes: Routes, canAct = true) {
 
 afterEach(() => vi.unstubAllGlobals());
 
+function VideoProbe() {
+  useVideo(VID);
+  return null;
+}
+
 describe("review workflow", () => {
+  // The page once kept saying "Not analysed" after a workflow's analysis.
+  it("refreshes the video when a step advances on the server", async () => {
+    let polls = 0;
+    const api = fakeApi({
+      ...SIGNED_IN,
+      [`GET /videos/${VID}`]: { status: 404, body: { detail: "none" } },
+      [`GET /videos/${VID}/workflows`]: () => {
+        const steps = run().steps.map((s) => (polls ? { ...s, status: "completed" } : s));
+        polls += 1;
+        return { status: 200, body: { items: [run({ steps, state: "running" })] } };
+      },
+    });
+    renderApp(
+      <RequireSession>
+        <VideoProbe />
+        <ReviewWorkflow videoId={VID} canAct />
+      </RequireSession>,
+    );
+    const reads = () => api.calls.filter((c) => c.path === `/videos/${VID}`).length;
+    await waitFor(() => expect(reads()).toBe(1));
+    await waitFor(() => expect(reads()).toBeGreaterThan(1), { timeout: 4000 });
+  });
+
   it("shows which planner chose each step, refusals and fallbacks", async () => {
     render({
       [`GET /videos/${VID}/workflows`]: {
@@ -131,7 +160,7 @@ describe("review workflow", () => {
         },
       },
     });
-    expect(await screen.findByText(/A language model on your own hardware/)).toBeInTheDocument();
+    expect(await screen.findByText(/A local model suggests each next step/)).toBeInTheDocument();
     expect(screen.getByText("Fixed first step")).toBeInTheDocument();
     expect(screen.getByText("Chosen by the local model")).toBeInTheDocument();
     expect(screen.getByText("Chosen by the rules (fallback)")).toBeInTheDocument();
@@ -190,10 +219,10 @@ describe("review workflow", () => {
     });
     const card = await screen.findByRole("group", { name: "Approval needed" });
     expect(within(card).getByText("Start one analysis of this video.")).toBeInTheDocument();
-    expect(screen.getByText("Calls the analysis provider")).toBeInTheDocument();
+    expect(screen.getByText("Runs an analysis")).toBeInTheDocument();
     expect(screen.getByText("Not analysed yet.")).toBeInTheDocument();
     expect(
-      screen.getByText(/Steps 1 of 12 · analysis starts 0 of 1 · proposals 0 of 5/),
+      screen.getByText(/1 of 12 steps used · 0 of 1 analyses · 0 of 5 proposals/),
     ).toBeInTheDocument();
     await userEvent.click(within(card).getByRole("button", { name: "Approve" }));
     await waitFor(() =>

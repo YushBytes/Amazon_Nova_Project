@@ -13,7 +13,6 @@ export interface HealthSnapshot {
 
 export interface CheckRow {
   name: string;
-  source: string;
   tone: Tone;
   label: string;
   detail: string;
@@ -36,33 +35,30 @@ export const JOB_STATE_ORDER = [
   "cancelled",
 ] as const;
 
-function failedRow(name: string, source: string, error: ApiError): CheckRow {
+function failedRow(name: string, error: ApiError): CheckRow {
   switch (error.kind) {
     case "network":
     case "timeout":
-      return { name, source, tone: "danger", label: "Unreachable", detail: error.message };
+      return { name, tone: "danger", label: "Unreachable", detail: error.message };
     case "invalid-response":
-      return { name, source, tone: "warning", label: "Unexpected response", detail: error.message };
+      return { name, tone: "warning", label: "Unexpected response", detail: error.message };
     case "http":
       return {
         name,
-        source,
         tone: "danger",
         label: `Error ${error.status ?? ""}`.trim(),
         detail: error.message,
       };
     case "aborted":
-      return { name, source, tone: "neutral", label: "Cancelled", detail: error.message };
+      return { name, tone: "neutral", label: "Cancelled", detail: error.message };
   }
 }
 
 export function liveRow(outcome: Outcome<Liveness>): CheckRow {
   const name = "Application";
-  const source = "/health/live";
-  if (!outcome.ok) return failedRow(name, source, outcome.error);
+  if (!outcome.ok) return failedRow(name, outcome.error);
   return {
     name,
-    source,
     tone: "success",
     label: "Responding",
     detail: "Accepting requests",
@@ -86,13 +82,11 @@ export const JOB_STATE_LABELS: Record<string, string> = {
 
 export function readyRow(outcome: Outcome<Readiness>): CheckRow {
   const name = "Readiness";
-  const source = "/health/ready";
-  if (!outcome.ok) return failedRow(name, source, outcome.error);
+  if (!outcome.ok) return failedRow(name, outcome.error);
   const checks = outcome.data.checks;
   if (outcome.data.status === "ready") {
     return {
       name,
-      source,
       tone: "success",
       label: "Ready",
       detail:
@@ -102,7 +96,6 @@ export function readyRow(outcome: Outcome<Readiness>): CheckRow {
   const failing = checks.filter((check) => !check.ok);
   return {
     name,
-    source,
     tone: "danger",
     label: "Not ready",
     detail:
@@ -113,13 +106,11 @@ export function readyRow(outcome: Outcome<Readiness>): CheckRow {
 
 export function workerRow(outcome: Outcome<WorkerHealth>): CheckRow {
   const name = "Job queue";
-  const source = "/health/worker";
-  if (!outcome.ok) return failedRow(name, source, outcome.error);
+  if (!outcome.ok) return failedRow(name, outcome.error);
   const data = outcome.data;
   if (data.status === "unknown") {
     return {
       name,
-      source,
       tone: "warning",
       label: "Unknown",
       detail: "Job processing could not be checked right now.",
@@ -129,7 +120,6 @@ export function workerRow(outcome: Outcome<WorkerHealth>): CheckRow {
   if (data.status === "degraded") {
     return {
       name,
-      source,
       tone: "warning",
       label: "Degraded",
       detail: `${jobs(data.abandoned)} stalled · ${data.active} active`,
@@ -137,7 +127,6 @@ export function workerRow(outcome: Outcome<WorkerHealth>): CheckRow {
   }
   return {
     name,
-    source,
     tone: "success",
     label: "Healthy",
     detail: `${data.active} active · none stalled`,

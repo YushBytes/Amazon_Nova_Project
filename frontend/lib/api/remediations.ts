@@ -49,6 +49,16 @@ export const editSchema = z.object({
   track_covers_window: opt(z.boolean()),
 });
 
+/** Where and when the analysis suggests correcting; the person decides. */
+export const suggestionSchema = z.object({
+  bounding_box: z.array(z.number()),
+  start_seconds: z.number(),
+  end_seconds: z.number(),
+  motion: z.enum(["static", "tracked"]),
+});
+
+export type Suggestion = z.infer<typeof suggestionSchema>;
+
 export type Track = z.infer<typeof trackSchema>;
 
 export const remediationSchema = z.object({
@@ -76,6 +86,7 @@ export const remediationSchema = z.object({
       gate_explanation: opt(z.string()),
     }),
   ),
+  suggested: opt(suggestionSchema),
   edit: opt(editSchema),
   edit_revision: z.number(),
   needs_asset: z.boolean(),

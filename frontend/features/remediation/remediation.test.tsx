@@ -243,12 +243,64 @@ describe("correction panel", () => {
     expect(document.body.textContent).not.toMatch(/seamless/i);
   });
 
+  it("starts from the suggested region and time, covering the whole appearance", async () => {
+    render({
+      "GET /remediations": list([
+        rec({
+          suggested: {
+            bounding_box: [563.4, 753.1, 724.6, 960.9],
+            start_seconds: 4,
+            end_seconds: 9,
+            motion: "static",
+          },
+        }),
+      ]),
+    });
+    await waitFor(() => expect(screen.getByLabelText("From (seconds)")).toHaveValue(4));
+    expect(screen.getByLabelText("To (seconds)")).toHaveValue(9);
+    expect(screen.getByLabelText("Top")).toHaveValue(563);
+  });
+
+  it("a verified correction speaks for itself only, and points at what remains", async () => {
+    render({
+      "GET /remediations": list([
+        rec({
+          state: "verified",
+          stage: "Verified",
+          is_compliance_claim: true,
+          verification: {
+            result: "target_resolved_other_findings",
+            reason: "Not found in the corrected part.",
+            next_step: "Open the corrected video and correct them there.",
+          },
+        }),
+      ]),
+    });
+    expect(
+      await screen.findByText("This issue is no longer detected; others remain"),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/this correction only, not the whole video/)).toBeInTheDocument();
+    expect(document.body.textContent).not.toMatch(/fully compliant|certified/i);
+  });
+
   it("after a failed verification it offers another correction, keeping the failed one", async () => {
     const api = render({
-      [`GET /remediations`]: list([rec({ state: "verification_failed", stage: "Not resolved" })]),
+      [`GET /remediations`]: list([
+        rec({
+          state: "verification_failed",
+          stage: "Not resolved",
+          verification: {
+            result: "target_visible_outside_window",
+            reason:
+              "The corrected time (4.0–8.0 s) is clear, but the item is still visible at 8.0 s.",
+            next_step: "Correct it again with a time that covers the whole appearance.",
+          },
+        }),
+      ]),
       "POST /remediations": { status: 201, body: rec() },
     });
-    expect(await screen.findByText(/this issue is still reported/)).toBeInTheDocument();
+    expect(await screen.findByText("Still visible outside the corrected time")).toBeInTheDocument();
+    expect(screen.getByText(/covers the whole appearance/)).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Try another correction" }));
     await waitFor(() =>
       expect(api.calls.find((c) => c.method === "POST")?.body).toEqual({

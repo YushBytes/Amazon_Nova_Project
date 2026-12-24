@@ -49,6 +49,14 @@ async function openFrameFindings(page: Page) {
   }
 }
 
+/** The exact analysed frame sits behind a disclosure under the player. */
+async function openAnalysedFrame(page: Page) {
+  const details = page.locator("details", { hasText: "and what the model reported" });
+  if ((await details.getAttribute("open")) === null) {
+    await details.locator("summary").first().click();
+  }
+}
+
 async function waitForStatus(page: Page, label: string, timeout = 90_000) {
   // The status beside the page title (StatusIndicator in WorkspaceHeader).
   await expect(page.getByRole("main").getByText(label, { exact: true }).first()).toBeVisible({
@@ -78,16 +86,17 @@ test("upload, follow real processing, inspect evidence, and recover state on rel
   await expect(page.getByRole("heading", { name: /issues? to review$/ })).toBeVisible();
   await expect(page.getByRole("list", { name: "Issues, most severe first" })).toBeVisible();
   await openFrameFindings(page);
-  await expect(page.getByText(/From analysis run 1, 4 sampled frames/)).toBeVisible();
+  await expect(page.getByText(/frame by frame, from 4 sampled frames/)).toBeVisible();
   await snap(page, "05-completed-workspace");
 
   // Jump to evidence: the player seeks to the finding and the region appears
   // over the content rectangle.
-  await page.getByRole("button", { name: /0:01.*Competitor branding/ }).click();
+  await page.getByRole("button", { name: /0:01.*Third-party branding/ }).click();
   const player = page.locator("video[aria-label^='Video:']");
   await expect
     .poll(() => player.evaluate((v: HTMLVideoElement) => Math.round(v.currentTime)))
     .toBe(1);
+  await openAnalysedFrame(page);
   const frame = page.getByRole("img", { name: "Analysed frame at 0:01" });
   await expect(frame).toBeVisible();
   await expect(page.getByText("0.90 (model-reported, uncalibrated)")).toBeVisible();
@@ -120,14 +129,15 @@ test("upload, follow real processing, inspect evidence, and recover state on rel
   // Filters narrow the real findings.
   await page.getByRole("button", { name: "Unsafe content", exact: true }).click();
   await expect(page.getByRole("button", { name: /0:02.*Unsafe content/ })).toBeVisible();
-  await expect(page.getByRole("button", { name: /0:01.*Competitor branding/ })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /0:01.*Third-party branding/ })).toHaveCount(0);
   await snap(page, "07-findings-filtered");
   await page.getByRole("button", { name: "Unsafe content", exact: true }).click();
 
   // Keyboard only: focus a finding and press Enter.
   await page.getByRole("button", { name: /0:02.*Unsafe content/ }).focus();
   await page.keyboard.press("Enter");
-  await expect(page.getByRole("heading", { name: "Unsafe content at 0:02" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: /unsafe content · 0:02/ })).toBeVisible();
+  await openAnalysedFrame(page);
   await expect(page.getByText("No single location reported")).toBeVisible();
 
   // The workspace, with evidence open, passes axe and reflows at every width.
@@ -149,7 +159,7 @@ test("upload, follow real processing, inspect evidence, and recover state on rel
   await waitForStatus(page, "Analysed");
   await expect(page.getByRole("list", { name: "Issues, most severe first" })).toBeVisible();
   await openFrameFindings(page);
-  await expect(page.getByRole("button", { name: /0:01.*Competitor branding/ })).toBeVisible();
+  await expect(page.getByRole("button", { name: /0:01.*Third-party branding/ })).toBeVisible();
 
   // The library shows the real record with its first analysed frame.
   await page.goto(`/projects/${projectId}`);
@@ -188,11 +198,10 @@ test("a failed analysis recovers through the real retry operation", async ({ pag
   await uploadVia(page, makeClip("ad [fail-once].mp4", 3), "Upload and analyze");
   await waitForStatus(page, "Analysis failed");
   await expect(page.getByText("3 of 3 frames could not be analysed.")).toBeVisible();
-  await page.getByRole("button", { name: /Retry analysis \(attempt 2 of 3\)/ }).click();
+  await page.getByRole("button", { name: "Retry analysis" }).click();
   await snap(page, "10-retry-state");
   await waitForStatus(page, "Analysed");
-  await openFrameFindings(page);
-  await expect(page.getByText(/From analysis run 2/)).toBeVisible();
+  await expect(page.getByRole("list", { name: "Issues, most severe first" })).toBeVisible();
 });
 
 test("a killed worker's job is recovered by a new worker process", async ({ page }) => {
@@ -212,8 +221,6 @@ test("a killed worker's job is recovered by a new worker process", async ({ page
   await waitForStatus(page, "Analysed");
   // The recovery stays on the record after completion, not only mid-run.
   await expect(page.getByText("Restarted automatically 1× after an interruption")).toBeVisible();
-  await openFrameFindings(page);
-  await expect(page.getByText(/From analysis run 2/)).toBeVisible();
   await page.getByText("Technical details", { exact: true }).click();
   await expect(page.getByText(/frames reused/)).toBeVisible();
 });
@@ -227,7 +234,8 @@ test("another account cannot reach the video, its results, frames or media", asy
   const videoId = await uploadVia(page, makeClip("private.mp4", 2), "Upload and analyze");
   await waitForStatus(page, "Analysed");
   await openFrameFindings(page);
-  await page.getByRole("button", { name: /0:01.*Competitor branding/ }).click();
+  await page.getByRole("button", { name: /0:01.*Third-party branding/ }).click();
+  await openAnalysedFrame(page);
   const frameUrl = await page
     .getByRole("img", { name: "Analysed frame at 0:01" })
     .getAttribute("src");
@@ -478,7 +486,8 @@ test("upgrade Phase 6: a bounded review workflow with human approvals and real t
   const steps = panel.getByRole("list", { name: "Workflow steps" });
   await expect(steps.getByText(/proposal\(s\) created/)).toBeVisible();
   await expect(steps.getByText("Approved by you")).toHaveCount(2);
-  await expect(panel.getByText(/analysis starts 1 of 1/)).toBeVisible();
+  await panel.getByText("Limits of this review").click();
+  await expect(panel.getByText(/1 of 1 analyses/)).toBeVisible();
   await snap(page, "p6-02-completed");
   const axe = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag22aa"]).analyze();
   expect(axe.violations).toEqual([]);
@@ -552,11 +561,10 @@ test("upgrade Phase 8: correct a finding with an approved mask and play the new 
   await expect(correction.getByText(/original upload is never modified/)).toBeVisible();
   // Rendering is not proof: the verdict comes only from analysing the output.
   // The scripted provider still reports the mark, so this one is not compliant.
-  await expect(correction.getByText(/analysed in its own right/)).toBeVisible({ timeout: 90_000 });
-  const evidence = correction.getByRole("region", { name: "Verification evidence" });
-  await expect(evidence.getByText(/still detected/)).toBeVisible();
-  await expect(evidence.getByText("Same policy version for both")).toBeVisible();
-  await expect(correction.getByText(/do not inpaint/)).toBeVisible();
+  const verdict = correction.getByRole("region", { name: "Check of the corrected video" });
+  await expect(verdict.getByText("This issue is still visible")).toBeVisible({ timeout: 90_000 });
+  await verdict.getByText("Evidence behind this").click();
+  await expect(verdict.getByText("Same policy version for both")).toBeVisible();
   await snap(page, "p8-02-output");
   const axe = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag22aa"]).analyze();
   expect(axe.violations).toEqual([]);
@@ -595,7 +603,7 @@ test("upgrade Phase 10: generate a report, download its CSV and read analytics",
   await expect(page.getByRole("heading", { name: "Summary" })).toBeVisible();
   await expect(page.getByRole("list", { name: "Issues in report-cut.mp4" })).toBeVisible();
   await page.getByText("Technical details and integrity").click();
-  await expect(page.getByRole("cell", { name: /Analysed \(run 1\)/ })).toBeVisible();
+  await expect(page.getByRole("cell", { name: "Analysed", exact: true }).first()).toBeVisible();
   await snap(page, "p10-01-report");
 
   const download = page.waitForEvent("download");
@@ -627,7 +635,8 @@ test.describe("mobile", () => {
     await expect(page).toHaveURL(/\/videos\//, { timeout: 60_000 });
     await waitForStatus(page, "Analysed");
     await openFrameFindings(page);
-    await page.getByRole("button", { name: /0:01.*Competitor branding/ }).click();
+    await page.getByRole("button", { name: /0:01.*Third-party branding/ }).click();
+    await openAnalysedFrame(page);
     await expect(page.getByRole("img", { name: "Analysed frame at 0:01" })).toBeVisible();
     const overflow = await page.evaluate(
       () => document.documentElement.scrollWidth - document.documentElement.clientWidth,

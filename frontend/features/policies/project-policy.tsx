@@ -27,7 +27,7 @@ export function ProjectPolicySummary({ project }: { project: Project }) {
       <span className="type-data text-muted">v{project.policy.version}</span>
     </span>
   ) : (
-    <span className="text-ink-2">Baseline (four fixed categories)</span>
+    <span className="text-ink-2">General check (no brand policy)</span>
   );
 }
 
@@ -126,7 +126,7 @@ export function ProjectPolicySettings({ project }: { project: Project }) {
                     title: "Policy updated",
                     description: updated.policy
                       ? `${updated.policy.name} v${updated.policy.version}`
-                      : "Baseline policy",
+                      : "General check",
                   }),
               },
             );
@@ -140,7 +140,7 @@ export function ProjectPolicySettings({ project }: { project: Project }) {
               setVersion(next === project.policy?.policy_id ? project.policy.version : null);
             }}
             options={[
-              { value: BASELINE, label: "Baseline (four fixed categories)" },
+              { value: BASELINE, label: "General check (no brand policy)" },
               ...list.data.items.map((p) => ({
                 value: p.policy_id,
                 label: p.latest_version ? p.name : `${p.name} (not published)`,

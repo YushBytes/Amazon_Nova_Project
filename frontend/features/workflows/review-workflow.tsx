@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect, useRef } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -43,8 +44,8 @@ const STEP_STATE: Record<WorkflowStep["status"], { label: string; tone: Tone }> 
 
 const EFFECT: Record<WorkflowStep["effect"], string> = {
   read: "Read-only",
-  spend: "Calls the analysis provider",
-  create: "Creates records",
+  spend: "Runs an analysis",
+  create: "Creates proposals",
 };
 
 const active = (run: WorkflowRun | undefined) =>
@@ -63,7 +64,7 @@ export function summarize(step: WorkflowStep): string | null {
     case "start_analysis":
       return o.started ? "Analysis queued." : String(o.reason ?? "Not started.");
     case "await_analysis":
-      return `Analysis published (run ${String(o.attempt)}).`;
+      return "Analysis finished.";
     case "retrieve_guidance":
       return n(o.citations)
         ? `${n(o.citations)} guideline passage(s) cited for ${n(o.queries)} finding(s).`
@@ -141,12 +142,11 @@ function Approval({
 }
 
 const PLANNER_INTRO = {
-  rules:
-    "A fixed sequence of NovaFlow’s built-in review steps. Anything that spends or creates records waits for your approval; each step shows what it did.",
+  rules: "A fixed sequence of review steps. Nothing is analysed or created without your approval.",
   local:
-    "A language model on your own hardware chooses each next step from NovaFlow’s built-in review steps. It sees only counts and states, never text from your media or documents. Fixed rules check every choice, and anything that spends or creates records waits for your approval.",
+    "A local model suggests each next step from a fixed list, and fixed rules check it. Nothing is analysed or created without your approval.",
   bedrock:
-    "Amazon Nova chooses each next step from NovaFlow’s built-in review steps. It sees only counts and states, never text from your media or documents. Fixed rules check every choice, and anything that spends or creates records waits for your approval.",
+    "Amazon Nova suggests each next step from a fixed list, and fixed rules check it. Nothing is analysed or created without your approval.",
 } as const;
 
 function planner(step: WorkflowStep, mode: keyof typeof PLANNER_INTRO): string | null {
@@ -158,32 +158,38 @@ function planner(step: WorkflowStep, mode: keyof typeof PLANNER_INTRO): string |
 
 function Provenance({ step, mode }: { step: WorkflowStep; mode: keyof typeof PLANNER_INTRO }) {
   const rejected = step.rejected_proposals ?? [];
+  const chosenBy = planner(step, mode);
+  if (!chosenBy && !rejected.length && !step.fallback_reason) return null;
   return (
-    <>
-      {step.planned_by === "model" && summarize(step) ? (
-        <span className="type-small text-muted">Reason given: {step.rationale}</span>
-      ) : null}
-      {step.fallback_reason ? (
-        <span className="type-small text-muted">{step.fallback_reason}</span>
-      ) : null}
-      {rejected.length ? (
-        <details className="type-small text-muted">
-          <summary className="cursor-pointer">
-            {rejected.length} proposal{rejected.length === 1 ? "" : "s"} refused by validation
-          </summary>
-          <ul className="mt-1 flex flex-col gap-1 pl-4">
-            {rejected.map((r, i) => (
-              <li key={i}>
-                <span className="type-data">{r.tool}</span>: {r.reason}
-              </li>
-            ))}
-          </ul>
-        </details>
-      ) : null}
-      {mode !== "rules" && step.planner_model ? (
-        <span className="type-small text-muted">Model: {modelName(step.planner_model)}</span>
-      ) : null}
-    </>
+    <details>
+      <summary className="type-small text-muted cursor-pointer">Why this step</summary>
+      <div className="mt-1 flex flex-col gap-1">
+        {chosenBy ? <span className="type-small text-muted">{chosenBy}</span> : null}
+        {step.planned_by === "model" && summarize(step) ? (
+          <span className="type-small text-muted">Reason given: {step.rationale}</span>
+        ) : null}
+        {step.fallback_reason ? (
+          <span className="type-small text-muted">{step.fallback_reason}</span>
+        ) : null}
+        {rejected.length ? (
+          <details className="type-small text-muted">
+            <summary className="cursor-pointer">
+              {rejected.length} proposal{rejected.length === 1 ? "" : "s"} refused by validation
+            </summary>
+            <ul className="mt-1 flex flex-col gap-1 pl-4">
+              {rejected.map((r, i) => (
+                <li key={i}>
+                  <span className="type-data">{r.tool}</span>: {r.reason}
+                </li>
+              ))}
+            </ul>
+          </details>
+        ) : null}
+        {mode !== "rules" && step.planner_model ? (
+          <span className="type-small text-muted">Model: {modelName(step.planner_model)}</span>
+        ) : null}
+      </div>
+    </details>
   );
 }
 
@@ -191,6 +197,19 @@ export function ReviewWorkflow({ videoId, canAct }: { videoId: string; canAct: b
   const runs = useRuns(videoId);
   const act = useAct(videoId);
   const run = runs.data?.items[0];
+  const client = useQueryClient();
+  const { id } = useAccount();
+  // A step can start an analysis or create proposals on the server; the video
+  // page only polls while it knows work is running, so tell it.
+  const progress = run ? `${run.run_id}:${run.steps.map((s) => s.status).join()}` : null;
+  const seen = useRef(progress);
+  useEffect(() => {
+    if (progress && seen.current && seen.current !== progress) {
+      void client.invalidateQueries({ queryKey: userKey(id, "videos") });
+      void client.invalidateQueries({ queryKey: userKey(id, "remediations") });
+    }
+    seen.current = progress;
+  }, [client, id, progress]);
   const mode = run?.planner_mode ?? "rules";
   const planning =
     run?.state === "running" &&
@@ -229,19 +248,11 @@ export function ReviewWorkflow({ videoId, canAct }: { videoId: string; canAct: b
         )
       ) : (
         <>
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <StatusIndicator tone={RUN_STATE[run.state].tone} label={RUN_STATE[run.state].label} />
-            <span className="type-small text-muted">
-              Steps {run.usage.steps_run ?? 0} of {run.budget.max_steps} · analysis starts{" "}
-              {run.usage.analysis_starts ?? 0} of {run.budget.max_analysis_starts} · proposals{" "}
-              {run.usage.proposals_created ?? 0} of {run.budget.max_proposals}
-            </span>
-          </div>
+          <StatusIndicator tone={RUN_STATE[run.state].tone} label={RUN_STATE[run.state].label} />
           <ol aria-label="Workflow steps" className="border-ink border-t">
             {run.steps.map((step) => {
               const state = STEP_STATE[step.status];
               const summary = summarize(step);
-              const chosenBy = planner(step, mode);
               return (
                 <li key={step.index} className="border-rule flex flex-col gap-2 border-b py-3">
                   <span className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
@@ -253,13 +264,12 @@ export function ReviewWorkflow({ videoId, canAct }: { videoId: string; canAct: b
                     </span>
                     <StatusIndicator tone={state.tone} label={state.label} />
                   </span>
-                  <span className="flex flex-wrap gap-2">
-                    <Badge tone={step.effect === "read" ? "neutral" : "warning"}>
-                      {EFFECT[step.effect]}
-                    </Badge>
-                    {step.approved_at ? <Badge tone="info">Approved by you</Badge> : null}
-                    {chosenBy ? <Badge tone="neutral">{chosenBy}</Badge> : null}
-                  </span>
+                  {step.effect !== "read" ? (
+                    <span className="flex flex-wrap gap-2">
+                      <Badge tone="warning">{EFFECT[step.effect]}</Badge>
+                      {step.approved_at ? <Badge tone="info">Approved by you</Badge> : null}
+                    </span>
+                  ) : null}
                   <span className="type-small text-ink-2">{summary ?? step.rationale}</span>
                   <Provenance step={step} mode={mode} />
                   {step.status === "failed" && step.error ? (
@@ -316,6 +326,18 @@ export function ReviewWorkflow({ videoId, canAct }: { videoId: string; canAct: b
               ) : null}
             </div>
           ) : null}
+          <details>
+            <summary className="type-small text-muted cursor-pointer">
+              Limits of this review
+            </summary>
+            <p className="type-small text-muted mt-1">
+              {run.usage.steps_run ?? 0} of {run.budget.max_steps} steps used ·{" "}
+              {run.usage.analysis_starts ?? 0} of {run.budget.max_analysis_starts} analyses ·{" "}
+              {run.usage.proposals_created ?? 0} of {run.budget.max_proposals} proposals. The next
+              step is chosen from counts and states only, never from text in your media or
+              documents.
+            </p>
+          </details>
           {run.cancel_requested && active(run) ? (
             <p className="type-small text-muted">Stopping after the current step.</p>
           ) : null}

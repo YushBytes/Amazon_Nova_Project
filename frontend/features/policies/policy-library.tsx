@@ -130,7 +130,7 @@ function PolicyRows({ lifecycle }: { lifecycle: "active" | "archived" }) {
     return lifecycle === "active" ? (
       <EmptyState
         title="No brand policies yet"
-        description="Until a project is assigned a policy, its videos are checked against the fixed baseline: competitor branding, unsafe content, offensive text and prohibited activity."
+        description="A policy holds your own rules: what must not appear, what must appear, exact wording and file requirements. Until a project has one, its videos get a general check for third-party branding, unsafe content, offensive text and prohibited activity."
       />
     ) : (
       <EmptyState title="No archived policies" description="Archived policies appear here." />

@@ -19,6 +19,7 @@ export const projectSchema = z.object({
   policy: z.optional(
     z.nullable(z.object({ policy_id: z.string(), version: z.int(), name: z.string() })),
   ),
+  brand_names: z.optional(z.array(z.string())),
 });
 
 export const projectPageSchema = z.object({
@@ -52,7 +53,14 @@ export interface ProjectListParams {
 }
 
 /** Same limits the API enforces; checked here so a bad value never leaves. */
-export const PROJECT_LIMITS = { name: 120, description: 2000, search: 100, pageSize: 20 } as const;
+export const PROJECT_LIMITS = {
+  name: 120,
+  description: 2000,
+  search: 100,
+  pageSize: 20,
+  brandNames: 10,
+  brandName: 60,
+} as const;
 
 export function listProjects(
   params: ProjectListParams,

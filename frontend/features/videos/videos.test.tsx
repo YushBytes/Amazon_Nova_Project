@@ -449,11 +449,13 @@ describe("analysis workspace", () => {
         finding({ finding_id: "1:2:0", frame_number: 2, timestamp: 2, second_look: { read: "" } }),
       ]),
     });
-    await userEvent.click(await screen.findByRole("button", { name: /0:01.*Competitor branding/ }));
+    await userEvent.click(
+      await screen.findByRole("button", { name: /0:01.*Third-party branding/ }),
+    );
     expect(screen.getByText("Close-up text")).toBeInTheDocument();
     expect(screen.getByText(/“diet pepsi”/)).toBeInTheDocument();
     expect(document.body.textContent).not.toMatch(/confirmed/i);
-    await userEvent.click(screen.getByRole("button", { name: /0:02.*Competitor branding/ }));
+    await userEvent.click(screen.getByRole("button", { name: /0:02.*Third-party branding/ }));
     expect(screen.getByText(/Nothing legible/)).toBeInTheDocument();
   });
 
@@ -474,9 +476,9 @@ describe("analysis workspace", () => {
         }),
       ]),
     });
-    const first = await screen.findByRole("button", { name: /0:01.*Competitor branding/ });
+    const first = await screen.findByRole("button", { name: /0:01.*Third-party branding/ });
     await userEvent.click(screen.getByRole("button", { name: /0:02.*Unsafe content/ }));
-    expect(screen.getByRole("heading", { name: "Unsafe content at 0:02" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Unsafe content · 0:02" })).toBeInTheDocument();
     expect(screen.getByText("No single location reported")).toBeInTheDocument();
     expect(screen.getAllByText("Not reported").length).toBeGreaterThan(0);
     await userEvent.click(first);
@@ -535,12 +537,10 @@ describe("analysis workspace", () => {
       },
     });
     expect(
-      await screen.findByText(/The result of analysis run 1 is still shown below/),
+      await screen.findByText(/The last completed result is still shown below/),
     ).toBeInTheDocument();
     expect(screen.getByText("Re-run failed")).toBeInTheDocument();
-    await userEvent.click(
-      screen.getByRole("button", { name: /Retry analysis \(attempt 3 of 3\)/ }),
-    );
+    await userEvent.click(screen.getByRole("button", { name: "Retry analysis" }));
     await waitFor(() =>
       expect(api.calls.some((c) => c.method === "POST" && c.path.endsWith("/analysis/retry"))).toBe(
         true,
@@ -771,5 +771,36 @@ describe("issues (ADR 0030)", () => {
     expect(
       screen.getAllByText(/not proof that none exist|This is not a guarantee/).length,
     ).toBeGreaterThan(0);
+  });
+
+  it("does not call a rule 'Findings' when all of its findings were set aside", async () => {
+    const rule = { rule_id: "r_00000000aa", kind: "prohibited_visual", title: "No rivals" };
+    const base = video();
+    const withPolicy = {
+      ...base,
+      result: {
+        ...(base.result as object),
+        policy: {
+          policy_id: "pol_00000000000000aa",
+          version: 1,
+          name: "Retail",
+          content_sha256: "ab",
+          rules: [{ ...rule, category: "competitor_branding", severity: "high" }],
+          rule_checks: [
+            { rule_id: rule.rule_id, kind: rule.kind, status: "findings", detail: "4 findings." },
+          ],
+        },
+      },
+    };
+    workspace({
+      [`GET /videos/${VID}`]: { status: 200, body: withPolicy },
+      [`GET /videos/${VID}/findings`]: findings([finding()]),
+      [`GET /videos/${VID}/issues`]: issueList([], {
+        set_aside: [issue({ certainty: "allowed_name_read", rule_id: rule.rule_id })],
+      }),
+    });
+    const checks = await screen.findByRole("list", { name: "Outcome per rule" });
+    await waitFor(() => expect(checks).toHaveTextContent("Set aside for a check"));
+    expect(checks).not.toHaveTextContent("Findings");
   });
 });

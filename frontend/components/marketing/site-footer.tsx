@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { Wordmark } from "@/components/shared/wordmark";
-import { CURRENT_PHASE, REPOSITORY_URL } from "@/lib/site";
+import { REPOSITORY_URL } from "@/lib/site";
 
 export function SiteFooter() {
   return (
@@ -9,7 +9,8 @@ export function SiteFooter() {
         <div className="flex flex-col gap-3">
           <Wordmark />
           <p className="type-small text-muted max-w-sm">
-            Source available on GitHub and in active development. {CURRENT_PHASE}.
+            Video review for brand teams: every finding shown with its evidence, every correction
+            approved by a person.
           </p>
         </div>
         <nav aria-label="Footer">
