@@ -50,7 +50,8 @@ def call(client: httpx.Client, method: str, url: str, **kw) -> httpx.Response:
 def account(tag: str) -> tuple[httpx.Client, str, str]:
     c = httpx.Client(base_url=API, headers={"Origin": ORIGIN}, timeout=120)
     email, password = f"audit-{tag}-{uuid.uuid4().hex[:8]}@example.com", "an audit passphrase 2026"
-    r = call(c, "POST", "/auth/signup", json={"email": email, "password": password, "display_name": f"Audit {tag}"})
+    r = call(c, "POST", "/auth/signup", json={"email": email, "password": password, "display_name": f"Audit {tag}",
+                                             **_localhost_cookies.invitation(API, email)})
     r.raise_for_status()
     c.headers["X-CSRF-Token"] = r.json()["csrf_token"]
     return c, email, password

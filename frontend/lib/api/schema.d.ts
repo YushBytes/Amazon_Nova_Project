@@ -410,6 +410,11 @@ export interface PasswordChange {
   new_password: string;
 }
 
+export interface PasswordRecovery {
+  token: string;
+  new_password: string;
+}
+
 export interface PolicyCreate {
   name: string;
   description?: string;
@@ -765,13 +770,15 @@ export interface RunView {
 
 export interface SampleView {
   timestamp: number;
-  reason: "fixed" | "scene";
+  reason: "fixed" | "scene" | "text";
 }
 
 export interface SamplingView {
   profile: "fixed" | "adaptive";
   fixed: number;
   scene: number;
+  text?: number;
+  text_probe?: TextProbeView | null;
   max_gap_seconds: number;
   samples?: Array<SampleView>;
 }
@@ -806,6 +813,7 @@ export interface SignupRequest {
   email: string;
   password: string;
   display_name: string;
+  invite?: string | null;
 }
 
 export interface StepView {
@@ -859,6 +867,11 @@ export interface TextMatchView {
   first_seen?: number | null;
   last_seen?: number | null;
   frame_number?: number | null;
+}
+
+export interface TextProbeView {
+  fps: number;
+  complete: boolean;
 }
 
 export interface TranscriptSegmentView {

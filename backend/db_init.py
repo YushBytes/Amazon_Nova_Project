@@ -203,7 +203,9 @@ async def initialize_database(*, strict: bool = False) -> dict[str, bool]:
         results["remediation_indexes"] = False
         logger.warning("Could not create remediation indexes", exc_info=False)
 
-    for step, module_name in (("session_indexes", "sessions"), ("project_indexes", "project_repo"),
+    for step, module_name in (("session_indexes", "sessions"),
+                              ("account_token_indexes", "account_tokens"),
+                              ("project_indexes", "project_repo"),
                               ("policy_indexes", "policy_repo"),
                               ("document_indexes", "document_repo"),
                               ("agent_indexes", "agent"),

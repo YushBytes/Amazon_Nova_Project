@@ -798,3 +798,100 @@ async def test_password_hashing_never_blocks_other_requests(fake_db, monkeypatch
         )
     assert signup.status_code == 201
     assert status == 200 and elapsed < 0.3, f"liveness waited {elapsed:.2f}s behind hashing"
+
+
+# ---------------------------------------------------------------------------
+# Invitations and operator-issued recovery links (ADR 0033)
+# ---------------------------------------------------------------------------
+
+def _issue(purpose, subject, minutes=30):
+    import asyncio
+
+    import account_tokens
+
+    return asyncio.run(account_tokens.issue(purpose, subject, timedelta(minutes=minutes)))
+
+
+def _invited(client, token, email=EMAIL):
+    return client.post("/auth/signup", json={"email": email, "password": PASSWORD,
+                                             "display_name": "Ada", "invite": token})
+
+
+@pytest.fixture
+def invite_only(monkeypatch, client):
+    monkeypatch.setattr(config.get_settings(), "signup_mode", "invite")
+    return client
+
+
+def test_production_is_invite_only_unless_an_operator_says_otherwise(monkeypatch):
+    monkeypatch.delenv("SIGNUP_MODE", raising=False)
+    monkeypatch.setenv("NOVAFLOW_ENV", "production")
+    assert config.load_signup_mode() == "invite"
+    monkeypatch.setenv("SIGNUP_MODE", "open")
+    assert config.load_signup_mode() == "open"
+    monkeypatch.setenv("SIGNUP_MODE", "anyone")
+    with pytest.raises(config.ConfigurationError):
+        config.load_signup_mode()
+
+
+def test_an_invitation_opens_one_account_for_one_address(invite_only, fake_db):
+    token = _issue("invite", EMAIL.lower())
+    assert _invited(invite_only, "x" * 43).status_code == 403                    # guessed
+    assert _invited(invite_only, token, "eve@example.com").status_code == 403    # not theirs
+    assert _invited(invite_only, token).status_code == 201
+    assert _invited(invite_only, token).status_code in (403, 429)                # spent
+    assert len(fake_db["users"].docs) == 1
+
+
+def test_an_uninvited_visitor_cannot_tell_which_addresses_have_accounts(invite_only):
+    assert _invited(invite_only, _issue("invite", EMAIL.lower())).status_code == 201
+    known, unknown = _signup(_fresh(invite_only)), _signup(_fresh(invite_only), "nobody@example.com")
+    assert (known.status_code, known.json()) == (unknown.status_code, unknown.json())
+
+
+def test_tokens_are_stored_only_as_digests(client, fake_db):
+    token = _issue("recovery", "usr_x")
+    assert token not in repr(fake_db["account_tokens"].docs)
+
+
+def test_recovery_sets_the_password_and_signs_out_everywhere(client, fake_db):
+    _signup(client)
+    user = fake_db["users"].docs[0]
+    token = _issue("recovery", user["username"])
+    other = _fresh(client)
+    new = "an entirely new passphrase"
+    done = other.post("/auth/recover", json={"token": token, "new_password": new})
+    assert done.status_code == 200 and done.json()["user"]["id"] == user["username"]
+    assert client.get("/auth/session").status_code == 401            # the old session
+    assert other.get("/auth/session").status_code == 200             # the new one
+    assert _login(_fresh(client)).status_code == 401                 # the old password
+    assert _login(_fresh(client), password=new).status_code == 200
+
+
+def test_every_invalid_recovery_link_gets_the_same_answer(client, fake_db):
+    _signup(client)
+    name = fake_db["users"].docs[0]["username"]
+    expired, replaced = _issue("recovery", name, minutes=-1), _issue("recovery", name)
+    current, invite = _issue("recovery", name), _issue("invite", EMAIL.lower())
+    answers = [client.post("/auth/recover", json={"token": t, "new_password": PASSWORD})
+               for t in (expired, replaced, invite, "never-issued")]
+    assert {a.status_code for a in answers} == {400}
+    assert len({a.text for a in answers}) == 1
+    # Still the only valid one: nothing above consumed or weakened it.
+    assert client.post("/auth/recover",
+                       json={"token": current, "new_password": PASSWORD}).status_code == 200
+
+
+def test_recovery_attempts_are_rate_limited():
+    import rate_limit
+
+    rules = rate_limit.build_credential_rules(config.get_settings())
+    assert rules[("POST", "/auth/recover")] == config.get_settings().rate_limit_password
+
+
+def test_the_api_has_no_way_to_ask_for_a_link():
+    """Issuing is an operator command: no route may create or list tokens."""
+    import app as app_module
+
+    paths = app_module.app.openapi()["paths"]
+    assert [p for p in paths if "invite" in p or "recover" in p] == ["/auth/recover"]

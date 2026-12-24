@@ -521,6 +521,7 @@ async def test_initialize_database_against_a_real_server(patched_db):
         "video_indexes": True,
         "remediation_indexes": True,
         "session_indexes": True,
+        "account_token_indexes": True,
         "project_indexes": True,
         "policy_indexes": True,
         "document_indexes": True,

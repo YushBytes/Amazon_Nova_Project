@@ -1,7 +1,7 @@
 import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { SESSION, fakeApi, renderApp } from "@/test-utils/app";
-import { SignInForm, SignUpForm } from "./auth-forms";
+import { RecoverForm, SignInForm, SignUpForm } from "./auth-forms";
 
 const router = { replace: vi.fn(), push: vi.fn() };
 let search = new URLSearchParams();
@@ -18,7 +18,10 @@ beforeEach(() => {
   router.replace.mockReset();
   search = new URLSearchParams();
 });
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  window.location.hash = "";
+});
 
 describe("SignInForm", () => {
   it("checks the fields before sending anything", async () => {
@@ -160,5 +163,48 @@ describe("SignUpForm", () => {
       email: "ada@example.com",
       password: PASSWORD,
     });
+  });
+});
+
+describe("links from the operator", () => {
+  it("sends the invitation in the link with the sign-up", async () => {
+    window.location.hash = "#invite=abc-123";
+    const api = fakeApi({
+      ...ANONYMOUS,
+      "POST /auth/signup": {
+        status: 403,
+        body: { code: "invite_required", detail: "Accounts here are by invitation." },
+      },
+    });
+    renderApp(<SignUpForm />);
+    await userEvent.type(screen.getByLabelText("Name"), "Ada");
+    await userEvent.type(screen.getByLabelText("Email"), "ada@example.com");
+    await userEvent.type(screen.getByLabelText("Password"), PASSWORD);
+    await userEvent.click(screen.getByRole("button", { name: "Create account" }));
+    expect(await screen.findByText("Accounts here are by invitation.")).toBeInTheDocument();
+    const sent = api.calls.find((c) => c.path === "/auth/signup")!.body;
+    expect(sent).toMatchObject({ invite: "abc-123" });
+  });
+
+  it("sets a new password with a recovery link and opens the workspace", async () => {
+    window.location.hash = "#token=one-time";
+    const api = fakeApi({ ...ANONYMOUS, "POST /auth/recover": { status: 200, body: SESSION } });
+    renderApp(<RecoverForm />);
+    await userEvent.type(screen.getByLabelText("New password"), PASSWORD);
+    await userEvent.click(screen.getByRole("button", { name: "Save and sign in" }));
+    await waitFor(() => expect(router.replace).toHaveBeenCalledWith("/dashboard"));
+    expect(api.calls.find((c) => c.path === "/auth/recover")!.body).toEqual({
+      token: "one-time",
+      new_password: PASSWORD,
+    });
+  });
+
+  it("asks for the complete link instead of sending a request without one", async () => {
+    const api = fakeApi(ANONYMOUS);
+    renderApp(<RecoverForm />);
+    await userEvent.type(screen.getByLabelText("New password"), PASSWORD);
+    await userEvent.click(screen.getByRole("button", { name: "Save and sign in" }));
+    expect(await screen.findByText(/needs a recovery link/)).toBeInTheDocument();
+    expect(api.calls.some((c) => c.path === "/auth/recover")).toBe(false);
   });
 });

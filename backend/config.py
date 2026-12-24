@@ -333,6 +333,19 @@ def load_max_scene_frames() -> int:
     return _int_env("MAX_SCENE_FRAMES", 40, minimum=0)
 
 
+def load_text_probe_fps() -> int:
+    """How often listed words are looked for BETWEEN samples (ADR 0033).
+
+    Text recognition only, never a model call: a frame is added to the
+    analysis when it shows a word the policy lists that neither neighbouring
+    sample shows. 0 turns it off.
+    """
+    value = _int_env("TEXT_PROBE_FPS", 4, minimum=0)
+    if value > 10:
+        raise ConfigurationError("TEXT_PROBE_FPS must be between 0 and 10.")
+    return value
+
+
 def load_max_frames_per_video() -> int:
     """Hard cap on extracted frames.
 
@@ -961,6 +974,22 @@ def load_rate_limit_signup() -> str:
     )
 
 
+SIGNUP_MODES = ("open", "invite")
+
+
+def load_signup_mode() -> str:
+    """Who may create an account (ADR 0033). `invite` needs a single-use
+    invitation an operator issued for that address (account_tokens.py). It is
+    the PRODUCTION default: email addresses are not verified, so open
+    registration on a reachable host has to be a deliberate choice.
+    """
+    default = "invite" if is_production() else "open"
+    value = (os.getenv("SIGNUP_MODE") or default).strip().lower()
+    if value not in SIGNUP_MODES:
+        raise ConfigurationError("SIGNUP_MODE must be 'open' or 'invite'.")
+    return value
+
+
 def load_rate_limit_password() -> str:
     return _validate_limit_string(
         "RATE_LIMIT_PASSWORD",
@@ -1410,6 +1439,8 @@ class Settings:
         self.max_video_duration_seconds = load_max_video_duration_seconds()
         self.frame_sample_fps = load_frame_sample_fps()
         self.max_frames_per_video = load_max_frames_per_video()
+        self.sampling_profile = load_sampling_profile()
+        self.text_probe_fps = load_text_probe_fps()
         self.ffmpeg_timeout_seconds = load_ffmpeg_timeout_seconds()
         self.bedrock_max_attempts = load_bedrock_max_attempts()
         self.bedrock_model_id = load_bedrock_model_id()
@@ -1436,6 +1467,7 @@ class Settings:
         self.rate_limit_enabled = load_rate_limit_enabled()
         self.rate_limit_login = load_rate_limit_login()
         self.rate_limit_signup = load_rate_limit_signup()
+        self.signup_mode = load_signup_mode()
         self.rate_limit_password = load_rate_limit_password()
         self.login_failures_per_account = load_login_failures_per_account()
         self.trusted_proxy_count = load_trusted_proxy_count()
@@ -1488,6 +1520,7 @@ class Settings:
             f"rate_limit_enabled={self.rate_limit_enabled}, "
             f"rate_limit_login={self.rate_limit_login!r}, "
             f"rate_limit_signup={self.rate_limit_signup!r}, "
+            f"signup_mode={self.signup_mode!r}, "
             f"trusted_proxy_count={self.trusted_proxy_count}, "
             f"expose_docs={self.expose_docs}, jwt_secret=<redacted>)"
         )

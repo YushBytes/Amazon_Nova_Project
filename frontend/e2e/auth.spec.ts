@@ -67,7 +67,7 @@ test.describe("sign-in and sign-up pages", () => {
     ).toBeVisible();
   });
 
-  for (const path of ["/sign-in", "/sign-up"]) {
+  for (const path of ["/sign-in", "/sign-up", "/recover"]) {
     test(`${path} passes automated accessibility checks`, async ({ page }) => {
       await page.goto(path);
       await expect(page.getByRole("heading", { level: 1 })).toBeVisible();

@@ -31,6 +31,11 @@ x-demo-env: &demo-env
   MAX_QUEUED_JOBS: "3"
   MAX_VIDEO_DURATION_SECONDS: "30"
   EXPOSE_API_DOCS: "false"
+  # Accounts only for people the owner invites (ADR 0033), and shorter
+  # sessions than the local default: a demo ends the same day.
+  SIGNUP_MODE: invite
+  SESSION_IDLE_MINUTES: "60"
+  SESSION_ABSOLUTE_MINUTES: "480"
 
 services:
   mongo:

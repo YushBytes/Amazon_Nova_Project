@@ -43,6 +43,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from pymongo import ReturnDocument
 from pymongo.errors import DuplicateKeyError, PyMongoError
 
+import account_tokens
 import sessions
 from api_errors import ApiError
 from config import DEFAULT_SIGNUP_ROLE, VALID_ROLES, get_settings
@@ -454,6 +455,7 @@ class SignupRequest(BaseModel):
     email: str = Field(max_length=EMAIL_MAX)
     password: str = Field(min_length=NEW_PASSWORD_MIN, max_length=NEW_PASSWORD_MAX)
     display_name: str = Field(max_length=DISPLAY_NAME_MAX * 2)
+    invite: str | None = Field(default=None, max_length=account_tokens.MAX_LENGTH)
 
     @field_validator("email")
     @classmethod
@@ -490,6 +492,12 @@ class ProfileUpdate(BaseModel):
 class PasswordChange(BaseModel):
     model_config = _STRICT
     current_password: str = Field(min_length=1, max_length=LOGIN_PASSWORD_MAX)
+    new_password: str = Field(min_length=NEW_PASSWORD_MIN, max_length=NEW_PASSWORD_MAX)
+
+
+class PasswordRecovery(BaseModel):
+    model_config = _STRICT
+    token: str = Field(min_length=1, max_length=account_tokens.MAX_LENGTH)
     new_password: str = Field(min_length=NEW_PASSWORD_MIN, max_length=NEW_PASSWORD_MAX)
 
 
@@ -546,14 +554,27 @@ _AUTH_ERRORS = {401: {"description": "Not signed in"}, 503: {"description": "Sto
 
 
 @router.post("/signup", response_model=SessionResponse, status_code=201,
-             responses={409: {"description": "Email already registered"}})
+             responses={403: {"description": "Invitation required"},
+                        409: {"description": "Email already registered"}})
 async def signup(body: SignupRequest, response: Response):
     """Create an account with the least-privileged role and sign it in.
 
     Says plainly when an email is already registered. Without an email service
     there is no way to hide that (a "check your inbox" reply would be a lie),
     so the trade-off is accepted and bounded by the sign-up rate limit.
+
+    With SIGNUP_MODE=invite the invitation is checked FIRST and is bound to
+    the address, so an uninvited visitor learns nothing about any account.
     """
+    if get_settings().signup_mode == "invite":
+        try:
+            invited = await account_tokens.spend(account_tokens.INVITE, body.invite or "", body.email)
+        except PyMongoError:
+            raise _service_unavailable()
+        if invited is None:
+            raise ApiError(403, "invite_required",
+                           "Accounts here are by invitation. Use the link you were given, with the "
+                           "email address it was made for.")
     try:
         database = await get_database()
         users = database["users"]
@@ -761,6 +782,32 @@ async def change_password(body: PasswordChange, request: Request, response: Resp
     return await _bump_epoch_and_reissue(
         response,
         {"username": user["username"], "password": stored},
+        {"$set": {"password": new_hash, "password_algo": "argon2id",
+                  "password_changed_at": now, "updated_at": now}},
+    )
+
+
+@router.post("/recover", response_model=SessionResponse,
+             responses={400: {"description": "Link not valid"}, 429: {"description": "Throttled"},
+                        503: {"description": "Store unavailable"}})
+async def recover_password(body: PasswordRecovery, response: Response):
+    """Set a new password with a single-use link an operator issued.
+
+    An unknown, used, expired or replaced link gets one identical answer. The
+    epoch increment signs out every earlier session, as a password change does.
+    """
+    try:
+        username = await account_tokens.spend(account_tokens.RECOVERY, body.token)
+    except PyMongoError:
+        raise _service_unavailable()
+    if username is None:
+        raise ApiError(400, "invalid_recovery_link",
+                       "This link is not valid any more. Ask for a new one.")
+    now = datetime.now(timezone.utc)
+    new_hash = await hash_password_async(body.new_password)
+    logger.info("Password reset with an operator-issued recovery link")
+    return await _bump_epoch_and_reissue(
+        response, {"username": username},
         {"$set": {"password": new_hash, "password_algo": "argon2id",
                   "password_changed_at": now, "updated_at": now}},
     )

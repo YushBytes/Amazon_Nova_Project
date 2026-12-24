@@ -38,7 +38,8 @@ def main() -> int:
     c = httpx.Client(base_url=api, headers={"Origin": base}, timeout=60)
     email = f"proxy-{uuid.uuid4().hex[:8]}@example.com"
     r = c.post("/auth/signup", json={"email": email, "password": "a proxy audit passphrase",
-                                     "display_name": "Proxy audit"})
+                                     "display_name": "Proxy audit",
+                                     **_localhost_cookies.invitation(api, email)})
     check("sign-up through the proxy", r.status_code == 201, str(r.status_code))
     cookie = r.headers.get("set-cookie", "")
     check("session cookie is Secure", "secure" in cookie.lower())

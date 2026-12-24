@@ -45,6 +45,10 @@ export const signUp = (body: Api.SignupRequest) =>
 export const signIn = (body: Api.LoginRequest) =>
   request("/auth/login", { schema: sessionSchema, method: "POST", body }).then((r) => r.data);
 
+/** Sets a new password with a link the operator issued, and signs in. */
+export const recoverPassword = (body: Api.PasswordRecovery) =>
+  request("/auth/recover", { schema: sessionSchema, method: "POST", body }).then((r) => r.data);
+
 export const signOut = () => requestNoContent("/auth/logout", { method: "POST" });
 
 export const getAccount = (signal?: AbortSignal) =>

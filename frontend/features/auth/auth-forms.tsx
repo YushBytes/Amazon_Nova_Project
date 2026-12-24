@@ -8,7 +8,7 @@ import { CircleAlert } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ApiError, describeError } from "@/lib/api/client";
-import { signIn, signUp } from "@/lib/api/auth";
+import { recoverPassword, signIn, signUp } from "@/lib/api/auth";
 import { DEFAULT_AFTER_SIGN_IN, safeNext } from "@/lib/navigation/safe-next";
 import { useSession, useStartSession } from "@/features/session/session";
 import { PasswordField } from "./password-field";
@@ -42,6 +42,15 @@ function FormError({ message }: { message: string | null }) {
       ) : null}
     </div>
   );
+}
+
+/**
+ * A single-use token from the link's fragment (`#invite=…`). Browsers never
+ * send a fragment to a server, so it stays out of logs; it is read only when
+ * the form is submitted and never stored.
+ */
+function tokenFromLink(name: string): string | null {
+  return new URLSearchParams(window.location.hash.slice(1)).get(name);
 }
 
 /** A signed-in visitor on /sign-in or /sign-up goes straight on. */
@@ -151,7 +160,8 @@ export function SignInForm() {
           </Link>
         </p>
         <p className="text-muted">
-          Password reset is not available yet: it needs an email service NovaFlow does not have.
+          Forgot your password? NovaFlow does not send email. Ask the person who runs this
+          installation for a recovery link.
         </p>
       </div>
     </div>
@@ -199,8 +209,14 @@ export function SignUpForm() {
       found.password = `Use ${PASSWORD_MAX} characters or fewer.`;
     setErrors(found);
     setFormError(null);
+    const invite = tokenFromLink("invite");
     if (Object.keys(found).length === 0)
-      mutation.mutate({ display_name: displayName, email, password });
+      mutation.mutate({
+        ...(invite ? { invite } : {}),
+        display_name: displayName,
+        email,
+        password,
+      });
   }
 
   return (
@@ -249,6 +265,72 @@ export function SignUpForm() {
         Already have an account?{" "}
         <Link href="/sign-in" className="text-ink underline underline-offset-4">
           Sign in
+        </Link>
+      </p>
+    </div>
+  );
+}
+
+export function RecoverForm() {
+  const router = useRouter();
+  const startSession = useStartSession();
+  const [errors, setErrors] = useState<Errors>({});
+  const [formError, setFormError] = useState<string | null>(null);
+  const form = useFocusFirstError(errors);
+
+  const mutation = useMutation({
+    mutationFn: recoverPassword,
+    onSuccess: (session) => {
+      startSession(session);
+      router.replace(DEFAULT_AFTER_SIGN_IN);
+    },
+    onError: (error) =>
+      setFormError(describeError(error, "The password could not be changed. Try again.")),
+  });
+
+  function onSubmit(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (mutation.isPending) return;
+    const password = String(new FormData(event.currentTarget).get("password") ?? "");
+    const token = tokenFromLink("token");
+    setErrors(
+      password.length < PASSWORD_MIN
+        ? { password: `Use at least ${PASSWORD_MIN} characters.` }
+        : {},
+    );
+    setFormError(
+      token ? null : "This page needs a recovery link. Open the complete link you were given.",
+    );
+    if (token && password.length >= PASSWORD_MIN)
+      mutation.mutate({ token, new_password: password });
+  }
+
+  return (
+    <div className="flex flex-col gap-8">
+      <header className="flex flex-col gap-3">
+        <p className="type-caption text-muted">§ Recover access</p>
+        <h1 className="type-h1">Choose a new password.</h1>
+        <p className="type-body text-ink-2">
+          Your recovery link works once and for a short time. Every other device is signed out.
+        </p>
+      </header>
+      <form ref={form} noValidate onSubmit={onSubmit} className="flex flex-col gap-5">
+        <PasswordField
+          label="New password"
+          name="password"
+          autoComplete="new-password"
+          help={`At least ${PASSWORD_MIN} characters. A long phrase is easiest to remember.`}
+          error={errors.password}
+          maxLength={PASSWORD_MAX}
+        />
+        <FormError message={formError} />
+        <Button type="submit" size="lg" loading={mutation.isPending} className="w-full">
+          {mutation.isPending ? "Saving…" : "Save and sign in"}
+        </Button>
+      </form>
+      <p className="type-small text-ink-2">
+        <Link href="/sign-in" className="text-ink underline underline-offset-4">
+          Back to sign in
         </Link>
       </p>
     </div>

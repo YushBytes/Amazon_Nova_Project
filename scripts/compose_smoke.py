@@ -63,7 +63,7 @@ def session(email: str, password: str, signup: bool) -> httpx.Client:
     c = httpx.Client(base_url=API, headers={"Origin": ORIGIN}, timeout=30)
     body = {"email": email, "password": password}
     if signup:
-        body["display_name"] = "Smoke"
+        body.update(display_name="Smoke", **_localhost_cookies.invitation(API, email))
     r = c.post("/auth/signup" if signup else "/auth/login",
                json=body if signup else {"login": email, "password": password})
     r.raise_for_status()

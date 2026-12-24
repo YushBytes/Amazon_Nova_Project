@@ -63,7 +63,7 @@ def main() -> int:
     c = httpx.Client(base_url=API, headers={"Origin": ORIGIN}, timeout=120)
     email = f"journey-{uuid.uuid4().hex[:8]}@example.com"
     r = c.post("/auth/signup", json={"email": email, "password": "a long journey passphrase",
-                                     "display_name": "Journey"})
+                                     "display_name": "Journey", **_localhost_cookies.invitation(API, email)})
     r.raise_for_status()
     c.headers["X-CSRF-Token"] = r.json()["csrf_token"]
     project = c.post("/projects", json={"name": "Local AI journey"}).raise_for_status().json()

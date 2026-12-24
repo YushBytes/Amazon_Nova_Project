@@ -10,6 +10,8 @@
         requires an emailed one-time PIN (cloudflared --allowed-mail), then the
         app's own sign-in. Ends at the time limit, on Ctrl+C, or on `stop`.
 
+    python scripts/demo_session.py invite you@example.com    # a sign-up link
+    python scripts/demo_session.py recover you@example.com   # a new-password link
     python scripts/demo_session.py status
     python scripts/demo_session.py stop [--wipe]     # emergency stop
 
@@ -317,12 +319,31 @@ def cmd_start(args) -> int:
                     started=datetime.now(timezone.utc).isoformat(), expires=expires.isoformat())
         print(f"REMOTE demo live until {expires:%Y-%m-%d %H:%M} UTC: {host}")
         print(f"access: email one-time PIN for {len(emails)} address(es), then NovaFlow sign-in")
+        for email in emails:
+            try:
+                print(f"  {email}: {account_link('invite', email, origin=host)}")
+            except DemoError as exc:
+                print(f"  {email}: {exc}")
         reason = run_until(expires, proc)
         print(f"ending: {reason}")
     except KeyboardInterrupt:
         print("ending: interrupted")
     finally:
         shutdown(proc, wipe=args.wipe_on_exit)
+    return 0
+
+
+def account_link(command: str, email: str, *extra: str, origin: str = LOCAL_ORIGIN) -> str:
+    """A single-use link from backend/account_tokens.py, run inside the demo API."""
+    result = compose("exec", "-T", "api", "python", "account_tokens.py", command, email, *extra,
+                     origin=origin, check=False, capture=True)
+    if result.returncode:
+        raise DemoError(result.stderr.strip().splitlines()[-1] if result.stderr.strip() else "no link was issued")
+    return result.stdout.strip()
+
+
+def cmd_account(args) -> int:
+    print(account_link(args.command, args.email, *(["--token-only"] if args.token_only else [])))
     return 0
 
 
@@ -362,13 +383,18 @@ def main(argv: list[str] | None = None) -> int:
     start.add_argument("--fresh", action="store_true")
     start.add_argument("--wipe-on-exit", action="store_true")
     start.add_argument("--confirm-public", action="store_true")
+    for name in ("invite", "recover"):
+        account = sub.add_parser(name)
+        account.add_argument("email")
+        account.add_argument("--token-only", action="store_true")
     sub.add_parser("status")
     stop = sub.add_parser("stop")
     stop.add_argument("--wipe", action="store_true")
     args = parser.parse_args(argv)
     os.chdir(ROOT)
     try:
-        return {"local": cmd_local, "start": cmd_start, "status": cmd_status, "stop": cmd_stop}[args.command](args)
+        return {"local": cmd_local, "start": cmd_start, "invite": cmd_account,
+                "recover": cmd_account, "status": cmd_status, "stop": cmd_stop}[args.command](args)
     except DemoError as exc:
         print(f"REFUSED: {exc}", file=sys.stderr)
         return 1

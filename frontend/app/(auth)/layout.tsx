@@ -17,7 +17,7 @@ export default function AuthLayout({ children }: { children: React.ReactNode }) 
           <Wordmark />
           <div className="flex flex-col gap-6">
             <p className="type-h2 max-w-[22ch] font-serif">
-              Every frame examined. Every finding placed. Every correction approved by a person.
+              Sampled frames examined. Every finding placed. Every correction approved by a person.
             </p>
             <ViewerIllustration />
           </div>
