@@ -5,8 +5,9 @@ in Phase 2. Upgrade Phase 3 rows are at the end. Out of scope: AWS deployment (1
 
 | Threat | Control | Test | Residual |
 | :-- | :-- | :-- | :-- |
-| Credential stuffing / brute force | Per-address limits on sign-in, sign-up, password change; per-identifier failure window; Argon2id | `test_security_rate_limit.py`, `test_sign_in_is_throttled_per_account_from_any_address` | In-memory counters, per process (Phase 11) |
-| Account enumeration | Identical sign-in failures | `test_wrong_password_and_unknown_account_look_identical` | Sign-up reveals a registered email (no email service); rate-limited |
+| Credential stuffing / brute force | Per-address limits on sign-in, sign-up, password change, recovery; per-identifier failure window; Argon2id | `test_security_rate_limit.py`, `test_sign_in_is_throttled_per_account_from_any_address` | Counters are shared through MongoDB in production; a fixed window allows up to twice the limit across its boundary |
+| Account enumeration | Identical sign-in failures | `test_wrong_password_and_unknown_account_look_identical` | With invitations (the production default) sign-up says nothing about an account without a valid link. With open sign-up it reveals a registered email; rate-limited |
+| Stolen or guessed invitation / recovery link | 256-bit token, stored as a digest, single use, short-lived, bound to one address, replaced by the next one; carried after `#` so it never reaches a server log | `test_security_auth.py` invitation and recovery tests | Whoever receives the link first can use it: the operator must send it over a trusted channel |
 | JWT forgery / algorithm confusion | Sessions are not JWTs. Media tokens: pinned algorithm list, `none` refused, key length ≥ hash size, required `iss`/`aud`/`scope`/`vid`/`sid` | `test_security_auth.py` media-token section | - |
 | Token theft (XSS) | Session cookie HttpOnly; CSRF token in memory only; nonce CSP with `strict-dynamic`, no `unsafe-inline` for scripts | `journeys.spec` journey 5; `status.spec` CSP tests | Inline `style` attributes allowed (`FRONTEND_SECURITY.md`) |
 | Token theft (network) | `Secure` + `__Host-` cookie and HSTS in production | Config test only | Untested until deployed behind TLS |

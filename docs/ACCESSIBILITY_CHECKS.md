@@ -33,3 +33,35 @@ PROJECT_ID VIDEO_ID OUT_DIR` against a running stack.
   font-hinting effect.
 - **Speech recognition and switch control**, for example Windows Voice
   Access.
+
+## Owner checklist (15 minutes)
+
+Not done until you do it. Use a project that has an analysed video. Write the
+date and result beside each line; an unticked line is not a pass.
+
+**Narrator** (Ctrl+Win+Enter turns it on and off; Caps Lock is its key):
+
+- [ ] Sign-in: each field is announced with its name. A wrong password reads
+      out the error without you searching for it.
+- [ ] Video page, headings (Caps Lock+F6): summary, issues, timeline and
+      coverage are all there, in a sensible order.
+- [ ] Issues list: each button says the time, the title and the severity.
+      Opening one says "expanded".
+- [ ] Timeline: Tab to a mark; it says what it is and when. Enter moves the
+      player there.
+- [ ] Correction: the method choices are announced as radio buttons with the
+      selected one. Approving announces the new state.
+- [ ] Start an analysis and wait: progress is announced, but not constantly.
+- [ ] A dialog (New project): focus moves in, stays in, and returns to the
+      button when it closes.
+
+**High Contrast** (Settings → Accessibility → Contrast themes → "Night sky",
+then "Desert"):
+
+- [ ] The focused item is always obvious while tabbing through the video page.
+- [ ] Selected and unselected tabs, radio buttons and issues can be told apart.
+- [ ] The finding box on the video and the marks on the timeline are visible.
+- [ ] Severity and status are readable as words.
+
+**Zoom:** Ctrl+Plus to 200%, then 400%, on the video page: nothing is cut off
+and nothing needs sideways scrolling.

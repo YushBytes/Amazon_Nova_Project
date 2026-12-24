@@ -1,28 +1,31 @@
 # Deployment readiness
 
-## Current checklist (2026-12-24)
+## Where things stand (2026-12-24)
 
-| State | Verdict | Evidence |
+| Level | Verdict | Evidence, or what is missing |
 | :-- | :-- | :-- |
-| Locally verified | **Yes** | All suites, plus the real-model journey in a browser ([report](PRODUCT_QUALITY_REPORT.md) §6) |
-| Docker reproducible | **Yes** | Clean clone of `c0cd401`, new secrets and volumes: images built, stack healthy, `compose_smoke.py` passed with the real local model (worker killed and recovered, data kept over a restart). Docker reused cached layers; CI builds dependencies from nothing |
-| Secure demo ready | **Yes, on loopback** | `demo_session.py local`: production mode, one published port, proxy probe 28/28, API probe 52/52, clean stop. The tunnel itself has never been opened |
-| Public deployment ready | **No** | Items 1 to 4 and 6 to 7 of the owner checklist below |
+| Engineering complete | **Yes**, for the local product | No known defect blocks normal use. Limits are listed in the [README](../../README.md#limits) |
+| Locally verified | **Yes** | Test suites, a real-model journey and the recording ([report](PRODUCT_QUALITY_REPORT.md)) |
+| Docker deployment verified | **Yes**, on this laptop | Production-mode stack: 79 settings checked, none refused; API audit 52/52; proxy probe 28/28; a killed worker recovered; backup and restore of data and media |
+| Static portfolio ready to publish | **Yes** | `site/` passes its browser, link and accessibility checks. Publishing is the owner's click |
+| Controlled remote demo ready to authorize | **Yes, after the credential check** | Invitations, time limit and automatic stop work locally. The tunnel itself has never been opened |
+| Unrestricted public production ready | **No** | No always-on host, no verified email, no abuse controls, no account deletion, no independent security review |
 | Publicly deployed | **No** | Nothing is hosted anywhere |
 
-- [x] Locked dependencies; images build from the lock files
-- [x] Production-mode preflight: 77 settings checked, none refused
-- [x] Persistence across a full restart; a killed worker's job recovers
-- [x] Database backup restored into an empty server, counts equal
-- [x] Health and readiness probes; loopback-only ports
-- [x] Demo proxy configuration, CloudFormation lint, workflow lint
-- [ ] TLS on a real host name (needs the owner to authorize a tunnel or host)
-- [ ] Credential rotation and revocation confirmed (owner)
-- [ ] A host that can run the vision model: about 3.4 GB for the model plus 8 GB for the stack
+Next step and commands: [DEPLOYMENT_RUNBOOK.md](../operations/DEPLOYMENT_RUNBOOK.md).
 
-**Rollback:** images are tagged locally only. Check out the previous commit
-and run `docker compose up --build -d`; the volumes are kept, and records from
-this version stay readable because new fields are optional.
+## Owner checklist
+
+Only the owner can do these. None is confirmed.
+
+| Before | Do |
+| :-- | :-- |
+| Anything public | Rotate `JWT_SECRET_KEY` wherever the old public value was ever used; revoke the old 21st.dev key ([how](../operations/OWNER_CREDENTIAL_ACTIONS.md)) |
+| Publishing the page | Watch the recording and read the page; approve using your name and account |
+| A live demo | Install `cloudflared`; choose who is invited; authorize that one session |
+| Saying "accessible" | The 15-minute screen reader and High Contrast check ([list](../ACCESSIBILITY_CHECKS.md#owner-checklist-15-minutes)) |
+| Calling it open source | Adopt a licence. Apache-2.0 is recommended and drafted ([why](../LICENSING_AND_VERSIONING.md)) |
+| Any AWS or Amazon Nova use | Approve a plan and a spending limit, now $0 ([plan](../operations/CLOUD_VALIDATION_PLAN.md)) |
 
 ---
 

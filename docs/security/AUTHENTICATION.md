@@ -30,9 +30,25 @@ truncated, paste and password managers allowed. Existing passwords only need to
 be 1-1024 characters so pre-policy accounts still sign in. Legacy SHA-256
 hashes upgrade to Argon2id on the next successful sign-in.
 
-**Not built (no email service):** email verification, email change, password
-reset. The UI says so and offers no link for them. Account deletion is deferred
-until data-retention and media-cleanup rules exist.
+**Invitations and recovery (ADR 0033).** `SIGNUP_MODE=invite` (the default in
+production) refuses sign-up without an invitation for that exact address. An
+operator issues both kinds of link; no route can create or list them:
+
+```powershell
+docker compose exec api python account_tokens.py invite  person@example.com
+docker compose exec api python account_tokens.py recover person@example.com
+```
+
+Tokens are 256 random bits, stored only as a SHA-256 digest, spent once and
+atomically, valid 48 hours (invitation) or 30 minutes (recovery), and replaced
+by the next one issued. The link holds the token after `#`, which a browser
+never sends to a server, so it stays out of logs. `POST /auth/recover` answers
+every invalid link identically, shares the password-change limit, and raises
+the account's security epoch, which ends every existing session.
+
+**Not built (no email service):** address verification, email change and
+self-service reset. The sign-in page says to ask the operator. Account
+deletion is deferred until data-retention and media-cleanup rules exist.
 
 ## 2. Session lifecycle
 
@@ -127,18 +143,19 @@ and ids cannot be mass-assigned.
 - Sign-in failures are identical for "no such account" and "wrong password".
 - **Sign-up says when an email is already registered** (409). Without an email
   service there is no honest way to hide it ("check your inbox" would be a
-  lie). Bounded by the sign-up limit (3/min, 10/h per address).
+  lie). Bounded by the sign-up limit (3/min, 10/h per address). With
+  invitations on, the invitation is checked first, so an uninvited visitor
+  gets the same 403 for a known and an unknown address.
 - Per address: sign-in 5/min 20/h, sign-up 3/min 10/h, password change 5/min
   20/h (middleware, counts malformed requests too).
 - **Account-targeted throttling is implemented**: per sign-in identifier, from
   any address, 10 failures per 15-minute moving window, then 429
   `too_many_attempts`. A window, not a lockout: an attacker can delay one
   account's sign-in by at most 15 minutes, never lock it. It bounds guessing
-  against one account from many addresses **within one API process**; it is
-  not evidence of protection against a distributed attack on a scaled-out
-  deployment.
-- All counters are in process memory: multiply by the process count. A shared
-  store is a Phase 11 decision.
+  against one account from many addresses; it is not evidence of protection
+  against a large distributed attack.
+- Counters are shared through MongoDB in production (ADR 0017), so extra API
+  processes do not multiply a limit.
 - The CI real-backend job raises the per-address sign-in and sign-up limits to
   300/minute for its own disposable test server only (every test account comes
   from one runner address). Those values exist only in that workflow step; the

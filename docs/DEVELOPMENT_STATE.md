@@ -13,6 +13,15 @@ settings or visibility, history rewrites.
 
 ## Current checkpoint
 
+- **Pre-deployment completion (2026-12-24): done; nothing is deployed.**
+  ADR 0033: text probe between samples, invitation-only sign-up in production,
+  operator-issued recovery links, `scripts/backup.py`, `scripts/ops_check.py`,
+  container limits, bundled fonts. Real recording and portfolio page prepared.
+  Evidence: `docs/quality/PRODUCT_QUALITY_REPORT.md` §7 and
+  `docs/quality/CAPACITY.md`.
+  - Next: the owner checklist in `docs/quality/DEPLOYMENT_READINESS.md`, then
+    `docs/operations/DEPLOYMENT_RUNBOOK.md`.
+
 - **Product closure (2026-12-24): implemented and verified locally.**
   ADR 0032 and `docs/quality/PRODUCT_QUALITY_REPORT.md` hold the decisions,
   before/after measurements, test counts and known misses. Public deployment

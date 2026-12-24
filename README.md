@@ -12,7 +12,7 @@ analyses that video again to see whether the issue is gone.
 - **Local and free by default.** `qwen3.5:4b` on Ollama, RapidOCR, Whisper and
   a small embedding model. No cloud account, no per-video cost.
 - **Evidence before opinion.** Exact wording is checked against text that was
-  actually read, frame by frame. A rule that could not be checked is never
+  actually read. A rule that could not be checked is never
   shown as passed.
 - **A person decides.** Nothing is corrected without approval of that exact
   version, and the original upload is never changed.
@@ -42,14 +42,18 @@ accuracy guarantee.
 
 | Check | Result |
 | :-- | :-- |
-| 10 held-out synthetic adverts, 12 violations | 11 found, 0 false alarms; the miss was on screen for half a second. Same score on a repeat run |
-| 95% intervals | precision 0.74-1.00, recall 0.65-0.99 |
-| One rival brand on 34 scored real photographs (previous build, not repeated) | precision 0.86 (0.65-0.95), recall 1.00 (0.82-1.00) |
-| Correction verdicts, including deliberate failures | 8 of 8 correct |
+| 10 synthetic adverts, 12 violations | all 12 found, 0 false alarms. One of the 12, a half-second claim, was missed by the previous build and prompted the fix, so only the other 11 are unseen evidence |
+| One rival brand on 34 scored real photographs | precision 0.86 (0.65-0.95), recall 1.00 (0.82-1.00); same verdicts on a repeat run |
+| Correction verdicts, including deliberate failures | 15 of 16 correct. The wrong one was a false failure, since fixed |
 | Time | 6 s advert: 71 s. 18 s advert: 4.5-5.5 minutes |
 
 Method, per-clip results and every known miss:
 [`docs/quality/PRODUCT_QUALITY_REPORT.md`](docs/quality/PRODUCT_QUALITY_REPORT.md).
+Speed, memory and how many people it can serve:
+[`docs/quality/CAPACITY.md`](docs/quality/CAPACITY.md).
+
+A two-minute recording of the real application, with captions, is in
+[`site/media/walkthrough.mp4`](site/media/walkthrough.mp4).
 
 ## Quick start ($0)
 
@@ -64,8 +68,9 @@ docker compose up --build -d       # then open http://localhost:3000
 
 Everything binds to `127.0.0.1`, and nothing reaches AWS. Create an account,
 then follow the setup steps on the project page. A fresh install has no users.
-Optional local image generation, backup, restore and recovery:
-[`docs/operations/LOCAL_DEPLOYMENT.md`](docs/operations/LOCAL_DEPLOYMENT.md).
+Optional local image generation: [`docs/operations/LOCAL_DEPLOYMENT.md`](docs/operations/LOCAL_DEPLOYMENT.md).
+Health checks, backup, restore and rollback:
+[`docs/operations/OPERATIONS.md`](docs/operations/OPERATIONS.md).
 
 ## Architecture
 
@@ -93,13 +98,15 @@ Worker ── claims jobs under a lease; a crashed worker's job is picked up aga
 | Quality | pytest, Vitest, Playwright, axe, gitleaks, pip-audit, GitHub Actions |
 
 **How an analysis works.** One frame per second (scene changes are an option).
-Text is read first; unchanged frames are analysed once; the model checks each
+Between those frames, text recognition alone looks four times a second for
+wording the policy lists. Text is read first; unchanged frames are analysed once; the model checks each
 remaining frame against the policy; its answers are validated and matched with
 the text that was read; findings are grouped into issues that end at scene
 cuts. Results become visible in one step, so a failed re-run never replaces a
 good one. Decisions are recorded in
 [`docs/architecture/decisions/`](docs/architecture/decisions/), most recently
-[ADR 0032](docs/architecture/decisions/0032-evidence-first-issues-and-exact-corrections.md).
+[ADR 0032](docs/architecture/decisions/0032-evidence-first-issues-and-exact-corrections.md)
+and [ADR 0033](docs/architecture/decisions/0033-access-links-text-probe-and-operations.md).
 
 **Amazon Nova** (Bedrock) can replace the local model. That path is billed,
 off by default, and has **never been run against the live service**; only its
@@ -109,7 +116,8 @@ request and response contract is tested.
 
 Server-side revocable sessions, CSRF tokens and origin checks, ownership
 checked on every route (404, never 403), Argon2id, shared rate limits, queue
-limits, uploads signed for one key and size, short-lived media links, a nonce
+limits, invitation-only sign-up in production, single-use recovery links,
+uploads signed for one key and size, short-lived media links, a nonce
 CSP. Text from documents, frames or speech is data and never selects a tool.
 See [`docs/security/`](docs/security/) and
 [`docs/quality/SECURITY_ASSESSMENT.md`](docs/quality/SECURITY_ASSESSMENT.md).
@@ -139,8 +147,8 @@ Settings: [`.env.example`](.env.example).
 - **It assists a reviewer; it does not certify.** No legal or regulatory
   review. An issue-free result means nothing was detected in the sampled
   frames.
-- **One frame per second**: something visible for less than a second can be
-  missed.
+- **One frame per second**: a logo or object visible for less than a second can
+  be missed. Wording your policy lists is looked for more often.
 - **Brand recognition is strongest when the name is readable.** Logos without
   text rely on a 4B model, which confused look-alike cans on real photographs.
 - **Slow on a laptop**: several seconds per distinct frame, one video at a time.
@@ -148,9 +156,11 @@ Settings: [`.env.example`](.env.example).
   small or stylised lettering.
 - **Corrections conceal; they do not repair.** Edges are hard, nothing is
   painted back in, and tracking stops rather than guesses.
-- **No email service**: no address verification or password reset.
+- **No email service**: addresses are not verified, and a forgotten password
+  needs a link from whoever runs the installation.
 - **Not publicly deployed.** What is verified, and what the owner must do
   first: [`docs/quality/DEPLOYMENT_READINESS.md`](docs/quality/DEPLOYMENT_READINESS.md).
+  How: [`docs/operations/DEPLOYMENT_RUNBOOK.md`](docs/operations/DEPLOYMENT_RUNBOOK.md).
 
 ## Repository
 

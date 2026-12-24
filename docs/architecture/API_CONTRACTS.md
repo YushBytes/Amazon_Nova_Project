@@ -51,8 +51,9 @@ None of them says anything about S3, DynamoDB or Bedrock.
 
 | Method | Path | Auth | Response model | Status |
 | :-- | :-- | :-- | :-- | :-- |
-| POST | `/auth/signup` | none, rate-limited | `{email, password, display_name}` → **201** `SessionResponse` + cookie; 409 `email_taken` | Integration-tested |
+| POST | `/auth/signup` | none, rate-limited | `{email, password, display_name, invite?}` → **201** `SessionResponse` + cookie; 403 `invite_required` when `SIGNUP_MODE=invite`; 409 `email_taken` | Integration-tested |
 | POST | `/auth/login` | none, rate-limited | `{login, password}` → `SessionResponse` + cookie; 401 `invalid_credentials`; 429 `too_many_attempts` | Integration-tested |
+| POST | `/auth/recover` | none, rate-limited | `{token, new_password}` → new `SessionResponse`, every earlier session ends; 400 `invalid_recovery_link` for any link that is unknown, used, expired or replaced. Links come from `account_tokens.py`, never from a route | Integration-tested |
 | POST | `/auth/logout` | session (CSRF) | 204, cookie cleared; repeatable | Integration-tested |
 | GET | `/auth/session` | session | `SessionResponse {user, csrf_token, expires_at}` | Integration-tested |
 | GET | `/auth/me` | session | `AccountDetailResponse` (adds `active_sessions`) | Integration-tested |

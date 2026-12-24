@@ -285,6 +285,8 @@ uv pip sync -p .venv/Scripts/python.exe backend/requirements-dev.lock
 #   or without uv: ./.venv/Scripts/python.exe -m pip install --require-hashes -r backend/requirements-dev.lock
 
 # Backend tests — measured 2026-12-13 (upgrade Phase 1 backend corrections):
+#   PRE-DEPLOYMENT (2026-12-24): 1909 backend passed, 0 skipped;
+#   Vitest 306.
 #   PRODUCT CLOSURE (2026-12-24): with a disposable mongo:7 AND
 #   NOVAFLOW_REQUIRE_INTEGRATION=1 1886 passed, 0 skipped; Vitest 300;
 #   integration Playwright 40.
@@ -1056,6 +1058,22 @@ cut; `verification.py` returns named results. **Never**:
 - report a rule as passed when frames were not checked (`incomplete`);
 - show phases, endpoints, record ids or worker terms in the product;
 - tune against `scripts/advert_evaluation.py` clips: they are held out.
+
+### 11.0.17 Pre-deployment completion (2026-12-24)
+
+ADR 0033, `docs/operations/DEPLOYMENT_RUNBOOK.md`, `OPERATIONS.md`,
+`docs/quality/CAPACITY.md`. `TEXT_PROBE_FPS` (default 4, 0 off) reads text
+between samples for policy phrases; `SIGNUP_MODE` is `invite` in production;
+`account_tokens.py` issues invitations and recovery links from the command line
+only. **Never**:
+- add a route that creates, lists or emails an access link, or say an email
+  was sent;
+- set `SIGNUP_MODE=open` on a reachable host before verified email exists;
+- call the text probe continuous inspection: a logo without text is still seen
+  once a second;
+- let `scripts/backup.py restore` write into an existing volume;
+- load fonts from a network at build time;
+- put a result in `site/` that a recorded run does not support.
 
 ### 11.1 Vertical-slice development
 

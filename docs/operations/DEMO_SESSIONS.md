@@ -55,9 +55,11 @@ python scripts/demo_session.py start --confirm-public --hours 2 --fresh `
 4. It pins the Origin guard, CORS and upload endpoint to the tunnel's
    `https://…trycloudflare.com` origin, then prints it. Send that link to
    the reviewers.
-5. **Reviewer access:** they open the link, enter their email and the
-   one-time PIN Cloudflare sends, then sign up or sign in to NovaFlow in the
-   isolated demo database.
+5. **Reviewer access:** the script prints one invitation link per address.
+   Send each privately. The reviewer opens it, enters their email and the
+   one-time PIN Cloudflare sends, then creates the single account that link
+   allows, in the isolated demo database. Sessions end after 60 idle minutes
+   or 8 hours.
 6. **The session ends** at the time limit (maximum 8 h), on Ctrl+C, if the
    tunnel exits, or on `stop`. The tunnel always closes first.
 
@@ -67,7 +69,17 @@ python scripts/demo_session.py start --confirm-public --hours 2 --fresh `
 python scripts/demo_session.py stop
 ```
 
-This kills the recorded tunnel process, then stops the stack. If in doubt,
+**Another person, or a lost password**, while a session runs:
+
+```powershell
+python scripts/demo_session.py invite  person@example.com
+python scripts/demo_session.py recover person@example.com
+```
+
+A person added this way must also be on the tunnel's `--allow-email` list,
+which only a new session can change.
+
+The emergency stop kills the recorded tunnel process, then stops the stack. If in doubt,
 also run `taskkill /IM cloudflared.exe /F`.
 
 Use `--fresh` to start from an empty demo database, and `stop --wipe` to
@@ -98,9 +110,11 @@ only).
 - **Browser checks:** `node frontend/scripts/check-site.mjs http://127.0.0.1:8090 <out>`
   runs axe (WCAG 2.2 AA), forced colours, 200% zoom, image decoding and
   console checks.
-- **Regenerate the media** from the demo stack:
-  `node frontend/scripts/record-walkthrough.mjs …`. Use only synthetic
-  project footage; the real-v1 photographs are never published.
+- **Regenerate the media** from the demo stack: `python scripts/demo_advert.py
+  demo.json`, then in `frontend/`, `node scripts/record-walkthrough.mjs
+  ../demo.json OUT`. It clicks through the real app with real local models and
+  labels every time cut. Only synthetic project footage is used; the real-v1
+  photographs are never published.
 - **To publish** (owner decision):
   1. Settings → Pages → Source: **GitHub Actions**.
   2. Actions → **Portfolio page** → Run workflow.

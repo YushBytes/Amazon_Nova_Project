@@ -207,3 +207,14 @@ preserved. Commits from `badb2f5` to `83b2299`, all pushed.
 | Product pages | Phase wording, ids and endpoints removed; axe at 3 widths |
 | Evidence | docs/quality/PRODUCT_QUALITY_REPORT.md, ADR 0032 |
 | Not done | Public deployment, credential confirmation, licence, tag (owner) |
+
+## Pre-deployment completion (2026-12-24)
+
+| Item | Result |
+| :-- | :-- |
+| Photographs (42, licensed) | Repeated: precision 0.86, recall 1.00, same verdict on every picture |
+| Held-out adverts | 12 of 12 found, 0 false alarms; the half-second claim, missed before, prompted the text probe and is no longer unseen evidence |
+| Access | Invitations and recovery links, single-use, stored as digests; verified on the production-mode stack |
+| Operations | Backup, restore of data **and media**, health check, log rotation, memory limits |
+| Deliverables | Recording with captions, portfolio page, runbook, capacity report, portfolio notes |
+| Not done | Publishing the page, opening a tunnel, any host, credential confirmation, licence, tag (owner) |
