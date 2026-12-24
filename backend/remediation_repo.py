@@ -186,6 +186,7 @@ async def create(
     finding_fingerprint: str,
     finding: dict[str, Any],
     proposal: dict[str, Any],
+    suggested: dict[str, Any] | None = None,
 ) -> dict:
     """Insert a new proposal in the `proposed` state.
 
@@ -205,6 +206,7 @@ async def create(
         "finding_fingerprint": finding_fingerprint,
         "finding": finding,
         "proposal": proposal,
+        "suggested": suggested,
         "state": RemediationState.PROPOSED.value,
         # Approval identity is recorded only when an approval happens, and
         # only from the authenticated token's subject.
@@ -844,6 +846,7 @@ def view(record: dict) -> dict:
         "source_video_modified": describes_modified_source(state),
         "finding": record.get("finding"),
         "proposal": record.get("proposal"),
+        "suggested": record.get("suggested"),
         "approved_by": record.get("approved_by"),
         "approved_at": iso(record.get("approved_at")),
         "decided_by": record.get("decided_by"),

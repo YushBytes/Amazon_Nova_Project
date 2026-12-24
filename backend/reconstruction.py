@@ -16,7 +16,7 @@ finding is.
 This module instead takes ONE pass over the original with FFmpeg's `overlay`
 filter, enabled only between the approved finding's start and end instants:
 
-    [0:v][1:v] overlay=x=X:y=Y:enable='between(t,START,END)'
+    [0:v][1:v] overlay=x=X:y=Y:enable='gte(t,START)*lt(t,END)'
 
 and copies the audio stream through untouched (`acodec="copy"`). So:
 
@@ -496,7 +496,9 @@ METHODS = ("overlay", "blur", "mask")
 # more into it: none of these inpaints, matches grain or tracks motion.
 AUDIT_METHOD = {"overlay": "scaled_overlay", "blur": "box_blur", "mask": "solid_mask"}
 ASSET_FREE_METHODS = ("blur", "mask")
-MAX_WINDOW_SECONDS = 30.0
+# A fixed region may cover a whole clip; following a moving one is bounded.
+MAX_WINDOW_SECONDS = 300.0
+MAX_TRACKED_WINDOW_SECONDS = 30.0
 
 
 def blur_radius(region: PixelRegion) -> int:
@@ -559,6 +561,16 @@ def resolve_explicit_window(start, end, probe: SourceProbe) -> tuple[float, floa
     if end - start > MAX_WINDOW_SECONDS:
         raise UnsafeRegion(f"A correction window can be at most {MAX_WINDOW_SECONDS:g} seconds.")
     return start, end
+
+
+def window_expression(start: float, end: float, duration: float) -> str:
+    """FFmpeg `enable` for [start, end): the frame that begins the next shot is
+    left alone. A window reaching the end of the clip has no upper bound, so a
+    rounded duration can never leave the last frames uncorrected."""
+    from_start = f"gte(t,{max(0.0, start - 0.0005):.4f})"
+    if end >= duration - 0.05:
+        return from_start
+    return f"{from_start}*lt(t,{end - 0.0005:.4f})"
 
 
 def render_preview(*, frame_path: str, bounding_box, method: str, output_path: str,
@@ -640,7 +652,7 @@ def reconstruct(
         path = (x_expr, y_expr)
         warnings.append("The region follows a tracked path; its size is the largest tracked box.")
     source_input = ffmpeg.input(str(source))
-    enable = f"between(t,{start:.3f},{end:.3f})"
+    enable = window_expression(start, end, probe.duration_seconds)
     if method in ASSET_FREE_METHODS:
         video = apply_region(source_input.video, region, method, enable=enable, path=path)
         return _encode(source, output, probe, source_input, video, region, start, end,

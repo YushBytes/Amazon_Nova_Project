@@ -230,6 +230,7 @@ def _finding_payload(finding: remediation.Finding) -> dict[str, Any]:
         "confidence": finding.confidence,
         "bounding_box": list(finding.bounding_box) if finding.bounding_box else None,
         "timestamp_seconds": finding.timestamp_seconds,
+        "rule_id": finding.rule_id,
     }
 
 
@@ -339,14 +340,10 @@ async def get_capabilities(user: dict = Depends(get_current_user)):
         correction_methods=["overlay", "blur", "mask"],
         verification_policy=config.load_verification_policy(),
         notes=(
-            "This deployment supports proposing and reviewing remediations, "
-            "correcting their region and time window, and building a corrected "
-            "video by blurring or masking the region, or by covering it with a "
-            "replacement image you supply. It cannot generate that image: no "
-            "image provider is configured. None of these inpaints or follows "
-            "movement. A correction is only reported as verified after the "
-            "corrected video has been analysed in its own right and the "
-            "configured policy passes. Your original video is never modified."
+            "A correction blurs or masks the region, or covers it with an image, for the "
+            "time you choose, and can follow a moving item. It conceals; it does not "
+            "rebuild the picture underneath. It counts as verified only after the "
+            "corrected video has been analysed again. Your original video is never modified."
         ),
     )
 
@@ -384,6 +381,25 @@ async def create_proposal(
         # a client that distinguishes the two is told the truth.
         response.status_code = status.HTTP_200_OK
     return view
+
+
+async def _suggested_correction(record: dict, owner: str, frame_number: int,
+                                detection_index: int) -> dict | None:
+    """Region and time of the whole ISSUE this finding belongs to, so a
+    correction starts from everything that was seen, not from one still."""
+    import frame_store
+    import issues
+
+    rows = [r for r in await frame_store.attempt_frames(
+                record["video_id"], int(record.get("published_attempt") or 0))
+            if r.get("owner") in (None, owner) and r.get("status") == frame_store.STATUS_AUDITED]
+    published = record.get("published") or {}
+    built = issues.build(rows, published.get("policy"), published)
+    for issue in built["issues"] + built["set_aside"]:
+        if any(f["frame_number"] == frame_number and f["detection_index"] == detection_index
+               for f in issue["findings"]):
+            return issue.get("suggested_correction")
+    return None
 
 
 async def propose_for_finding(
@@ -430,6 +446,7 @@ async def propose_for_finding(
         finding_fingerprint=finding.fingerprint,
         finding=_finding_payload(finding),
         proposal=_proposal_payload(proposal),
+        suggested=await _suggested_correction(record, owner, frame_number, detection_index),
     )
     return remediation_repo.view(created), True
 
@@ -1104,7 +1121,8 @@ __all__ = ("router",)
 # ---------------------------------------------------------------------------
 
 async def _validated_edit(record: dict, method: str, bounding_box: list[float],
-                          start: float | None = None, end: float | None = None) -> dict:
+                          start: float | None = None, end: float | None = None,
+                          motion: str = "static") -> dict:
     """Validate an edit against the finding's video. Raises 422 on any problem."""
     import video_repo
     from detections import BoundingBox
@@ -1122,10 +1140,13 @@ async def _validated_edit(record: dict, method: str, bounding_box: list[float],
         duration = float(((video.get("media") or {}).get("duration_seconds")) or 0)
         if end <= start:
             raise HTTPException(status_code=422, detail="The window must end after it starts.")
-        if end - start > reconstruction.MAX_WINDOW_SECONDS:
+        limit = (reconstruction.MAX_TRACKED_WINDOW_SECONDS if motion == "tracked"
+                 else reconstruction.MAX_WINDOW_SECONDS)
+        if end - start > limit:
             raise HTTPException(
                 status_code=422,
-                detail=f"A correction window can be at most {reconstruction.MAX_WINDOW_SECONDS:g} seconds.")
+                detail=(f"A correction {'that follows an item ' if motion == 'tracked' else ''}"
+                        f"can cover at most {limit:g} seconds."))
         if duration and end > duration + 0.05:
             raise HTTPException(status_code=422, detail="The window runs past the end of the video.")
         edit.update(start_seconds=round(float(start), 3), end_seconds=round(float(end), 3))
@@ -1175,7 +1196,7 @@ async def edit_proposal(
     if coerce(record.get("state")) is not RemediationState.PROPOSED:
         raise _conflict("Only a proposal that has not been decided can be edited.")
     edit = await _validated_edit(record, body.method, body.bounding_box,
-                                 body.start_seconds, body.end_seconds)
+                                 body.start_seconds, body.end_seconds, body.motion)
     edit["motion"] = body.motion
     if body.motion == "tracked":
         edit["track"] = await _track(record, owner, edit)

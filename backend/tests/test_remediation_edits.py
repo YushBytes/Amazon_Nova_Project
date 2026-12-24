@@ -80,7 +80,8 @@ def test_an_edit_is_validated_and_versioned(clip, client, alice):
         ({"bounding_box": [500, 500, 400, 600]}, "within 0-1000"),
         ({"bounding_box": [100, 100, 105, 600]}, "too small"),
         ({"start_seconds": 2, "end_seconds": 1}, "end after"),
-        ({"start_seconds": 0, "end_seconds": 40}, "at most"),
+        ({"start_seconds": 0, "end_seconds": 40, "motion": "tracked"}, "at most"),
+        ({"start_seconds": 0, "end_seconds": 40}, "past the end"),
         ({"start_seconds": 1, "end_seconds": 9}, "past the end"),
     ):
         r = _edit(client, alice, rid, **bad)

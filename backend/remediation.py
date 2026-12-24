@@ -109,6 +109,8 @@ class Finding:
     confidence: float | None
     bounding_box: tuple[float, float, float, float] | None
     timestamp_seconds: float | None
+    # The brand rule cited, so verification looks for the same rule.
+    rule_id: str | None = None
 
     @property
     def fingerprint(self) -> str:
@@ -119,7 +121,8 @@ class Finding:
         region - the approval no longer applies to what is now stored, and the
         proposal must not be acted on.
 
-        Deliberately excludes `detection_index` and `timestamp_seconds`:
+        Deliberately excludes `rule_id` (records made before it existed must
+        keep their fingerprint), `detection_index` and `timestamp_seconds`:
         the index is the address rather than the content, and the timestamp is
         derived from the frame number, which is already part of the address.
         """
@@ -266,6 +269,7 @@ def finding_from_frame_item(
             (box.ymin, box.xmin, box.ymax, box.xmax) if box is not None else None
         ),
         timestamp_seconds=_as_float(item.get("timestamp")),
+        rule_id=raw.get("rule_id") if isinstance(raw.get("rule_id"), str) else None,
     )
 
 

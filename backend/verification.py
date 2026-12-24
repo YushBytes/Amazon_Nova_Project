@@ -91,6 +91,21 @@ OUTCOME_PENDING = "pending"
 OUTCOME_INCONCLUSIVE = "inconclusive"
 
 
+# What the outcome means, for the owner. `outcome` is the state machine's word;
+# `result` says which of the different situations it is.
+RESULT_PENDING = "pending"
+RESULT_TARGET_PRESENT = "target_still_present"
+RESULT_OUTSIDE_WINDOW = "target_visible_outside_window"
+RESULT_RESOLVED = "target_resolved"
+RESULT_RESOLVED_OTHERS = "target_resolved_other_findings"
+RESULT_INSUFFICIENT = "insufficient_evidence"
+RESULT_ANALYSIS_FAILED = "analysis_failed"
+
+# Sampling is once a second: a sighting this close to the corrected time is the same appearance of the
+# item, cut off by the window; one further away is a separate appearance.
+ADJACENT_SECONDS = 1.05
+
+
 class VerificationError(RuntimeError):
     """Verification could not be carried out. Never a verdict."""
 
@@ -173,6 +188,7 @@ async def read_output_findings(output_video_id: str, owner: str) -> dict:
     detections: list[dict] = []
     audited = failed = 0
     audited_timestamps: list[float] = []
+    unread_timestamps: list[float] = []
     for item in items:
         status = item.get("status")
         if status == "audited":
@@ -180,6 +196,8 @@ async def read_output_findings(output_video_id: str, owner: str) -> dict:
             ts = _as_float(item.get("timestamp"))
             if ts is not None:
                 audited_timestamps.append(ts)
+                if item.get("ocr_status") == "failed":
+                    unread_timestamps.append(ts)
         elif status == "audit_failed":
             failed += 1
         timestamp = _as_float(item.get("timestamp"))
@@ -210,6 +228,7 @@ async def read_output_findings(output_video_id: str, owner: str) -> dict:
         "frames_failed": failed,
         # Upgrade Phase 9: what the evidence is, exactly.
         "audited_timestamps": sorted(audited_timestamps),
+        "unread_timestamps": sorted(unread_timestamps),
         "published_attempt": (output_record or {}).get("published_attempt"),
         "policy_version": published.get("policy_version"),
         "model_id": published.get("model_id"),
@@ -243,6 +262,20 @@ def box_iou(a, b) -> float | None:
     return inter / union if union > 0 else None
 
 
+def _same_place(a, b) -> bool:
+    """Overlapping regions, or one inside the other (words on a can / the can)."""
+    import text_evidence
+
+    iou = box_iou(a, b)
+    return (iou is None or iou >= SPATIAL_MIN_IOU
+            or max(text_evidence.containment(a, b), text_evidence.containment(b, a)) >= 0.5)
+
+
+def _inside(t: float, window: tuple[float, float]) -> bool:
+    """The corrected time is [start, end), like the build itself."""
+    return window[0] <= t < window[1]
+
+
 def find_target_matches(
     findings: list[dict],
     target_category: str | None,
@@ -272,14 +305,12 @@ def find_target_matches(
         # Upgrade Phase 9: where both boxes are known, a detection elsewhere in
         # the frame is not the target. Without a box, location cannot exclude it.
         if target_box is not None and finding.get("bounding_box") is not None:
-            iou = box_iou(target_box, finding.get("bounding_box"))
-            if iou is not None and iou < SPATIAL_MIN_IOU:
+            if not _same_place(target_box, finding.get("bounding_box")):
                 continue
         if window is not None and finding.get("timestamp") is not None:
             # An explicit window is the approved correction time: exact, no
             # tolerance (the same object outside it is another finding).
-            start, end = window
-            if start <= float(finding["timestamp"]) <= end:
+            if _inside(float(finding["timestamp"]), window):
                 matches.append(finding)
             continue
         if target_timestamp is None:
@@ -341,6 +372,11 @@ def evaluate(
     }
     # Upgrade Phase 9: provenance linking source, proposal and output.
     edit = record.get("edit") or {}
+    built = record.get("reconstruction") or {}
+    if not edit and record.get("suggested") and built.get("window_seconds"):
+        # Built from the suggestion the owner approved without editing.
+        edit = {**record["suggested"], "start_seconds": built["window_seconds"][0],
+                "end_seconds": built["window_seconds"][1]}
     window = ((float(edit["start_seconds"]), float(edit["end_seconds"]))
               if edit.get("start_seconds") is not None and edit.get("end_seconds") is not None
               else None)
@@ -362,6 +398,7 @@ def evaluate(
         evidence.update(
             {
                 "outcome": OUTCOME_PENDING,
+                "result": RESULT_PENDING,
                 "target_resolved": None,
                 "policy_passed": None,
                 "other_findings": [],
@@ -382,6 +419,8 @@ def evaluate(
                     "The corrected video's analysis did not complete, so "
                     "nothing can be concluded about it."
                 ),
+                "result": RESULT_ANALYSIS_FAILED,
+                "next_step": "Open the corrected video and start its analysis again.",
             }
         )
         return evidence
@@ -402,6 +441,8 @@ def evaluate(
                     "The corrected video's analysis recorded no audited "
                     "frames, so its results cannot support a conclusion."
                 ),
+                "result": RESULT_INSUFFICIENT,
+                "next_step": "Open the corrected video and start its analysis again.",
             }
         )
         return evidence
@@ -411,7 +452,8 @@ def evaluate(
     if src_pv and out_pv and src_pv != out_pv:
         evidence.update({
             "outcome": OUTCOME_INCONCLUSIVE, "target_resolved": None, "policy_passed": None,
-            "other_findings": [],
+            "other_findings": [], "result": RESULT_INSUFFICIENT,
+            "next_step": "Analyse the original again, then build the correction from the new result.",
             "reason": ("The corrected video was analysed under a different policy version "
                        f"({out_pv}) than the original ({src_pv}), so the results are not "
                        "comparable."),
@@ -422,7 +464,7 @@ def evaluate(
     timestamps = analysis.get("audited_timestamps")
     if timestamps is not None and (window or target_timestamp is not None):
         if window:
-            covered = [t for t in timestamps if window[0] <= t <= window[1]]
+            covered = [t for t in timestamps if _inside(t, window)]
         else:
             covered = [t for t in timestamps
                        if abs(t - float(target_timestamp)) <= TIMESTAMP_TOLERANCE_SECONDS]
@@ -430,7 +472,8 @@ def evaluate(
         if not covered:
             evidence.update({
                 "outcome": OUTCOME_INCONCLUSIVE, "target_resolved": None, "policy_passed": None,
-                "other_findings": [],
+                "other_findings": [], "result": RESULT_INSUFFICIENT,
+                "next_step": "Watch the corrected part yourself, or correct a longer time.",
                 "reason": ("No audited frame of the corrected video falls in the corrected "
                            "time, so the correction itself was not examined."),
             })
@@ -442,11 +485,30 @@ def evaluate(
     matches = find_target_matches(findings, target_category, target_timestamp,
                                   target_box=target_box, target_rule_id=target.get("rule_id"),
                                   window=window)
-    target_resolved = len(matches) == 0
+    # The same item just before or after the corrected time: the window was too
+    # short. Reported as its own situation, never as a success.
+    outside = []
+    if window:
+        outside = [f for f in find_target_matches(
+                       findings, target_category, None, target_box=target_box,
+                       target_rule_id=target.get("rule_id"))
+                   if f not in matches and f.get("timestamp") is not None
+                   and window[0] - ADJACENT_SECONDS <= float(f["timestamp"]) < window[1] + ADJACENT_SECONDS]
+    target_resolved = not matches and not outside
+    unread = [t for t in analysis.get("unread_timestamps") or [] if window and _inside(t, window)]
+    if target_resolved and unread and target.get("rule_id"):
+        evidence.update({
+            "outcome": OUTCOME_INCONCLUSIVE, "target_resolved": None, "policy_passed": None,
+            "other_findings": [], "result": RESULT_INSUFFICIENT,
+            "next_step": "Open the corrected video and analyse it again.",
+            "reason": ("On-screen text could not be read in part of the corrected time, so the "
+                       "correction could not be checked."),
+        })
+        return evidence
 
     # Everything the output reported that is NOT the target. Exposed whatever
     # the verdict: a resolved target does not make these disappear.
-    other = [f for f in findings if f not in matches]
+    other = [f for f in findings if f not in matches and f not in outside]
 
     if policy == POLICY_CLEAN_OUTPUT:
         policy_passed = target_resolved and not other
@@ -455,7 +517,25 @@ def evaluate(
 
     # The reason is shown to the owner: a readable category, never the raw key.
     target = (target_category or "finding").replace("_", " ")
-    if target_resolved and not policy_passed:
+    next_step = None
+    if outside and not matches:
+        at = sorted(float(f["timestamp"]) for f in outside)
+        result = RESULT_OUTSIDE_WINDOW
+        reason = (f"The corrected time ({window[0]:.1f}–{window[1]:.1f} s) is clear, but the same item is still "
+                  f"visible at {', '.join(f'{t:.1f} s' for t in at[:4])}.")
+        next_step = "Correct it again from the original, with a time that covers the whole appearance."
+    elif matches:
+        result = RESULT_TARGET_PRESENT
+        next_step = "Correct it again from the original with a larger region, or follow the item if it moves."
+    elif other:
+        result = RESULT_RESOLVED_OTHERS
+        next_step = ("Other findings remain. Open the corrected video and correct them there, so this "
+                     "correction is kept.")
+    else:
+        result = RESULT_RESOLVED
+    if result == RESULT_OUTSIDE_WINDOW:
+        pass
+    elif target_resolved and not policy_passed:
         reason = (
             f"The targeted finding (“{target}”) is no longer "
             f"detected, but the corrected video still has "
@@ -480,7 +560,9 @@ def evaluate(
             "policy_passed": policy_passed,
             # The actual detections that still match the target, so a reader
             # can see WHY it was not resolved.
-            "target_matches": matches,
+            "target_matches": matches or outside,
+            "result": result,
+            "next_step": next_step,
             "other_findings": other,
             "other_finding_count": len(other),
             "reason": reason,

@@ -675,7 +675,7 @@ def run_execution(fake_db, fake_s3, rid, result=None, error=None, owner="alice")
 SUBMITTED_PINS: list = []
 
 
-async def _fake_submit(video_id, *, allow_retry=True, policy_pin=None):
+async def _fake_submit(video_id, *, allow_retry=True, policy_pin=None, brand_names=()):
     """Stand-in for the real queue write, which needs no pipeline run here.
     Records the policy pin the output was submitted with (upgrade Phase 9)."""
     SUBMITTED_PINS.append(policy_pin)

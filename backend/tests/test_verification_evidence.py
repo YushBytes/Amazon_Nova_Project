@@ -91,3 +91,38 @@ def test_box_iou_math():
     assert verification.box_iou([0, 0, 10, 10], [20, 20, 30, 30]) == 0.0
     assert abs(verification.box_iou([0, 0, 10, 10], [0, 5, 10, 15]) - 1 / 3) < 1e-9
     assert verification.box_iou(None, [0, 0, 1, 1]) is None
+
+
+# --- the situations an owner must be able to tell apart ------------------------
+
+def test_the_same_item_just_outside_the_corrected_time_is_its_own_result():
+    """The real failure: corrected 4-8 s, still visible at 8.x s."""
+    ev = run(an=analysis([det(3.0)]))
+    assert ev["outcome"] == verification.OUTCOME_FAILED
+    assert ev["result"] == "target_visible_outside_window" and "3.0 s" in ev["reason"]
+    assert "whole appearance" in ev["next_step"]
+
+
+def test_results_distinguish_present_resolved_and_other_findings():
+    assert run(an=analysis([det(1.0)]))["result"] == "target_still_present"
+    assert run()["result"] == "target_resolved"
+    other = run(an=analysis([det(1.0, category="claims")]))
+    assert other["outcome"] == verification.OUTCOME_VERIFIED and other["result"] == "target_resolved_other_findings"
+    assert "corrected video" in other["next_step"]
+    assert run(an=analysis(timestamps=(5.0,)))["result"] == "insufficient_evidence"
+
+
+def test_the_first_frame_after_the_window_is_not_inside_it():
+    ev = run(an=analysis([det(2.5)], timestamps=(1.0, 2.5)))
+    assert ev["covered_timestamps"] == [1.0]
+
+
+def test_unread_text_in_the_corrected_time_is_not_a_pass():
+    rec = record(finding={"category": "c", "rule_id": "r_0000000001", "timestamp_seconds": 1.0, "bounding_box": BOX})
+    ev = run(rec=rec, an={**analysis(), "unread_timestamps": [1.0]})
+    assert ev["outcome"] == verification.OUTCOME_INCONCLUSIVE and ev["result"] == "insufficient_evidence"
+
+
+def test_a_name_read_inside_the_corrected_region_is_the_same_place():
+    words = [200.0, 600.0, 230.0, 700.0]
+    assert run(an=analysis([det(1.0, box=words)]))["target_resolved"] is False

@@ -447,7 +447,7 @@ def test_the_filter_graph_overlays_only_inside_the_window(tmp_path):
     # expression, which is FFmpeg's own escaping: an unescaped comma would
     # split `enable=...` into separate filter options and the window would be
     # silently wrong. Asserting the escaped form pins that too.
-    assert r"between(t\,2.000\,4.000)" in args
+    assert r"gte(t\,1.9995)*lt(t\,3.9995)" in args
     assert "-filter_complex" in captured["args"]
 
 

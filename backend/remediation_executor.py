@@ -362,7 +362,12 @@ async def _run_claimed(record: dict, owner: str, claim_id: str, attempt: int) ->
     try:
         with reconstruction.Workspace() as workspace:
             # --- fetch the inputs -----------------------------------------
-            edit = record.get("edit") or {}
+            # Approved without an edit: the suggested region and time shown to
+            # the owner (whole issue), never a fixed second around one still.
+            suggested = record.get("suggested") or {}
+            edit = record.get("edit") or (
+                {k: suggested[k] for k in ("bounding_box", "start_seconds", "end_seconds")}
+                if suggested.get("motion") == "static" else {})
             method = edit.get("method") or "overlay"
             asset_path = None
             if method == "overlay":
@@ -597,7 +602,8 @@ async def submit_for_verification(remediation_id: str, owner: str) -> dict:
         policy = (source.get("published") or {}).get("policy") or {}
         pin = ({"policy_id": policy["policy_id"], "version": int(policy["version"])}
                if policy.get("policy_id") else None)
-        await pipeline.submit(str(output_video_id), allow_retry=False, policy_pin=pin)
+        await pipeline.submit(str(output_video_id), allow_retry=False, policy_pin=pin,
+                              brand_names=list((source.get("published") or {}).get("brand_names") or []))
     except (pipeline.QuotaExceeded, pipeline.ProjectArchived):
         # Not a failure of the correction: the owner's active-analysis cap is
         # full, or the project is archived. The record stays APPLIED and the

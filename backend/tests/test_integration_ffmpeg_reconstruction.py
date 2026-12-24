@@ -713,3 +713,47 @@ def test_the_workspace_is_cleaned_up_after_a_real_failure(
             pass
 
     assert not Path(path).exists()
+
+
+# ---------------------------------------------------------------------------
+# Every frame against the ground truth
+# ---------------------------------------------------------------------------
+
+def _decoded(path):
+    import cv2
+
+    capture, out = cv2.VideoCapture(str(path)), []
+    while True:
+        ok, frame = capture.read()
+        if not ok:
+            return out
+        out.append(frame.astype("int16"))
+
+
+@pytest.mark.parametrize("method", ["mask", "blur", "overlay"])
+@pytest.mark.parametrize("window", [(4.0, 9.0), (7.5, 10.0)])
+def test_every_frame_of_the_window_is_corrected_and_no_other(tmp_path, replacement, method, window):
+    """A real advert was corrected for 4-8 s while the item stayed until 9 s.
+    Here every decoded frame is checked: all of [start, end) is changed inside
+    the region, the frame that starts the next shot is not, and a window that
+    reaches the end of the clip includes its last frame."""
+    import numpy as np
+
+    source = tmp_path / "src.mp4"
+    _run(["ffmpeg", "-y", "-f", "lavfi", "-i", "testsrc=size=320x240:rate=24:duration=10",
+          "-c:v", "libx264", "-crf", "12", "-pix_fmt", "yuv420p", str(source)])
+    output = tmp_path / "out.mp4"
+    box = [250, 250, 750, 750]                               # y 60-180, x 80-240
+    reconstruction.reconstruct(source_path=str(source), asset_path=str(replacement) if method == "overlay" else None,
+                               bounding_box=box, timestamp_seconds=None, output_path=str(output),
+                               method=method, window=window)
+    before, after = _decoded(source), _decoded(output)
+    assert len(before) == len(after) == 240
+    changed = []
+    for n, (a, b) in enumerate(zip(before, after)):
+        diff = np.abs(a - b).mean(axis=2)
+        if diff[70:170, 90:230].mean() > 12:
+            changed.append(n)
+        outside = np.concatenate([diff[:50].ravel(), diff[190:].ravel()])
+        assert outside.mean() < 6, f"frame {n} changed outside the region"
+    assert changed == [n for n in range(240) if window[0] <= n / 24 < window[1]]
