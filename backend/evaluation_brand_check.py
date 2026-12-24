@@ -3,8 +3,9 @@
     python evaluation_brand_check.py IMAGES_DIR --manifest evaluation/real-v2.json \
         --out ../docs/evaluation/real-v2-brand-check.jsonl
 
-Runs the SHIPPED local analysis (prompt, second look) on each image against
-the manifest's policy, then scores image-level presence of the brand rule:
+Runs the SHIPPED local analysis (text recognition, prompt, second look, text
+evidence: the same steps as pipeline.py) on each image against the manifest's
+policy, then scores image-level presence of the brand rule:
 
   raw     any detection attributed to the rule (what reviewers saw before)
   issues  issues.build: an issue that is NOT set aside (allowed name read)
@@ -26,7 +27,9 @@ from pathlib import Path
 import analysis_provider
 import brand_policy
 import issues as issue_model
+import media_text
 import pipeline
+import text_evidence
 
 
 def wilson(k: int, n: int) -> list[float] | None:
@@ -76,12 +79,14 @@ def main() -> int:
         path = Path(args.images) / f"{image['id']}.jpg"
         data = path.read_bytes()
         t0 = time.perf_counter()
+        lines = media_text.recognize_text(data)
         outcome = provider.analyze(data, analysis_provider.FrameContext(
             video_id=f"eval-{image['id']}", attempt=1, frame_number=0, timestamp=0.0,
-            hint=image["id"], policy=policy))
+            hint=image["id"], policy=policy, screen_text=tuple(lines)))
         seconds = time.perf_counter() - t0
-        dets = [pipeline._detection_doc(d) for d in outcome.analysis.detections] if outcome.ok else []
-        frame = {"frame_number": 0, "timestamp": 0.0, "detections": dets}
+        dets = text_evidence.apply([pipeline._detection_doc(d) for d in outcome.analysis.detections],
+                                   lines, policy.text_rules) if outcome.ok else []
+        frame = {"frame_number": 0, "timestamp": 0.0, "detections": dets, "ocr_text": lines}
         built = issue_model.build([frame], summary_policy)
         brand = [d for d in dets if d.get("rule_id") == rule_id]
         row = {"id": image["id"], "label": image["label"], "failed": not outcome.ok,

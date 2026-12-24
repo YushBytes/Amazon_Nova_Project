@@ -118,9 +118,10 @@ def add_speech(clip: Path, words: str) -> Path:
 class Client:
     def __init__(self, brands: bool = True):
         self.c = httpx.Client(base_url=API, headers={"Origin": ORIGIN}, timeout=120)
-        self.call("POST", "/auth/signup", json={"email": f"eval-{uuid.uuid4().hex[:10]}@example.com",
-                                               "password": f"eval {uuid.uuid4().hex}", "display_name": "Evaluation"},
-                  csrf=True)
+        email = f"eval-{uuid.uuid4().hex[:10]}@example.com"
+        self.call("POST", "/auth/signup", csrf=True, json={
+            "email": email, "password": f"eval {uuid.uuid4().hex}", "display_name": "Evaluation",
+            **_localhost_cookies.invitation(API, email)})
         self.brands = brands
 
     def call(self, method, path, csrf=False, **kw):

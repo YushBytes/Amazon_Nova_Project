@@ -1,5 +1,9 @@
 # Product quality report (2026-12-24)
 
+> **Final build (ADR 0033), same day:** section 7 has the repeat runs after
+> the text probe, invitations and operations tools were added. Where it
+> differs from the sections above it, section 7 is current.
+
 - **Baseline:** `c41229a`. **Decisions:** [ADR 0032](../architecture/decisions/0032-evidence-first-issues-and-exact-corrections.md).
 - **Host:** one laptop (6-core Ryzen 5 5600H, 15 GB RAM, integrated Radeon GPU), `qwen3.5:4b@d8b0f5e9760c`, 38% CPU / 62% GPU.
 - **Spend:** $0. No AWS or Bedrock call.
@@ -126,8 +130,9 @@ recognition costs about 0.7 s per frame.
 | Vision model | 3.2 GB, 38% CPU / 62% GPU |
 
 API figures are slower than the 2026-12-22 run (p50 about 100 ms at 20
-clients). The owner's other project was running at the same time; the cause was
-not isolated. One worker analyses one video at a time; further uploads queue.
+clients). The owner's other project was running at the same time; the cause is
+measured in [CAPACITY.md](CAPACITY.md): the test client and Docker's path through
+Windows, not the app. One worker analyses one video at a time; further uploads queue.
 
 The model stays `qwen3.5:4b`; the smaller candidate failed its benchmark
 ([ADR 0031](../architecture/decisions/0031-model-benchmark-qwen3-vl-2b.md)).
@@ -148,7 +153,7 @@ The model stays `qwen3.5:4b`; the smaller candidate failed its benchmark
 | A rule read "Findings" when all of them had been set aside | `videos.test.tsx` |
 | Phase badges, endpoint paths, internal budgets and ids in the product | `navigation.test.tsx`, page review |
 
-## 6. Verification of this build
+## 6. Verification of the previous build (`eb4c2cb`)
 
 | Check | Result |
 | :-- | :-- |
@@ -166,3 +171,110 @@ The model stays `qwen3.5:4b`; the smaller candidate failed its benchmark
 
 Not checked: screen readers and Windows High Contrast by a person, Amazon Nova,
 any cloud infrastructure, more than one worker.
+
+## 7. Final build: brief text, repeats, photographs
+
+**The half-second miss.** Its cause was sampling: the claim was on screen from
+2.2 to 2.7 s and the model saw 2.0 and 3.0 s. Now, when a policy lists exact
+wording, text recognition alone also looks four times a second, and a moment
+with listed wording becomes an extra analysed frame ([ADR 0033](../architecture/decisions/0033-access-links-text-probe-and-operations.md)).
+This was chosen because of that miss, so the clip that showed it no longer
+counts as unseen evidence. The other nine were not looked at while building it.
+
+| Policy check, 12 events in 10 clips | Previous build | Final build |
+| :-- | --: | --: |
+| Event precision (95% CI) | 1.00 (0.74-1.00) | 1.00 (0.76-1.00) |
+| Event recall (95% CI) | 0.92 (0.65-0.99) | **1.00** (0.76-1.00) |
+| Event F1 | 0.96 | **1.00** |
+| Found / missed / false alarms | 11 / 1 / 0 | **12 / 0 / 0** |
+| Events in the nine clips that did not drive the change | 11 of 11 | 11 of 11 |
+| False-positive rate, 19 clean rule checks | 0% | 0% |
+| Mean time overlap / mean region IoU | 0.82 / 0.47 | 0.79 / 0.45 |
+| Frame precision / recall (31 positive frames) | 0.91 / 1.00 | 0.91 / 1.00 |
+| Model calls | 30 | 31 |
+
+A perfect score on 12 events means "at least about 0.76", not "never wrong".
+The half-second claim was reported at 2.25-2.50 s (true: 2.2-2.7 s), and the
+suggested correction runs from the last clean frame to the next, so it covers
+the whole appearance. The run took 1,151 s because an unrelated training job was
+using the laptop's processor and memory; it is not a speed figure
+([raw](../evaluation/adverts-v1-2026-12-24-text-probe.json)).
+
+Corrections in the same run: a mask that was deliberately too short failed; the
+suggested time passed; a blur on that corrected video also passed and kept the
+first correction. The failed one still had its item detected inside *and*
+outside the corrected time, but the advice mentioned only the region. It now
+names both, with a test.
+
+**The recorded demonstration (a further 12 s synthetic advert).** All three
+planted violations were found with the right times. The model also raised one
+false alarm, a clinical claim during a scene that shows none. It is marked
+"Needs your confirmation", and it is left in the recording.
+
+Correcting the rival can showed two things:
+
+| Attempt | Result |
+| :-- | :-- |
+| Blur | **Still visible.** The name was gone, but the model still recognised the red can |
+| Solid mask | No longer detected; the other issues remain |
+
+A failed blur now suggests a mask, and suggested regions have a wider margin,
+because the first one left a strip of the can uncovered.
+
+**The owner's advert, repeated on the final build.** The same three true
+issues, no false alarm. The first attempt at correcting the can failed for a
+wrong reason: on one covered frame the model wrote that a "NOVA" can "is not
+RIVALCOLA branding". The issue list already set such self-denials aside; the
+verdict did not. Both now use the same rule, a listed name read on the item
+always overrides it, and the denial stays in the evidence. On the rebuilt
+application the can (mask, 4-9 s) and then the claim (blur, 9-14 s, in the
+corrected video) both passed. Checked frame by frame: 432 of 432 frames
+present, 120 of 120 corrected in each window, nothing changed outside them, and
+the original file is byte-identical.
+
+Across both rounds 16 corrections were judged, and 15 verdicts were right. The
+wrong one is the false failure above, right on the rerun. No correction that
+had failed was ever reported as successful.
+
+**Photographs, repeated.** 42 licensed photographs, one rival brand, same
+scoring as before; 8 are ambiguous and not scored
+([raw](../evaluation/real-v2-brand-check-2026-12-24.jsonl)).
+
+| 34 scored photographs | Precision (95% CI) | Recall (95% CI) | F1 | False alarms | Misses |
+| :-- | :-- | :-- | --: | --: | --: |
+| Model alone | 0.72 (0.52-0.86) | 1.00 (0.82-1.00) | 0.84 | 7 | 0 |
+| Issues shown to the reviewer | **0.86** (0.65-0.95) | **1.00** (0.82-1.00) | **0.92** | 3 | 0 |
+
+Every photograph got the same verdict as in the previous run. Four false
+alarms are set aside because an allowed name was read. The three left have no
+readable name, so they say "needs confirmation". Mean 42 s a photograph, 95th
+percentile 71 s.
+
+**What these sets do and do not cover.** Covered: small and half-hidden
+names, movement, three scenes, permitted and unlisted brands, clean adverts,
+look-alike cans, and real photographs. Not covered: real advert footage, more
+than one rival brand on real pictures, crowded or fast-cut edits, and
+languages other than English. No representative real video with a licence that
+allows this was available. A logo without readable text that is visible for
+less than a second can still be missed. The model does not inspect every frame.
+
+## 8. Verification of the final build
+
+| Check | Result |
+| :-- | :-- |
+| Backend, real MongoDB and FFmpeg required | 1,909 passed, 0 skipped |
+| Real local models: vision and planner | 6 passed |
+| Real image generation | **2 skipped**: it needs about 4 GB of free memory and 1.7 GB was free. They passed on `eb4c2cb`, and that code has not changed |
+| Frontend unit tests; lint, format, types, build | 306 passed; clean |
+| Browser, mocked API | 58 passed, 2 device-specific skips |
+| Browser, real backend, scripted model | 40 passed |
+| Browser, real models | The recorded demonstration, from upload to report |
+| Every page at four screen sizes | 64 visits, no error |
+| Accessibility (axe, WCAG 2.2 A/AA), 15 pages at 3 widths | No violation. The timeline finding on phones is fixed |
+| API security probe / demo proxy probe, production mode | 52/52 / 28/28 |
+| Worker killed mid-analysis, then a full restart | Recovered on attempt 2; all data intact |
+| Backup restored into new volumes, then started | Same sign-in, same issues, videos identical |
+| Dependencies | JavaScript: 0 advisories. Python: 1, Pillow CVE-2026-137940, no fix published and the affected module is not used ([assessment](../security/DEPENDENCY_SECURITY.md)) |
+
+Not checked: screen readers and Windows High Contrast by a person, Amazon Nova,
+any cloud infrastructure, a real tunnel, more than one worker.
