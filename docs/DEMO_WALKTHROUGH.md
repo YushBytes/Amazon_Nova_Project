@@ -1,48 +1,40 @@
-# Demonstration walkthrough (about 6 minutes)
+# The two-minute demonstration
 
-A script for a recorded demo of the local, zero-cost deployment. Every step
-was performed on the development host, and the screenshots in
-`docs/screenshots/final-review/` come from it.
+The recording is `site/media/walkthrough.mp4`, with captions in
+`walkthrough.vtt` and a poster image beside it. It is one continuous session of
+the real application on the isolated demo stack, recorded by a script that
+clicks what a person would click. Nothing is mocked. The advert is synthetic
+and its brands are invented. There is no sound. Waiting is cut, and a "Time
+cut" card states how long each wait really took.
 
-**Setup** (once): follow LOCAL_DEPLOYMENT.md §2, then open
-<http://localhost:3000>.
+## Script
 
-1. **Landing (20 s).** The page states what is built and the evidence for
-   each part. Mention: local AI by default, Amazon Nova optional, and no
-   claim of live AWS verification.
-2. **Sign up and create a project (30 s).** Sessions are server-side, with
-   CSRF protection and a private workspace.
-3. **Brand policy (45 s).** Create "No Northwind Cola" and "No weapons", then
-   publish v1 and pin it to the project. Rules are versioned, and results
-   record the exact version.
-4. **Guidelines (45 s).** Upload a guideline PDF. Search "rival beverage
-   brands visible" and show that it ranks the right page with no shared
-   words (hybrid retrieval, local embeddings).
-5. **Upload and analyse (90 s, cut in the edit).** Upload a short clip. Show
-   the named stages and the frame counter.
-6. **Video workspace (60 s).**
-   - Details: "Analysed by: Local model · qwen3.5:4b@…" and "No per-call
-     charge".
-   - Findings with whole-object boxes on the frame, each citing a rule and
-     the guideline page.
-   - OCR lines on the timeline; click one to seek.
-   - The playback-copy note for a format browsers cannot play.
-7. **Review workflow (45 s).**
-   - Start a review. Each step is badged "Chosen by the local model" with
-     its reason.
-   - Approve "Propose remediations" (the model never approves).
-8. **Correction (60 s).**
-   - Choose blur and "Follow the object", then save. Tracking shows the span
-     it held, and where it would stop at a cut.
-   - Approve that exact version, then build.
-   - The corrected video is re-analysed. Point out "target resolved" versus
-     "other findings", and that verified is not "compliant".
-9. **Report and evaluation (30 s).** Show the immutable report snapshot.
-   Then show the evaluation page and ADR 0024's numbers, including the
-   brand-confusion weakness.
+| Part | On screen | What it says |
+| :-- | :-- | :-- |
+| Title | Card | What the product does, and that waiting is cut |
+| Rules | The brand policy | No rival branding, no clinical claims, a notice that must appear |
+| Upload | A 12-second advert | It is synthetic |
+| Assisted review | A plan and an approval | Nothing that spends time or creates something runs unapproved |
+| *Time cut* | Card | The real duration of the analysis |
+| Results | Issues, the marked region, the timeline | Time range, rule, certainty and evidence for each |
+| Correction | Method, preview, approval | A person approves that exact version |
+| *Time cut* | Card | The real duration of rendering and the second analysis |
+| Check | The verdict and the new video | The actual result, whatever it was |
+| Report | Summary and open issues | It assists a reviewer; it does not certify |
 
-**Say plainly in the demo:**
+## Record it again
 
-- Accuracy figures come from small evaluation sets.
-- Image generation is not yet verified.
-- AWS mode has not been run against live services.
+```powershell
+python scripts/demo_session.py local
+python scripts/demo_advert.py demo.json
+cd frontend; node scripts/record-walkthrough.mjs ../demo.json ../recording
+```
+
+It takes about ten minutes, most of it the model. Delete `demo.json`
+afterwards; it holds the throwaway account.
+
+## Showing it live
+
+Say these plainly: the accuracy figures come from small sets; it is slow on a
+laptop; corrections conceal rather than repaint; and Amazon Nova has never
+been run live. For questions, see [PORTFOLIO_NOTES.md](PORTFOLIO_NOTES.md).

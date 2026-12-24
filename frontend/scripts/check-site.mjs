@@ -8,6 +8,20 @@ import { chromium } from "playwright";
 const [base, out] = process.argv.slice(2);
 const browser = await chromium.launch({ channel: "msedge" });
 const problems = [];
+// Links: every #anchor exists, and local paths are relative, so the page also
+// works under a project path such as /Amazon_Nova_Project/.
+const html = await (await fetch(base + "/")).text();
+const ids = new Set([...html.matchAll(/\sid="([^"]+)"/g)].map((m) => m[1]));
+for (const [, link] of html.matchAll(/(?:href|src|poster)="([^"]+)"/g)) {
+  if (link.startsWith("#")) {
+    if (!ids.has(link.slice(1))) problems.push(`no target for ${link}`);
+  } else if (link.startsWith("/")) problems.push(`absolute path breaks on Pages: ${link}`);
+  else if (!link.startsWith("http")) {
+    const r = await fetch(`${base}/${link}`, { method: "HEAD" });
+    if (!r.ok) problems.push(`HTTP ${r.status} ${link}`);
+  }
+}
+if (html.includes("@@")) problems.push("unfilled placeholder");
 for (const [name, viewport, extra] of [
   ["desktop", { width: 1440, height: 900 }, {}],
   ["mobile", { width: 390, height: 844 }, { deviceScaleFactor: 2 }],
@@ -55,7 +69,9 @@ for (const [name, viewport, extra] of [
     await page.evaluate(() => (document.documentElement.style.fontSize = "200%"));
     const z = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
     if (z > 1) problems.push(`zoom200 horizontal overflow ${z}px`);
-    const playable = await page.locator("video").evaluate((v) => v.canPlayType("video/webm"));
+    const playable = await page
+      .locator("video")
+      .evaluate((v) => v.canPlayType("video/mp4") && v.textTracks.length);
     if (!playable) problems.push("walkthrough video not playable");
   }
   await ctx.close();
