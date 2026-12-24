@@ -163,7 +163,7 @@ class RuleCheckView(BaseModel):
     kind: Literal["prohibited_visual", "required_visual", "media", "audio_content"]
     # Never "compliant": see brand_policy.evaluate for what each one claims.
     status: Literal["findings", "no_findings", "observed", "not_observed",
-                    "passed", "failed", "not_checked"]
+                    "passed", "failed", "not_checked", "incomplete"]
     detail: str
     # Visual rules with listed text (ADR 0030): what decided the outcome.
     checked_by: Literal["recognised_text", "model"] | None = None
@@ -379,6 +379,14 @@ class IssueCorrectionView(BaseModel):
     is_compliance_claim: bool
 
 
+class SuggestedCorrectionView(BaseModel):
+    """Region and time covering every sighting; the owner reviews and edits it."""
+    bounding_box: list[float]
+    start_seconds: float
+    end_seconds: float
+    motion: Literal["static", "tracked"]
+
+
 class IssueView(BaseModel):
     """One reviewable issue (ADR 0030): consolidated findings or a rule outcome.
 
@@ -395,8 +403,15 @@ class IssueView(BaseModel):
     end: float | None = None
     time_label: str
     severity: Literal["high", "medium", "low"] | None = None
+    # "rule": the brand owner's own level. "model": only a suggestion.
+    severity_source: Literal["rule", "model"] = "rule"
+    where: str | None = None
+    seen_in: str | None = None
     observed: str
+    # Whose words `observed` are.
+    observed_by: Literal["model", "text_recognition", "check"] = "check"
     why_it_matters: str
+    suggested_correction: SuggestedCorrectionView | None = None
     certainty: Literal["text_confirmed", "close_up_confirmed", "text_not_found",
                        "needs_confirmation", "allowed_name_read", "measured", "transcript"]
     certainty_basis: str
@@ -985,7 +1000,8 @@ async def list_issues(video_id: str, user: dict = Depends(get_current_user)):
     except PyMongoError:
         logger.exception("Issues read failed")
         raise _unavailable()
-    built = issue_model.build(rows, (record.get("published") or {}).get("policy"))
+    published_result = record.get("published") or {}
+    built = issue_model.build(rows, published_result.get("policy"), published_result)
     latest: dict[tuple[int, int], dict] = {}
     for rec in corrections:  # newest first
         key = (rec.get("frame_number"), rec.get("detection_index"))

@@ -166,6 +166,9 @@ class Detection(BaseModel):
     # {"matches": bool, "read": str}. Only "read" is ever shown (the yes/no
     # judgment measured unreliable); it never removes or re-scores a finding.
     second_look: dict | None = None
+    # The brand name the model says is legible on the item (baseline-v2). Its
+    # claim, checked against recognised text before anything relies on it.
+    observed_name: str | None = None
 
     @field_validator("category", "description", mode="before")
     @classmethod
@@ -207,6 +210,8 @@ class Detection(BaseModel):
             risk_level=raw.get("risk_level"),
             confidence=_parse_confidence(raw.get("confidence")),
             bounding_box=box.as_list() if box else None,
+            observed_name=(str(raw["name"]).strip()[:80] or None
+                           if isinstance(raw.get("name"), str) else None),
         )
 
 

@@ -362,8 +362,11 @@ def extract_frames(
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
     # Scale down to fit edge x edge, never up; even dimensions for the encoder.
+    # round=up: sample n is the picture on screen AT n/fps. FFmpeg's default
+    # (nearest) returned the frame ~0.46 s LATER than its label, so evidence,
+    # correction windows and verification disagreed with the video.
     vf = (
-        f"fps={fps},"
+        f"fps={fps}:round=up,"
         f"scale=w='min({edge},iw)':h='min({edge},ih)':"
         f"force_original_aspect_ratio=decrease:force_divisible_by=2"
     )
@@ -395,6 +398,8 @@ def extract_frames(
 
     frames = []
     for number, file in enumerate(files):
+        if number and number / fps >= duration_seconds:
+            break  # FFmpeg may repeat the last picture once at end of stream
         width, height = _jpeg_size(file)
         frames.append(
             ExtractedFrame(
@@ -453,6 +458,23 @@ def scene_frames(path, out: Path, *, threshold: float, edge: int, limit: int, ti
         result.append(ExtractedFrame(frame_number=-1, timestamp=round(ts, 3), path=str(file),
                                      width=width, height=height, reason="scene"))
     return result
+
+
+def scene_cuts(path, *, timeout: float, should_stop=None, threshold: float = 0.3) -> list[float]:
+    """Times of hard cuts, from every decoded frame at thumbnail size.
+
+    They bound how long something seen in one sample stayed on screen: it did
+    not outlive its shot. Supplementary: [] when it cannot be measured.
+    """
+    import tempfile
+
+    with tempfile.TemporaryDirectory() as tmp:
+        log = Path(tmp) / "cuts.log"
+        command = ["ffmpeg", "-nostdin", "-hide_banner", "-v", "info", "-i", str(path), "-an",
+                   "-vf", f"scale=160:-2,select='gt(scene,{threshold})',showinfo", "-f", "null", "-"]
+        _run_supervised(command, timeout=timeout, should_stop=should_stop, stderr_path=log)
+        text = log.read_text(errors="replace") if log.exists() else ""
+    return [round(float(t), 3) for t in _PTS.findall(text)][:500]
 
 
 def merge_samples(fixed: list[ExtractedFrame], scenes: list[ExtractedFrame], *,

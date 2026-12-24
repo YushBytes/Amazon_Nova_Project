@@ -68,7 +68,7 @@ MONITOR_INTERVAL_SECONDS = 2.0
 
 # Bumped when extraction or preprocessing changes what a frame IS, so frames
 # produced by different code are never treated as reusable for each other.
-EXTRACTOR_VERSION = "ffmpeg-fps-scale-v1"
+EXTRACTOR_VERSION = "ffmpeg-fps-up-scale-v2"
 JPEG_QUALITY = 3
 
 
@@ -138,6 +138,17 @@ async def project_is_active(project_id: str | None, owner: str) -> bool:
 _PROJECT_PIN = object()
 
 
+async def project_brand_names(project_id: str | None, owner: str | None) -> list[str]:
+    """The advertiser's own names, captured when analysis is queued (ADR 0032)."""
+    if not project_id:
+        return []
+    from db import get_database
+
+    database = await get_database()
+    project = await database["projects"].find_one({"project_id": project_id, "owner": owner})
+    return list((project or {}).get("brand_names") or [])
+
+
 async def project_policy_pin(project_id: str | None, owner: str | None) -> dict | None:
     """The policy version the project pins, captured when analysis is queued.
 
@@ -157,7 +168,8 @@ async def project_policy_pin(project_id: str | None, owner: str | None) -> dict 
     return {"policy_id": pin["policy_id"], "version": int(pin["version"])}
 
 
-async def submit(video_id: str, *, allow_retry: bool = True, enforce_quota: bool = True, policy_pin=_PROJECT_PIN) -> dict:
+async def submit(video_id: str, *, allow_retry: bool = True, enforce_quota: bool = True, policy_pin=_PROJECT_PIN,
+                 brand_names=_PROJECT_PIN) -> dict:
     """Move a job to QUEUED so a worker may pick it up.
 
     * refuses an incomplete upload, an archived project, an active job and an
@@ -196,6 +208,8 @@ async def submit(video_id: str, *, allow_retry: bool = True, enforce_quota: bool
         raise ProjectArchived("This project is archived. Restore it to analyse its videos.")
     pin = (policy_pin if policy_pin is not _PROJECT_PIN
            else await project_policy_pin(record.get("project_id"), owner))
+    names = (brand_names if brand_names is not _PROJECT_PIN
+             else await project_brand_names(record.get("project_id"), owner))
     token = None
     if enforce_quota:
         try:
@@ -217,7 +231,7 @@ async def submit(video_id: str, *, allow_retry: bool = True, enforce_quota: bool
         # while we were getting here (job_slots module docstring).
         return await video_repo.transition(
             video_id, JobState.QUEUED, expected=state,
-            fields={"policy_pin": pin, **({"slot_token": token} if token else {})},
+            fields={"policy_pin": pin, "brand_names": names, **({"slot_token": token} if token else {})},
             extra_condition={"slot_revoked": {"$ne": token}} if token else None,
         )
     except InvalidTransition as exc:
@@ -265,7 +279,7 @@ def frame_fingerprint(*, record: dict, source_sha256: str, frame_sha256: str,
                       frame_number: int, timestamp: float, provider,
                       prompt_version: str | None = None,
                       policy_version: str | None = None,
-                      sample_reason: str = "fixed") -> str:
+                      sample_reason: str = "fixed", brand_names=()) -> str:
     """The complete input identity of one frame's analysis.
 
     Two results are interchangeable only if every material input matches:
@@ -279,6 +293,7 @@ def frame_fingerprint(*, record: dict, source_sha256: str, frame_sha256: str,
     import detections
     import media_text
     import prompts
+    import text_evidence
 
     identity = {
         "source_etag": record.get("s3_etag"),
@@ -310,6 +325,8 @@ def frame_fingerprint(*, record: dict, source_sha256: str, frame_sha256: str,
         # ADR 0020: a reused frame carries its recognised text, so the engine
         # (or its absence) is part of what the result describes.
         "ocr": media_text.OCR_ENGINE_ID if media_text.ocr_enabled() else None,
+        "text_evidence": text_evidence.VERSION,
+        "brand_names": list(brand_names),
     }
     return hashlib.sha256(json.dumps(identity, sort_keys=True).encode()).hexdigest()
 
@@ -450,6 +467,7 @@ async def _run_claimed(record, claim_id, monitor, provider, work_dir: Path) -> d
     import brand_policy
     import prompts
 
+    brand_names = tuple(record.get("brand_names") or ())
     policy = None
     pin = record.get("policy_pin")
     if pin:
@@ -461,7 +479,7 @@ async def _run_claimed(record, claim_id, monitor, provider, work_dir: Path) -> d
                             "The brand policy version this analysis was started with "
                             "could not be loaded.", stage="policy")
             return failed
-        policy = brand_policy.compile_version(version_doc)
+        policy = brand_policy.compile_version(version_doc, brand_names)
     prompt_version = brand_policy.TEMPLATE_VERSION if policy else prompts.PROMPT_VERSION
     policy_version = policy.ref if policy else prompts.POLICY_VERSION
 
@@ -517,6 +535,16 @@ async def _run_claimed(record, claim_id, monitor, provider, work_dir: Path) -> d
         await _terminal(record, claim_id, JobState.FAILED, str(exc), stage="extraction")
         return failed
 
+    cuts: list[float] | None = None
+    try:
+        cuts = await asyncio.to_thread(
+            extractor.scene_cuts, fetched.path, should_stop=monitor.stop.is_set,
+            timeout=max(60.0, media.duration_seconds * 2))
+    except extractor.ExtractionStopped:
+        return await _stopped(record, claim_id, monitor) or failed
+    except extractor.ExtractionError:
+        logger.warning("Scene cuts could not be measured for %s", video_id)
+
     # --- store frames and register them for this attempt ----------------
     import aws_resources
     import config
@@ -541,6 +569,7 @@ async def _run_claimed(record, claim_id, monitor, provider, work_dir: Path) -> d
                     frame_number=frame.frame_number, timestamp=frame.timestamp,
                     provider=provider, prompt_version=prompt_version,
                     policy_version=policy_version, sample_reason=frame.reason,
+                    brand_names=brand_names,
                 ),
                 sample_reason=frame.reason,
             )
@@ -573,14 +602,15 @@ async def _run_claimed(record, claim_id, monitor, provider, work_dir: Path) -> d
     # --- analyse ------------------------------------------------------------
     import analysis_provider
     import detections
+    import text_evidence
 
     semaphore = asyncio.Semaphore(config.load_analysis_frame_concurrency())
-    # ADR 0028: byte-identical frames (frozen end cards, static shots) are
-    # analysed once per job. Greedy decoding makes the result identical, so
-    # this is exact reuse, not an approximation. Not for the scripted test
-    # provider, whose output depends on the frame number, not the pixels.
-    identical: dict[str, asyncio.Future] = {}
-    dedupe = provider.name != "fixture"
+    # ADR 0028/0032: a frame that shows the same picture as an earlier one is
+    # analysed once. Not for the scripted test provider, whose output depends
+    # on the frame number, not the pixels.
+    same_as = (await asyncio.to_thread(frame_repeats, frame_bytes)
+               if provider.name != "fixture" else {})
+    results = {n: asyncio.get_running_loop().create_future() for n in frame_bytes}
     failure_codes: dict[str, int] = {}
     tally = {"audited": 0, "failed": 0, "reused": 0, "retryable_failures": 0,
              "input_tokens": 0, "output_tokens": 0, "calls": 0, "calls_without_usage": 0,
@@ -589,112 +619,111 @@ async def _run_claimed(record, claim_id, monitor, provider, work_dir: Path) -> d
 
     async def analyse(row: dict) -> None:
         async with semaphore:
-            if monitor.stop.is_set():
-                return
             number = int(row["frame_number"])
-            reused = await frame_store.find_reusable(
-                video_id, row["fingerprint"], attempt,
-                after_attempt=int(record.get("published_attempt") or 0),
+            fields = None
+            try:
+                if not monitor.stop.is_set():
+                    fields = await _analyse_frame(row, number)
+            finally:
+                # Whatever happened, a frame waiting on this one must go on.
+                if number in results and not results[number].done():
+                    results[number].set_result(fields)
+
+    async def _analyse_frame(row: dict, number: int) -> dict:
+        outcome = None
+        reused = await frame_store.find_reusable(
+            video_id, row["fingerprint"], attempt,
+            after_attempt=int(record.get("published_attempt") or 0),
+        )
+        if reused is not None:
+            fields = {k: reused.get(k) for k in (
+                "status", "detections", "scene_description", "recommendation",
+                "discarded_entries", "stop_reason", "provider", "model_id",
+                "prompt_version", "schema_version", "policy_version",
+                "required_observed", "ocr_status", "ocr_text", "ocr_engine",
+                "duplicate_of_frame", "duplicate_kind")}
+            fields.update(reused_from_attempt=int(reused["attempt"]), usage=None,
+                          provider_calls=0)
+        else:
+            data = frame_bytes.get(number)
+            if data is None:
+                data = await asyncio.to_thread(_get_frame, row["s3_bucket"], row["s3_key"])
+            fields = await _repeat_of_earlier(number, data)
+        if fields is None:
+            text_fields = await _read_text(data, video_id, number)
+            context = analysis_provider.FrameContext(
+                video_id=video_id, attempt=attempt, frame_number=number,
+                timestamp=float(row.get("timestamp") or 0),
+                hint=str(record.get("original_filename") or ""),
+                policy=policy, brand_names=brand_names,
+                screen_text=tuple(text_fields["ocr_text"]),
             )
-            if reused is not None:
-                fields = {k: reused.get(k) for k in (
-                    "status", "detections", "scene_description", "recommendation",
-                    "discarded_entries", "stop_reason", "provider", "model_id",
-                    "prompt_version", "schema_version", "policy_version",
-                    "required_observed", "ocr_status", "ocr_text", "ocr_engine")}
-                fields.update(reused_from_attempt=int(reused["attempt"]), usage=None,
-                              provider_calls=0)
-                written = await frame_store.record_result(video_id, attempt, number, fields)
-                if written:
-                    async with progress_lock:
-                        tally["audited"] += 1
-                        tally["reused"] += 1
-                        tally["detections"] += len(fields.get("detections") or [])
-            else:
-                context = analysis_provider.FrameContext(
-                    video_id=video_id, attempt=attempt, frame_number=number,
-                    timestamp=float(row.get("timestamp") or 0),
-                    hint=str(record.get("original_filename") or ""),
-                    policy=policy,
-                )
-                data = frame_bytes.get(number)
-                if data is None:
-                    data = await asyncio.to_thread(_get_frame, row["s3_bucket"], row["s3_key"])
-                pixels = hashlib.sha256(data).hexdigest()
-                first = identical.get(pixels) if dedupe else None
-                if first is not None:
-                    source_number, source_fields = await first
-                    if source_fields is not None and source_fields["status"] == frame_store.STATUS_AUDITED:
-                        fields = {**source_fields, "usage": None, "provider_calls": 0,
-                                  "duplicate_of_frame": source_number}
-                        written = await frame_store.record_result(video_id, attempt, number, fields)
-                        if written:
-                            async with progress_lock:
-                                tally["audited"] += 1
-                                tally["reused"] += 1
-                                tally["detections"] += len(fields.get("detections") or [])
-                        async with progress_lock:
-                            await video_repo.record_progress(
-                                video_id, claim_id=claim_id, frames_audited=tally["audited"],
-                                frames_failed=tally["failed"], frames_reused=tally["reused"])
-                        return
-                mine = None
-                if dedupe and pixels not in identical:
-                    mine = asyncio.get_running_loop().create_future()
-                    identical[pixels] = mine
-                try:
-                    outcome = await asyncio.to_thread(provider.analyze, data, context)
-                except BaseException:
-                    if mine is not None and not mine.done():
-                        mine.set_result((number, None))
-                    raise
-                text_fields = await _read_text(data, video_id, number)
-                analysis = outcome.analysis
-                fields = {
-                    "status": frame_store.STATUS_AUDITED if outcome.ok else frame_store.STATUS_FAILED,
-                    "detections": [_detection_doc(d) for d in analysis.detections] if outcome.ok else [],
-                    "scene_description": analysis.scene_description if outcome.ok else "",
-                    "recommendation": analysis.recommendation if outcome.ok else "",
-                    "required_observed": analysis.required_observed if outcome.ok else [],
-                    "discarded_entries": analysis.discarded_entries,
-                    "failure_code": None if outcome.ok else (outcome.failure_code or analysis.error),
-                    "stop_reason": outcome.stop_reason,
-                    "usage": outcome.usage(),
-                    "provider_calls": outcome.calls,
-                    "provider": outcome.provider,
-                    "model_id": outcome.model_id,
-                    "prompt_version": prompt_version,
-                    "policy_version": policy_version,
-                    "schema_version": detections.SCHEMA_VERSION,
-                    "reused_from_attempt": None,
-                    **text_fields,
-                }
-                if mine is not None and not mine.done():
-                    mine.set_result((number, fields))
-                written = await frame_store.record_result(video_id, attempt, number, fields)
-                async with progress_lock:
-                    tally["calls"] += outcome.calls
-                    tally["calls_without_usage"] += outcome.calls_without_usage
-                    if outcome.usage() is not None:
-                        tally["usage_reported"] = True
-                        tally["input_tokens"] += outcome.input_tokens or 0
-                        tally["output_tokens"] += outcome.output_tokens or 0
-                    if written:
-                        if outcome.ok:
-                            tally["audited"] += 1
-                            tally["detections"] += len(fields["detections"])
-                        else:
-                            tally["failed"] += 1
-                            code = outcome.failure_code or "UNKNOWN"
-                            failure_codes[code] = failure_codes.get(code, 0) + 1
-                            if outcome.retryable:
-                                tally["retryable_failures"] += 1
-            async with progress_lock:
-                await video_repo.record_progress(
-                    video_id, claim_id=claim_id,
-                    frames_audited=tally["audited"], frames_failed=tally["failed"],
-                    frames_reused=tally["reused"],
-                )
+            outcome = await asyncio.to_thread(provider.analyze, data, context)
+            analysis = outcome.analysis
+            fields = {
+                "status": frame_store.STATUS_AUDITED if outcome.ok else frame_store.STATUS_FAILED,
+                "detections": text_evidence.apply(
+                    [_detection_doc(d) for d in analysis.detections], text_fields["ocr_text"],
+                    policy.text_rules if policy is not None else ()) if outcome.ok else [],
+                "scene_description": analysis.scene_description if outcome.ok else "",
+                "recommendation": analysis.recommendation if outcome.ok else "",
+                "required_observed": analysis.required_observed if outcome.ok else [],
+                "discarded_entries": analysis.discarded_entries,
+                "failure_code": None if outcome.ok else (outcome.failure_code or analysis.error),
+                "stop_reason": outcome.stop_reason,
+                "usage": outcome.usage(),
+                "provider_calls": outcome.calls,
+                "provider": outcome.provider,
+                "model_id": outcome.model_id,
+                "prompt_version": prompt_version,
+                "policy_version": policy_version,
+                "schema_version": detections.SCHEMA_VERSION,
+                "reused_from_attempt": None,
+                **text_fields,
+            }
+        written = await frame_store.record_result(video_id, attempt, number, fields)
+        async with progress_lock:
+            if outcome is not None:
+                tally["calls"] += outcome.calls
+                tally["calls_without_usage"] += outcome.calls_without_usage
+                if outcome.usage() is not None:
+                    tally["usage_reported"] = True
+                    tally["input_tokens"] += outcome.input_tokens or 0
+                    tally["output_tokens"] += outcome.output_tokens or 0
+            if written:
+                if outcome is None or outcome.ok:
+                    tally["audited"] += 1
+                    tally["reused"] += outcome is None
+                    tally["detections"] += len(fields.get("detections") or [])
+                else:
+                    tally["failed"] += 1
+                    code = outcome.failure_code or "UNKNOWN"
+                    failure_codes[code] = failure_codes.get(code, 0) + 1
+                    if outcome.retryable:
+                        tally["retryable_failures"] += 1
+            await video_repo.record_progress(
+                video_id, claim_id=claim_id,
+                frames_audited=tally["audited"], frames_failed=tally["failed"],
+                frames_reused=tally["reused"],
+            )
+        return fields
+
+    async def _repeat_of_earlier(number: int, data: bytes) -> dict | None:
+        """The earlier frame's result when this one shows the same picture:
+        byte-identical, or visually unchanged AND carrying the same text."""
+        if number not in same_as:
+            return None
+        earlier, kind = same_as[number]
+        source = await results[earlier]
+        if not source or source.get("status") != frame_store.STATUS_AUDITED:
+            return None
+        if kind == "near_identical":
+            text = await _read_text(data, video_id, number)
+            if (text["ocr_status"] != "read" or source.get("ocr_status") != "read"
+                    or _lines(text) != _lines(source)):
+                return None
+        return {**source, "usage": None, "provider_calls": 0,
+                "duplicate_of_frame": earlier, "duplicate_kind": kind}
 
     pending = [r for r in await frame_store.attempt_frames(video_id, attempt)
                if r.get("status") == frame_store.STATUS_PENDING]
@@ -760,7 +789,11 @@ async def _run_claimed(record, claim_id, monitor, provider, work_dir: Path) -> d
                                             "phrases", "phrase_mode", "allowed_phrases")}
                       for r in version_doc["rules"]],
             "rule_checks": brand_policy.evaluate(version_doc["rules"], media.as_fields(), rows,
-                                                 transcript, on_screen_text),
+                                                 transcript, on_screen_text,
+                                                 incomplete=(
+                                                     "The end of the video was not examined: it has "
+                                                     "more frames than one analysis covers."
+                                                     if truncated else None)),
         }
         await _attach_guidance(policy_summary, owner, record.get("project_id"))
 
@@ -794,7 +827,8 @@ async def _run_claimed(record, claim_id, monitor, provider, work_dir: Path) -> d
                     "detections": tally["detections"],
                     "usage": usage_fields["usage"],
                     "policy": policy_summary,
-                    "sampling": {"profile": config.load_sampling_profile(),
+                    "brand_names": list(brand_names),
+                    "sampling": {"scene_cuts": cuts, "profile": config.load_sampling_profile(),
                                  **extractor.coverage(frames, media.duration_seconds),
                                  "samples": [{"timestamp": f.timestamp, "reason": f.reason}
                                              for f in frames]},
@@ -1011,7 +1045,52 @@ def _detection_doc(detection) -> dict:
         doc["rule_id"] = detection.rule_id
     if detection.second_look is not None:
         doc["second_look"] = dict(detection.second_look)
+    if detection.observed_name:
+        doc["observed_name"] = detection.observed_name
     return doc
+
+
+# Two frames show "the same picture" when no 8x8 block differs by more than
+# this many grey levels on average. Measured on a real advert: a held end card
+# re-encoded by H.264 stays at or below 18; the smallest real change (one
+# small moving element) reached 67. Identical recognised text is also needed.
+NEAR_IDENTICAL_BLOCK_DIFF = 20.0
+
+
+def frame_repeats(frames: dict[int, bytes]) -> dict[int, tuple[int, str]]:
+    """frame -> (earlier frame showing the same picture, "identical" | "near_identical").
+
+    A near-identical frame is compared with the frame that was ANALYSED, not
+    with its neighbour, so slow change cannot accumulate unnoticed."""
+    import cv2
+    import numpy as np
+
+    out: dict[int, tuple[int, str]] = {}
+    by_hash: dict[str, int] = {}
+    kept, kept_grey = None, None
+    for number in sorted(frames):
+        digest = hashlib.sha256(frames[number]).hexdigest()
+        if digest in by_hash:
+            out[number] = (by_hash[digest], "identical")
+            continue
+        by_hash[digest] = number
+        grey = cv2.imdecode(np.frombuffer(frames[number], np.uint8), cv2.IMREAD_GRAYSCALE)
+        if grey is not None and kept_grey is not None and grey.shape == kept_grey.shape:
+            diff = cv2.absdiff(grey, kept_grey).astype(np.float32)
+            h, w = diff.shape
+            blocks = cv2.resize(diff, (max(1, w // 8), max(1, h // 8)), interpolation=cv2.INTER_AREA)
+            if float(blocks.max()) <= NEAR_IDENTICAL_BLOCK_DIFF:
+                out[number] = (kept, "near_identical")
+                continue
+        kept, kept_grey = number, grey
+    return out
+
+
+def _lines(text_fields: dict) -> list[str]:
+    import media_text
+
+    return sorted(" ".join(media_text.normalize_words(x["text"]))
+                  for x in text_fields.get("ocr_text") or [])
 
 
 def _put_frame(bucket: str, key: str, data: bytes) -> None:

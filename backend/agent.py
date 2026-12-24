@@ -165,6 +165,7 @@ async def _video(run: dict) -> dict:
 
 async def _findings(run: dict, record: dict) -> list[dict]:
     import frame_store
+    import issues
 
     attempt = record.get("published_attempt")
     if attempt is None:
@@ -177,6 +178,20 @@ async def _findings(run: dict, record: dict) -> list[dict]:
         for index, det in enumerate(row.get("detections") or []):
             out.append({"frame_number": int(row["frame_number"]), "detection_index": index,
                         "timestamp": float(row.get("timestamp") or 0), **det})
+    # Each finding takes its issue's one severity (the brand rule's, if any),
+    # and one finding per issue leads. A name the owner allows never leads.
+    published = record.get("published") or {}
+    built = issues.build(rows, published.get("policy"), published)
+    level, leads = {}, set()
+    for issue in built["issues"]:
+        for f in issue["findings"]:
+            level[(f["frame_number"], f["detection_index"])] = issue["severity"]
+        if issue["findings"]:
+            leads.add((issue["evidence"]["frame_number"], issue["evidence"]["detection_index"]))
+    for f in out:
+        key = (f["frame_number"], f["detection_index"])
+        f["risk_level"] = level.get(key, f.get("risk_level"))
+        f["lead"] = key in leads
     return out
 
 
@@ -261,8 +276,10 @@ SEVERITY_RANK = {"high": 3, "medium": 2, "low": 1}
 
 
 def _selected(findings: list[dict], args: ProposeArgs) -> list[dict]:
+    """One target per ISSUE (its clearest finding), never one per frame."""
     floor = SEVERITY_RANK[args.min_severity]
-    chosen = [f for f in findings if SEVERITY_RANK.get(f.get("risk_level") or "", 0) >= floor]
+    chosen = [f for f in findings if f.get("lead", True)
+              and SEVERITY_RANK.get(f.get("risk_level") or "", 0) >= floor]
     return chosen[: args.max_proposals]
 
 
@@ -303,7 +320,7 @@ async def tool_plan_verification(run, args) -> dict:
     return {
         "rules_to_recheck": checks,
         "steps": [
-            "Approve a proposal and attach a replacement image (Remediation).",
+            "Choose how to correct each approved proposal: blur, mask or a replacement image.",
             "Build the corrected video; the original is never modified.",
             "The corrected video is analysed in its own right; only that result can verify it.",
         ],
@@ -349,7 +366,7 @@ def describe_action(step: dict, preview: dict | None = None) -> str:
         floor = (step.get("args") or {}).get("min_severity", "high")
         which = "medium- or high-severity" if floor == "medium" else "high-severity"
         return (f"Create up to {n if n is not None else MAX_PROPOSALS} remediation proposal(s) for "
-                f"{which} findings. Proposals are records for review; the video is not changed.")
+                f"{which} issues. Proposals are records for review; the video is not changed.")
     return TOOLS[step["tool"]]["label"]
 
 

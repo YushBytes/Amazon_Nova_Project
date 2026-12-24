@@ -372,6 +372,8 @@ class CompiledPolicy(BaseModel):
     rule_text: dict[str, str] = {}
     required: frozenset[str]
     model_rule_count: int
+    # Rules checked against recognised text, as text_evidence reads them.
+    text_rules: tuple[dict, ...] = ()
 
     @property
     def ref(self) -> str:
@@ -379,7 +381,10 @@ class CompiledPolicy(BaseModel):
         return f"{self.policy_id}@v{self.version}#{self.content_sha256[:16]}"
 
 
-def compile_version(version_doc: dict) -> CompiledPolicy:
+def compile_version(version_doc: dict, brand_names=()) -> CompiledPolicy:
+    """`brand_names` (the advertiser's own) are allowed under every rule. They
+    act on what is READ, not on the prompt: adding them to it made the local
+    model's boxes measurably worse."""
     rules = _rules(version_doc["rules"])
     return CompiledPolicy(
         policy_id=version_doc["policy_id"],
@@ -392,6 +397,10 @@ def compile_version(version_doc: dict) -> CompiledPolicy:
                    for r in rules if r.kind == "prohibited_visual"},
         required=frozenset(r.rule_id for r in rules if r.kind == "required_visual"),
         model_rule_count=sum(1 for r in rules if r.kind in MODEL_KINDS),
+        text_rules=tuple({"rule_id": r.rule_id, "kind": r.kind, "category": r.category,
+                          "severity": r.severity, "phrases": r.phrases,
+                          "allowed_phrases": [*(r.allowed_phrases or []), *brand_names]}
+                         for r in rules if r.kind == "prohibited_visual"),
     )
 
 
@@ -472,24 +481,48 @@ def _audio_outcome(rule: Rule, transcript: dict | None) -> tuple[str, str]:
 
 
 NO_TEXT_REASON = ("On-screen text was not recognised for this result, so the listed "
-                  "text was not checked; the outcome is the model's judgment.")
+                  "text was not checked.")
 TEXT_CAVEAT = "Small, stylised, blurred or moving text can be missed."
 
 
-def text_matches(phrases: list[str] | None, on_screen_text: dict | None) -> list[dict]:
-    """Recognised on-screen lines containing a listed phrase, as whole words
-    after media_text.normalize_words. Exact and reproducible, never fuzzy."""
-    import media_text
+def text_matches(phrases: list[str] | None, on_screen_text: dict | None,
+                 frames: list[dict] | None = None) -> list[dict]:
+    """Where a listed phrase was READ (text_evidence rules; never fuzzy).
 
+    Read frame by frame when the frames carry their recognised lines, so a
+    phrase wrapped over two lines counts and first/last seen are real."""
+    import text_evidence
+
+    read = [f for f in frames or [] if f.get("ocr_status") == "read"]
+    if read:
+        seen: dict[str, dict] = {}
+        for frame in sorted(read, key=lambda f: float(f.get("timestamp") or 0)):
+            ts = float(frame.get("timestamp") or 0)
+            for phrase in phrases or []:
+                hits = [h for h in text_evidence.find(phrase, frame.get("ocr_text") or [])
+                        if h["match"] == "exact"]
+                if hits and phrase not in seen:
+                    seen[phrase] = {"phrase": phrase, "text": hits[0]["text"], "first_seen": ts,
+                                    "last_seen": ts, "frame_number": frame.get("frame_number"),
+                                    "box": hits[0]["box"]}
+                elif hits:
+                    seen[phrase]["last_seen"] = ts
+        return list(seen.values())
     out = []
     for item in (on_screen_text or {}).get("items") or []:
         for phrase in phrases or []:
-            if media_text.find_phrase(phrase, [item]):
+            if text_evidence.contains(item["text"], phrase):
                 out.append({"phrase": phrase, "text": item["text"],
                             "first_seen": item.get("first_seen"), "last_seen": item.get("last_seen"),
                             "frame_number": item.get("frame_number"), "box": item.get("box")})
                 break
     return out
+
+
+def _is_listed(rule: Rule, text: str) -> bool:
+    import text_evidence
+
+    return text_evidence.classify(text, rule.phrases, rule.allowed_phrases) == "listed"
 
 
 def _text_was_read(on_screen_text: dict | None) -> bool:
@@ -502,7 +535,8 @@ def _quoted(matches: list[dict]) -> str:
 
 
 def evaluate(rules: list[dict], media: dict | None, frames: list[dict],
-             transcript: dict | None = None, on_screen_text: dict | None = None) -> list[dict]:
+             transcript: dict | None = None, on_screen_text: dict | None = None,
+             *, incomplete: str | None = None) -> list[dict]:
     """One outcome per rule for a COMPLETED analysis of every sampled frame.
 
     Statuses never claim more than was checked:
@@ -515,6 +549,11 @@ def evaluate(rules: list[dict], media: dict | None, frames: list[dict],
       findings / no_findings     audio rule (prohibited phrases), from the
       observed / not_observed    transcript (required phrases) - exact words
       not_checked                no phrases, or the input was not measured
+      incomplete                 nothing was found, but part of the video (or its
+                                 text) could not be examined, so "none" would
+                                 claim more than was looked at
+
+    `incomplete` says why the frames do not cover the whole video, if so.
 
     A visual rule with `phrases` (ADR 0030) is decided by the recognised
     on-screen text when text recognition ran: a required text is observed only
@@ -537,10 +576,12 @@ def evaluate(rules: list[dict], media: dict | None, frames: list[dict],
         rid = rule.rule_id
         extra: dict = {}
         by_text = rule.kind in MODEL_KINDS and bool(rule.phrases) and text_read
-        matches = text_matches(rule.phrases, on_screen_text) if by_text else []
+        matches = text_matches(rule.phrases, on_screen_text, frames) if by_text else []
+        unread = int((on_screen_text or {}).get("frames_failed") or 0) if by_text else 0
         if rule.kind == "prohibited_visual":
             n = found.get(rid, 0)
             parts = [f"{n} finding{'' if n == 1 else 's'} in sampled frames."] if n else []
+            matches = [m for m in matches if _is_listed(rule, m["text"])]
             if matches:
                 parts.append(f"Listed text recognised: {_quoted(matches)}.")
             status = "findings" if parts else "no_findings"
@@ -556,6 +597,9 @@ def evaluate(rules: list[dict], media: dict | None, frames: list[dict],
                 if rid in observed:
                     detail += (f" The model reported seeing it at {observed[rid]:.1f} s; check "
                                "that frame by eye before accepting it.")
+        elif rule.kind == "required_visual" and rule.phrases:
+            # A mandatory wording is only ever satisfied by reading it.
+            status, detail = "not_checked", ""
         elif rule.kind == "required_visual":
             if rid in observed:
                 status, detail = "observed", f"First seen at {observed[rid]:.1f} s."
@@ -565,6 +609,12 @@ def evaluate(rules: list[dict], media: dict | None, frames: list[dict],
             status, detail = _media_outcome(rule, media)
         else:
             status, detail = _audio_outcome(rule, transcript)
+        if rule.kind in MODEL_KINDS and status in ("no_findings", "not_observed"):
+            gap = incomplete or (f"Text could not be read in {unread} sampled frame(s)." if unread
+                                 else "The listed text was not checked."
+                                 if rule.phrases and not text_read else None)
+            if gap:
+                status, detail = "incomplete", f"{gap} {detail}"
         if rule.kind == "audio_content" and rule.phrases and status in ("findings", "observed"):
             import media_text
 
@@ -576,7 +626,7 @@ def evaluate(rules: list[dict], media: dict | None, frames: list[dict],
         if rule.kind in MODEL_KINDS and rule.phrases:
             extra["checked_by"] = "recognised_text" if by_text else "model"
             if not text_read:
-                detail += " " + NO_TEXT_REASON
+                detail = f"{detail} {NO_TEXT_REASON}".strip()
             if matches:
                 extra["text_matches"] = matches
         outcomes.append({"rule_id": rid, "kind": rule.kind, "status": status, "detail": detail,

@@ -108,7 +108,7 @@ def access_of(doc: dict, username: str) -> str:
     return "owner" if doc.get("owner") == username else "assigned"
 
 
-async def create(owner: str, name: str, description: str) -> dict:
+async def create(owner: str, name: str, description: str, brand_names: list[str] | None = None) -> dict:
     now = _now()
     document = {
         "project_id": str(uuid.uuid4()),
@@ -116,6 +116,7 @@ async def create(owner: str, name: str, description: str) -> dict:
         "name": name,
         "name_key": name_key(name),
         "description": description,
+        "brand_names": list(brand_names or []),
         "lifecycle": ACTIVE,
         "created_at": now,
         "updated_at": now,

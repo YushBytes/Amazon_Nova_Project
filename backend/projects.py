@@ -56,6 +56,29 @@ def _clean_description(value: str) -> str:
     return text
 
 
+BRAND_NAMES_MAX = 10
+BRAND_NAME_MAX = 60
+
+
+def _clean_brand_names(values: list[str]) -> list[str]:
+    """The advertiser's own names. Plain text only: they are quoted as data in
+    the model's instructions and matched against recognised text."""
+    out: list[str] = []
+    for value in values:
+        name = " ".join(value.split())
+        if not name:
+            continue
+        if not 2 <= len(name) <= BRAND_NAME_MAX:
+            raise ValueError(f"each brand name must be 2 to {BRAND_NAME_MAX} characters")
+        if any(unicodedata.category(ch) in ("Cc", "Cf") or ch in "`<>{}" for ch in name):
+            raise ValueError("brand names must not contain control characters or ` < > { }")
+        if name.casefold() not in (n.casefold() for n in out):
+            out.append(name)
+    if len(out) > BRAND_NAMES_MAX:
+        raise ValueError(f"list at most {BRAND_NAMES_MAX} brand names")
+    return out
+
+
 _STRICT = ConfigDict(extra="forbid")
 
 
@@ -63,6 +86,12 @@ class ProjectCreate(BaseModel):
     model_config = _STRICT
     name: str = Field(max_length=NAME_MAX * 2)
     description: str = Field(default="", max_length=DESCRIPTION_MAX * 2)
+    brand_names: list[str] = Field(default_factory=list, max_length=BRAND_NAMES_MAX * 2)
+
+    @field_validator("brand_names")
+    @classmethod
+    def _brands(cls, value: list[str]) -> list[str]:
+        return _clean_brand_names(value)
 
     @field_validator("name")
     @classmethod
@@ -76,13 +105,19 @@ class ProjectCreate(BaseModel):
 
 
 class ProjectUpdate(BaseModel):
-    """Only name and description are editable. Owner, lifecycle, revision and
+    """Only name, description and brand names are editable. Owner, lifecycle, revision and
     id are server-controlled; the model refuses any other field."""
 
     model_config = _STRICT
     revision: int = Field(ge=1)
     name: str | None = Field(default=None, max_length=NAME_MAX * 2)
     description: str | None = Field(default=None, max_length=DESCRIPTION_MAX * 2)
+    brand_names: list[str] | None = Field(default=None, max_length=BRAND_NAMES_MAX * 2)
+
+    @field_validator("brand_names")
+    @classmethod
+    def _brands(cls, value: list[str] | None) -> list[str] | None:
+        return None if value is None else _clean_brand_names(value)
 
     @field_validator("name")
     @classmethod
@@ -121,6 +156,8 @@ class ProjectResponse(BaseModel):
     access: Literal["owner", "assigned"]
     migrated: bool
     policy: ProjectPolicy | None = None
+    # The advertiser's own names: never treated as another company's branding.
+    brand_names: list[str] = []
 
 
 class ProjectPage(BaseModel):
@@ -153,6 +190,7 @@ def _view(doc: dict, username: str) -> ProjectResponse:
         access=project_repo.access_of(doc, username),
         migrated="legacy" in doc,
         policy=ProjectPolicy(**doc["policy"]) if doc.get("policy") else None,
+        brand_names=doc.get("brand_names") or [],
     )
 
 
@@ -174,7 +212,7 @@ _ERRORS = {
 @router.post("", response_model=ProjectResponse, status_code=201, responses=_ERRORS)
 async def create_project(body: ProjectCreate, user: dict = Depends(get_current_user)):
     try:
-        doc = await project_repo.create(user["sub"], body.name, body.description)
+        doc = await project_repo.create(user["sub"], body.name, body.description, body.brand_names)
     except PyMongoError:
         # A project that was not saved is never reported as created.
         logger.exception("Project insert failed")
@@ -311,8 +349,10 @@ async def update_project(project_id: str, body: ProjectUpdate,
         changes["name_key"] = project_repo.name_key(body.name)
     if body.description is not None:
         changes["description"] = body.description
+    if body.brand_names is not None:
+        changes["brand_names"] = body.brand_names
     if not changes:
-        raise ApiError(422, "nothing_to_update", "Provide a name or a description to change.")
+        raise ApiError(422, "nothing_to_update", "Provide a name, a description or brand names to change.")
     return await _mutate(project_id, user, revision=body.revision,
                          lifecycle=project_repo.ACTIVE, changes=changes)
 

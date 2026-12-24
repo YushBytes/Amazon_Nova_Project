@@ -66,7 +66,7 @@ from detections import (
     failed_analysis,
     parse_frame_analysis,
 )
-from prompts import SYSTEM_PROMPT, USER_INSTRUCTION
+from prompts import USER_INSTRUCTION, system_prompt
 
 logger = logging.getLogger(__name__)
 
@@ -106,6 +106,11 @@ class FrameContext:
     hint: str = ""
     # The pinned brand policy (Phase 4), or None for the baseline policy.
     policy: object | None = None
+    # The advertiser's own names, set by the project owner (ADR 0032).
+    brand_names: tuple = ()
+    # Text already recognised in this frame. Used only to decide whether a
+    # second look is needed; never sent to a model.
+    screen_text: tuple = ()
 
 
 @dataclass
@@ -180,7 +185,7 @@ def reset_client() -> None:
 
 
 def build_converse_request(image_bytes: bytes, *, model_id: str, max_tokens: int,
-                           policy=None) -> dict:
+                           policy=None, brand_names=()) -> dict:
     """The exact Converse arguments for one frame. Testable without a call.
 
     `policy` (a `brand_policy.CompiledPolicy`) replaces the baseline
@@ -188,7 +193,7 @@ def build_converse_request(image_bytes: bytes, *, model_id: str, max_tokens: int
     """
     import brand_policy
 
-    system = policy.system_prompt if policy is not None else SYSTEM_PROMPT
+    system = policy.system_prompt if policy is not None else system_prompt(brand_names)
     instruction = brand_policy.USER_INSTRUCTION if policy is not None else USER_INSTRUCTION
     return {
         "modelId": model_id,
@@ -236,6 +241,7 @@ class BedrockNovaProvider:
             model_id=self.model_id,
             max_tokens=config.load_bedrock_max_output_tokens(),
             policy=context.policy,
+            brand_names=context.brand_names,
         )
         outcome = Outcome(analysis=failed_analysis("NOT_ATTEMPTED"),
                           provider=self.name, model_id=self.model_id)
@@ -433,7 +439,7 @@ class FixtureProvider:
 
 # Revision of this adapter's prompt rewrite; part of the reuse fingerprint
 # so a result from an older rewrite is never reused (ADR 0024).
-LOCAL_PROMPT_REVISION = "local-box-v3+look1"
+LOCAL_PROMPT_REVISION = "local-box-v3+look2"
 
 _BOX_RULES = (
     ("bounding_box uses coordinates normalized to 0-1000, in the order\n"
@@ -489,6 +495,8 @@ def response_schema(policy=None) -> dict:
         import detections
 
         violation["properties"]["category"]["enum"] = sorted(detections.BASELINE_CATEGORIES)
+        violation["properties"]["name"] = {"type": "string"}
+        violation["required"] = ["name", *violation["required"]]
         return schema
     if policy.prohibited:
         violation["properties"]["rule_id"] = {"type": "string", "enum": sorted(policy.prohibited)}
@@ -608,7 +616,7 @@ class OllamaProvider:
     def model(self) -> str:
         return self._model or config.load_local_vision_model()
 
-    def _second_looks(self, image_bytes: bytes, outcome: Outcome, policy) -> None:
+    def _second_looks(self, image_bytes: bytes, outcome: Outcome, policy, screen_text=()) -> None:
         """Re-read each rule-attributed, boxed finding on its own crop.
 
         Measured on real-v1 (ADR 0024): the READING is useful evidence - it
@@ -616,11 +624,16 @@ class OllamaProvider:
         findings - but the model's yes/no judgment is not (it "confirmed" 2
         of those 3). Only the reading is shown; the judgment is stored for
         evaluation. A finding is never dropped or re-scored.
+
+        Skipped when recognised text already answers the question (ADR 0032),
+        at no model cost.
         """
         import base64
 
         import local_llm
+        import text_evidence
 
+        text_rules = {r["rule_id"]: r for r in getattr(policy, "text_rules", ())}
         if policy is None or not config.load_local_second_look():
             return
         looked = 0
@@ -629,6 +642,9 @@ class OllamaProvider:
                 break
             rule = (getattr(policy, "rule_text", {}) or {}).get(detection.rule_id or "")
             if not rule or not detection.bounding_box:
+                continue
+            if text_evidence.settles(detection.bounding_box, detection.description, screen_text,
+                                     text_rules.get(detection.rule_id) or {}):
                 continue
             crop = crop_jpeg(image_bytes, detection.bounding_box)
             if crop is None:
@@ -675,7 +691,7 @@ class OllamaProvider:
             outcome.failure_code = "UNREADABLE_FRAME"
             return outcome
         policy = context.policy
-        system = policy.system_prompt if policy is not None else SYSTEM_PROMPT
+        system = policy.system_prompt if policy is not None else system_prompt(context.brand_names)
         instruction = brand_policy.USER_INSTRUCTION if policy is not None else USER_INSTRUCTION
         messages = [
             {"role": "system", "content": native_box_prompt(system)},
@@ -716,7 +732,7 @@ class OllamaProvider:
                 outcome.analysis = failed_analysis("MALFORMED_RESPONSE")
                 outcome.failure_code = "MALFORMED_RESPONSE"
                 return outcome
-            self._second_looks(image_bytes, outcome, policy)
+            self._second_looks(image_bytes, outcome, policy, context.screen_text)
             return outcome
         return outcome  # pragma: no cover - the loop always returns
 

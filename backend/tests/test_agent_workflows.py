@@ -270,7 +270,7 @@ def test_the_approval_text_names_the_severity_threshold_the_step_will_use():
     def text(args):
         return agent.describe_action({"tool": "propose_remediations", "args": args}, {"targets": 4})
 
-    assert "for high-severity findings" in text({"min_severity": "high"})
-    assert "for high-severity findings" in text({})
+    assert "for high-severity issues" in text({"min_severity": "high"})
+    assert "for high-severity issues" in text({})
     # A planner that lowers the floor must not be described as the default.
-    assert "for medium- or high-severity findings" in text({"min_severity": "medium"})
+    assert "for medium- or high-severity issues" in text({"min_severity": "medium"})

@@ -57,7 +57,7 @@ def test_words_must_match_whole_not_as_fragments():
 def test_without_recognised_text_the_model_decides_and_says_so():
     out = check(_rule("required_visual", phrases=["Terms apply"]),
                 _frames(observed_rule="r_00000000aa"), None)
-    assert out["status"] == "observed" and out["checked_by"] == "model"
+    assert out["status"] == "not_checked" and out["checked_by"] == "model"
     assert "not checked" in out["detail"]
 
 

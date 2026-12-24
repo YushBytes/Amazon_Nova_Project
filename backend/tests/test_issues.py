@@ -92,7 +92,8 @@ def test_a_baseline_finding_cites_the_baseline_not_an_invented_rule():
     d = det(rule=None)
     out = issues.build(frames([d]), None)
     assert out["issues"][0]["rule_id"] is None
-    assert out["issues"][0]["why_it_matters"] == "Flagged by the baseline check for competitor branding."
+    assert "No brand name is set" in out["issues"][0]["why_it_matters"]
+    assert out["issues"][0]["severity_source"] == "model"
     assert out["issues"][0]["severity"] == "medium"         # the model's label, shown as given
 
 
@@ -131,3 +132,49 @@ def test_a_heard_phrase_issue_starts_when_it_was_heard():
              "detail": "Heard.", "first_heard": 3.2}
     out = issues.build([], {"rules": [rule], "rule_checks": [check]})
     assert out["issues"][0]["time_label"] == "Heard at 0:03" and out["issues"][0]["start"] == 3.2
+
+
+def test_an_allowed_name_the_frame_text_proves_is_set_aside_but_a_quote_alone_is_not():
+    """Measured: the model called the advertiser's own can a rival's, boxed it
+    beside its label, and a close-up misread it."""
+    def one(description, *read):
+        d = {**det(read="RIVA"), "description": description}
+        row = {"frame_number": 0, "timestamp": 0.0, "detections": [d],
+               "ocr_text": [{"text": t, "box": [10, 10, 30, 90]} for t in read]}
+        return issues.build([row], policy())
+    own = "A can labelled 'Contoso', the brand name of RivalCola."
+    out = one(own, "CONTOSO")
+    assert out["issues"] == [] and len(out["set_aside"]) == 1
+    assert "Contoso" in out["set_aside"][0]["certainty_basis"]
+    assert "RIVA" in out["set_aside"][0]["certainty_basis"]
+    for still_open in (one(own), one(own, "CONTOSO", "RIVALCO"),
+                       one("A can labelled 'Contoso' beside 'Zestra'.", "CONTOSO")):
+        assert len(still_open["issues"]) == 1 and still_open["set_aside"] == []
+
+
+def test_a_finding_that_says_there_is_nothing_is_set_aside_unless_text_was_read():
+    note = "The text 'RIVALCOLA' is not visible. Since it is absent, this rule is satisfied."
+    out = issues.build(frames([{**det(box=None), "description": note}]), policy())
+    assert out["issues"] == [] and len(out["set_aside"]) == 1
+    read = issues.build(frames([{**det(box=None), "description": note,
+                                 "text_read": "RIVALCOLA", "text_match": "exact"}]), policy())
+    assert read["issues"][0]["certainty"] == "text_confirmed"
+
+
+def test_text_read_elsewhere_never_confirms_a_different_item():
+    """Measured: the advertiser's own can, flagged on the last frame, was shown
+    as confirmed because the rival's name had been read elsewhere."""
+    match = {"phrase": "RivalCola", "text": "RIVALCOLA", "first_seen": 0.0, "last_seen": 1.0,
+             "frame_number": 0}
+    check = {"rule_id": RULE["rule_id"], "kind": "prohibited_visual", "status": "findings",
+             "detail": "", "text_matches": [match]}
+    rival = {**det(), "text_read": "RIVALCOLA", "text_match": "exact"}
+    own = {**det(box=[400, 100, 700, 300]), "description": "A blue can.", "screen_text": ["CONTOSO"]}
+    unread = {**own, "screen_text": None}
+    out = issues.build(frames([rival], [rival], [own]), policy([check]))
+    assert [i["certainty"] for i in out["issues"]] == ["text_confirmed"] and len(out["set_aside"]) == 1
+    out = issues.build(frames([rival], [rival], [unread]), policy([check]))
+    assert sorted(i["certainty"] for i in out["issues"]) == ["needs_confirmation", "text_confirmed"]
+    # A result from before per-frame text: an item read as an allowed name.
+    out = issues.build(frames([det()], [det()], [own]), policy([check]))
+    assert [i["certainty"] for i in out["issues"]] == ["text_confirmed"] and len(out["set_aside"]) == 1

@@ -253,7 +253,7 @@ def test_probe_has_a_time_limit(monkeypatch):
 
 @requires_ffmpeg
 def test_variable_frame_rate_input_is_sampled_at_the_right_instants(tmp_path):
-    """A VFR source (dense frames for 2s, then one frame in three) must still
+    """A VFR source (dense frames for 2s, then one frame in five) must still
     yield frame n == second n, by content, not by frame count."""
     import subprocess
 
@@ -263,7 +263,7 @@ def test_variable_frame_rate_input_is_sampled_at_the_right_instants(tmp_path):
     vfr = tmp_path / "vfr.mp4"
     subprocess.run(
         [FFMPEG, "-v", "error", "-y", "-i", str(cfr),
-         "-vf", "select='if(lt(t,2),1,not(mod(n,3)))'", "-fps_mode", "vfr",
+         "-vf", "select='if(lt(t,2)+gte(t,3.8),1,not(mod(n,5)))'", "-fps_mode", "vfr",
          "-c:v", "libx264", "-pix_fmt", "yuv420p", str(vfr)],
         check=True, timeout=120,
     )
@@ -275,3 +275,27 @@ def test_variable_frame_rate_input_is_sampled_at_the_right_instants(tmp_path):
         r, g, _ = pixel(Path(frame.path), 10, 10)
         expected_red = int(frame.timestamp) % 2 == 0
         assert (r > 200 and g < 60) if expected_red else (g > 200 and r < 60), (frame, r, g)
+
+
+@requires_ffmpeg
+def test_a_sample_is_the_picture_at_its_label_not_half_a_second_later(tmp_path):
+    """Found on a real advert: FFmpeg's default rounding returned the frame at
+    n + 0.46 s, so evidence, corrections and verification disagreed with the
+    video. Here something visible only from 1.25 s must not show at t=1."""
+    import subprocess
+
+    from media import FFMPEG
+
+    clip = tmp_path / "late.mp4"
+    subprocess.run([FFMPEG, "-v", "error", "-y", "-f", "lavfi", "-i", "color=c=blue:size=320x180:rate=24:duration=4",
+                    "-vf", "drawbox=c=red:t=fill:enable='gte(t,1.25)*lt(t,3)'", "-c:v", "libx264",
+                    "-pix_fmt", "yuv420p", str(clip)], check=True, timeout=60)
+    frames, _ = extractor.extract_frames(str(clip), str(tmp_path / "f"), duration_seconds=4.0)
+    assert [f.timestamp for f in frames] == [0.0, 1.0, 2.0, 3.0]
+    assert [pixel(Path(f.path), 9, 9)[0] > 150 for f in frames] == [False, False, True, False]
+
+
+@requires_ffmpeg
+def test_scene_cuts_are_measured_at_the_exact_frame(tmp_path):
+    video = make_video(tmp_path / "c.mp4", seconds=4, audio=False, color_per_second=True)
+    assert extractor.scene_cuts(str(video), timeout=60) == pytest.approx([1.0, 2.0, 3.0], abs=0.01)

@@ -76,18 +76,18 @@ async def _published_rows(video: dict) -> list[dict]:
             if r.get("owner") in (None, video.get("owner")) and r.get("status") == "audited"]
 
 
-_ISSUE_FIELDS = ("issue_id", "source", "title", "rule_title", "time_label", "severity",
+_ISSUE_FIELDS = ("issue_id", "source", "title", "rule_title", "time_label", "severity", "severity_source", "seen_in", "observed_by",
                  "observed", "why_it_matters", "certainty", "certainty_basis",
                  "recommended_action", "needs_review")
 _DEAD = {"superseded", "rejected", "cancelled"}
 
 
-def _report_issues(rows: list[dict], policy: dict | None, rems: list[dict]) -> dict:
+def _report_issues(rows: list[dict], published: dict, rems: list[dict]) -> dict:
     """The video's issues as stored in the snapshot: no URLs, no tokens."""
     import issues as issue_model
     from remediation_state import coerce, stage_label
 
-    built = issue_model.build(rows, policy)
+    built = issue_model.build(rows, published.get("policy"), published)
     latest: dict = {}
     for r in sorted(rems, key=lambda r: _utc(r.get("created_at")) or datetime.min.replace(tzinfo=timezone.utc),
                     reverse=True):
@@ -182,7 +182,7 @@ async def build_snapshot(owner: str, project: dict) -> dict:
         rems = remediations.get(video["video_id"], [])
         rem_states = Counter(r.get("state") for r in rems)
         policy = published.get("policy") or {}
-        review = (_report_issues(frame_rows, published.get("policy"), rems) if analysed
+        review = (_report_issues(frame_rows, published, rems) if analysed
                   else {"issues": [], "issues_truncated": False, "set_aside": 0,
                         "issue_counts": {s: 0 for s in SEVERITIES}})
         titles = {r["rule_id"]: r for r in policy.get("rules", [])}
