@@ -32,10 +32,13 @@ export function Hero() {
         </p>
         <div className="flex flex-wrap gap-3">
           <Button asChild size="lg">
-            <Link href="/sign-up">
-              Get started
+            <Link href="#try">
+              Try me
               <ArrowRight aria-hidden="true" className="size-4" strokeWidth={1.5} />
             </Link>
+          </Button>
+          <Button asChild size="lg" variant="secondary">
+            <Link href="/sign-up">Get started</Link>
           </Button>
           <Button asChild size="lg" variant="secondary">
             <Link href="#method">See how it works</Link>
@@ -43,7 +46,8 @@ export function Hero() {
         </div>
         <p className="type-small text-ink-2 border-warning max-w-prose border-l-2 pl-3">
           NovaFlow finds potential issues in sampled frames; it does not certify a video. A person
-          makes every decision. The review panel on this page is an illustration, not a real result.
+          makes every decision. The review panel on this page is an illustration; “Try me” shows
+          real saved results.
         </p>
       </div>
 

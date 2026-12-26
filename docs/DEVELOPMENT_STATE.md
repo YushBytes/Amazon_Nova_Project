@@ -13,6 +13,11 @@ settings or visibility, history rewrites.
 
 ## Current checkpoint
 
+- **"Try me" in the app (2026-12-26, owner request).** It is a section of the
+  home page (`/#try`, `frontend/features/sample-review/`), open to anyone with
+  no account, replaying the same saved run as `site/try.html`. A test keeps the
+  two copies identical. Vitest 308, mocked browser 60 passed.
+
 - **Deployment Stage 1, final acceptance (2026-12-26): done; nothing is
   public.** Two defects found and fixed (D-015: the suggested correction for a
   moving item followed the background; D-016: images did not build from a

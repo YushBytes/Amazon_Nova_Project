@@ -22,6 +22,7 @@ ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1     NEXT_PUBLIC_API_URL=$NEXT_
 COPY --from=build /app/package.json /app/package-lock.json ./
 RUN npm ci --omit=dev --no-audit --no-fund && npm cache clean --force
 COPY --from=build /app/.next ./.next
+COPY --from=build /app/public ./public
 COPY --from=build /app/next.config.ts ./next.config.ts
 COPY --from=build /app/lib/config ./lib/config
 USER node

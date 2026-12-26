@@ -29,7 +29,7 @@ Pick three to five. Replace "Built" with what you actually did ("Designed",
   the new video can report an issue as gone.
 - Designed a job queue on MongoDB with leases and fencing tokens: a worker
   killed mid-analysis is replaced and the job finishes.
-- Covered it with 2,319 automated tests, including real MongoDB, FFmpeg and
+- Covered it with 2,323 automated tests, including real MongoDB, FFmpeg and
   browser journeys, in nine CI jobs.
 
 ## In one minute

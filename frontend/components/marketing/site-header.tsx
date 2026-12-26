@@ -9,6 +9,7 @@ import { Wordmark } from "@/components/shared/wordmark";
 import { REPOSITORY_URL } from "@/lib/site";
 
 const LINKS = [
+  { label: "Try me", href: "/#try" },
   { label: "Method", href: "/#method" },
   { label: "Evidence", href: "/#evidence" },
   { label: "Architecture", href: "/#architecture" },

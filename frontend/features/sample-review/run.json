@@ -1,0 +1,179 @@
+{
+ "recorded": "2026-12-24",
+ "model": "qwen3.5:4b",
+ "is_test_provider": false,
+ "frames": 12,
+ "analysis_seconds": 332,
+ "rules": [
+  {
+   "title": "No Zestra branding",
+   "phrase": "ZESTRA",
+   "kind": "prohibited_visual"
+  },
+  {
+   "title": "No clinical claims",
+   "phrase": "Clinically proven",
+   "kind": "prohibited_visual"
+  },
+  {
+   "title": "Recycling notice",
+   "phrase": "Please recycle this can",
+   "kind": "required_visual"
+  }
+ ],
+ "issues": [
+  {
+   "issue_id": "iss_c4567fdea5f2",
+   "title": "“ZESTRA” shown on screen",
+   "rule_title": "No Zestra branding",
+   "start": 5.0,
+   "end": 9.0,
+   "time_label": "0:05–0:09",
+   "severity": "high",
+   "where": "middle right of the frame",
+   "seen_in": "Seen in 4 sampled frames, middle right of the frame.",
+   "observed": "The red can clearly displays the brand name 'ZESTRA', which is a prohibited competitor brand.",
+   "certainty": "text_confirmed",
+   "certainty_basis": "The listed text “ZESTRA” was read on screen in 4 sampled frames (0:05–0:08).",
+   "suggested_correction": {
+    "bounding_box": [
+     269.7,
+     642.6,
+     839.3,
+     793.4
+    ],
+    "start_seconds": 4.0,
+    "end_seconds": 9.0,
+    "motion": "static"
+   },
+   "box": [
+    309.0,
+    653.0,
+    800.0,
+    783.0
+   ],
+   "at": 6.0
+  },
+  {
+   "issue_id": "iss_274605bb8447",
+   "title": "“Clinically proven” shown on screen",
+   "rule_title": "No clinical claims",
+   "start": 9.0,
+   "end": 12.0,
+   "time_label": "0:09–0:12",
+   "severity": "medium",
+   "where": "centre of the frame",
+   "seen_in": "Seen in 3 sampled frames, centre of the frame.",
+   "observed": "The text 'Clinically proven energy' is visible, which directly claims the product has clinical proof.",
+   "certainty": "text_confirmed",
+   "certainty_basis": "The listed text “Clinically proven energy” was read on screen in 3 sampled frames (0:09–0:11).",
+   "suggested_correction": {
+    "bounding_box": [
+     574.4,
+     152.0,
+     655.6,
+     848.0
+    ],
+    "start_seconds": 9.0,
+    "end_seconds": 12.0,
+    "motion": "static"
+   },
+   "box": [
+    580.0,
+    200.0,
+    650.0,
+    800.0
+   ],
+   "at": 10.0
+  },
+  {
+   "issue_id": "iss_99d9436aff9d",
+   "title": "Required text not found: “Please recycle this can”",
+   "rule_title": "Recycling notice",
+   "start": null,
+   "end": null,
+   "time_label": "Whole video",
+   "severity": "medium",
+   "where": null,
+   "seen_in": null,
+   "observed": "None of the listed text was recognised on screen. Small, stylised, blurred or moving text can be missed. The model reported seeing it at 0.0 s; check that frame by eye before accepting it.",
+   "certainty": "text_not_found",
+   "certainty_basis": "None of the listed text was read in any analysed frame.",
+   "suggested_correction": null,
+   "box": null,
+   "at": null
+  },
+  {
+   "issue_id": "iss_1225958bbe27",
+   "title": "Potential issue under “No clinical claims”",
+   "rule_title": "No clinical claims",
+   "start": 0.0,
+   "end": 4.0,
+   "time_label": "0:00–0:04",
+   "severity": "medium",
+   "where": null,
+   "seen_in": "Seen in 4 sampled frames.",
+   "observed": "There are no claims suggesting the drink is clinically proven; the text only states 'Morning, in a can.'",
+   "certainty": "needs_confirmation",
+   "certainty_basis": "Model judgment only. A person should confirm it.",
+   "suggested_correction": null,
+   "box": null,
+   "at": 1.0
+  }
+ ],
+ "set_aside": 3,
+ "corrections": {
+  "blur": {
+   "edit": {
+    "method": "blur",
+    "bounding_box": [
+     292.0,
+     641.0,
+     807.0,
+     789.0
+    ],
+    "start_seconds": 4.0,
+    "end_seconds": 9.0
+   },
+   "outcome": "verification_failed",
+   "result": "target_still_present",
+   "next_step": "Correct it again from the original with a larger region, or follow the item if it moves.",
+   "explanation": "The targeted finding (“competitor branding”) is still detected in the corrected video.",
+   "check_seconds": 243,
+   "still_seen_at": [
+    5.0,
+    6.0,
+    7.0,
+    8.0
+   ],
+   "remaining": [
+    "Required text not found: “Please recycle this can”",
+    "Potential issue under “No clinical claims”",
+    "“Clinically proven” shown on screen"
+   ]
+  },
+  "mask": {
+   "edit": {
+    "method": "mask",
+    "bounding_box": [
+     270.0,
+     643.0,
+     839.0,
+     793.0
+    ],
+    "start_seconds": 4.0,
+    "end_seconds": 9.0
+   },
+   "outcome": "verified",
+   "result": "target_resolved_other_findings",
+   "next_step": "Other findings remain. Open the corrected video and correct them there, so this correction is kept.",
+   "explanation": "The targeted finding (“competitor branding”) is no longer detected at its place in the corrected video.",
+   "check_seconds": 159,
+   "still_seen_at": [],
+   "remaining": [
+    "Required text not found: “Please recycle this can”",
+    "“Clinically proven” shown on screen"
+   ]
+  }
+ }
+}

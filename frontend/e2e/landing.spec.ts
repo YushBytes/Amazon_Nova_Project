@@ -19,6 +19,26 @@ test.describe("landing page", () => {
     await expect(page.getByText("Finding · illustrative")).toBeVisible();
   });
 
+  test("anyone can try a sample review on this page, without an account", async ({ page }) => {
+    await page.goto("/");
+    await page.getByRole("link", { name: "Try me" }).last().click();
+    await page.getByRole("button", { name: "Check this advert" }).click();
+    await page
+      .locator("#try ol")
+      .getByRole("button", { name: /ZESTRA/ })
+      .click();
+    await expect(page.getByTestId("sample-region")).toBeVisible(); // the video really seeked
+    await page.getByRole("button", { name: /Next: correct/ }).click();
+    await page.getByRole("radio", { name: /Solid mask/ }).check();
+    await page.getByRole("button", { name: /Approve/ }).click();
+    await expect(page.getByRole("heading", { name: /no longer detected/ })).toBeVisible();
+    await expect
+      .poll(() => page.locator("#try video").evaluate((v: HTMLVideoElement) => v.currentTime))
+      .toBeCloseTo(6, 1);
+    await expect(page).toHaveURL(/#try$/);
+    await expectNoAxeViolations(page);
+  });
+
   test("has no broken internal links or anchors", async ({ page, request }) => {
     await page.goto("/");
     const hrefs = await page
