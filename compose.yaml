@@ -56,7 +56,8 @@ x-backend: &backend
   cap_drop: [ALL]
   security_opt: ["no-new-privileges:true"]
   build:
-    context: ./backend
+    # NOVAFLOW_BUILD_ROOT: scripts/build_context.py, for a checkout in OneDrive.
+    context: ${NOVAFLOW_BUILD_ROOT:-.}/backend
     # Optional: point NOVAFLOW_HF_SEED at your Hugging Face hub cache to reuse
     # already-downloaded, pinned models (still SHA-256-verified in the build).
     additional_contexts:
@@ -151,7 +152,7 @@ services:
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     build:
-      context: ./frontend
+      context: ${NOVAFLOW_BUILD_ROOT:-.}/frontend
       args:
         NEXT_PUBLIC_API_URL: http://localhost:8000
         NEXT_PUBLIC_UPLOAD_ORIGIN: http://localhost:5000

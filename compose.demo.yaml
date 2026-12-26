@@ -59,6 +59,7 @@ services:
     volumes: ["./infra/demo/Caddyfile:/etc/caddy/Caddyfile:ro"]
     read_only: true
     tmpfs: [/data, /config]
+    mem_limit: 256m
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     depends_on: [api, frontend, s3]

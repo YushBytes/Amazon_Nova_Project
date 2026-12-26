@@ -175,7 +175,10 @@ def wait_ready(timeout: float = 600) -> None:
 
 
 def bring_up(origin: str, fresh: bool) -> None:
+    from build_context import stage  # same directory
+
     ensure_secrets()
+    os.environ["NOVAFLOW_BUILD_ROOT"] = stage().as_posix()
     if fresh:
         compose("down", "-v", "--remove-orphans", check=False)
     preflight(origin)
