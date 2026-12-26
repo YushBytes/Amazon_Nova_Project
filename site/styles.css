@@ -166,12 +166,7 @@ code { font-family: var(--mono); font-size: 0.875em; }
 .try-grid[hidden] { display: none; }
 .try-grid > * { min-width: 0; }
 .try-viewer { margin: 0; align-self: start; }
-@media (min-width: 1024px) {
-  .try-grid { grid-template-columns: 7fr 5fr; }
-  .try-viewer { position: sticky; top: 16px; }
-}
-/* On a phone the video stays in view while the issues scroll, if there is room. */
-@media (max-width: 1023px) and (min-height: 640px) { .try-viewer { position: sticky; top: 0; z-index: 1; } .panel * { scroll-margin-top: calc(56vw + 128px); } }
+@media (min-width: 1024px) { .try-grid { grid-template-columns: 7fr 5fr; } }
 .stage { position: relative; }
 .viewer .stage video { aspect-ratio: 16 / 9; }
 .box { position: absolute; border: 3px solid #fff; outline: 2px solid var(--accent); pointer-events: none; }

@@ -21,11 +21,11 @@
     <nav aria-label="Sections">
       <a href="try.html">Try me</a>
       <a href="#problem">Problem</a>
-      <a href="#demo">Demo</a>
+      <a href="#recording">Demo</a>
       <a href="#architecture">Architecture</a>
       <a href="#evaluation">Evaluation</a>
       <a href="#run">Run it</a>
-      <a href="#live">Live sessions</a>
+      <a href="#live">Live app</a>
     </nav>
   </div>
 </header>
@@ -38,9 +38,9 @@
     <div class="actions">
       <a class="button primary" href="try.html">Try me: review a sample advert</a>
       <a class="button secondary" href="https://github.com/YushBytes/Amazon_Nova_Project">View the source on GitHub</a>
-      <span class="status">Live app: offline between scheduled sessions</span>
+      <span class="status">The full app is not hosted online</span>
     </div>
-    <figure class="viewer">
+    <figure class="viewer" id="recording">
       <video controls preload="metadata" poster="media/walkthrough-poster.png" width="1280" height="800">
         <source src="media/walkthrough.mp4" type="video/mp4">
         <track kind="captions" src="media/walkthrough.vtt" srclang="en" label="English" default>
@@ -207,11 +207,11 @@ docker compose up --build -d       # then open http://localhost:3000</code></pre
 
   <section id="live" aria-labelledby="live-h">
     <div class="wrap split">
-      <header><span class="num">§ 09</span><h2 id="live-h">Live sessions</h2></header>
+      <header><span class="num">§ 09</span><h2 id="live-h">The live app</h2></header>
       <div class="prose">
-        <p><span class="status">Offline between scheduled sessions</span></p>
-        <p>The full application runs on the developer's own machine with real local AI, so it is available only during scheduled sessions. A session is opened for named reviewers: access needs a one-time code sent to an invited email address and a single-use invitation, and then a NovaFlow account. Sessions use an isolated demo database and storage, and end automatically.</p>
-        <p>To request one, contact the author through <a href="https://github.com/YushBytes">GitHub</a>. Between sessions, the recording and screenshots above show the real application.</p>
+        <p><span class="status">Not hosted online. No live session is scheduled.</span></p>
+        <p>This page, “Try me” and the recording are always available. The full application needs a local AI model, so it runs on the developer's own machine. It can be opened for named reviewers in a timed session: access needs a one-time code sent to an invited email address and a single-use invitation, and then a NovaFlow account. Sessions are built to use an isolated demo database and storage, and to end automatically. None has been held yet.</p>
+        <p>To request one, contact the author through <a href="https://github.com/YushBytes">GitHub</a>. The recording and screenshots above show the real application.</p>
       </div>
     </div>
   </section>
@@ -220,9 +220,10 @@ docker compose up --build -d       # then open http://localhost:3000</code></pre
 <footer>
   <div class="wrap">
     <p><span class="wordmark small-mark" aria-hidden="true">NovaFlow</span></p>
+    <p>Designed and built by <a href="https://github.com/YushBytes">YushBytes</a>.</p>
     <p>Source available on <a href="https://github.com/YushBytes/Amazon_Nova_Project">GitHub</a> for review. No licence has been adopted, so all rights are reserved.</p>
     <p>Typefaces: Newsreader (© The Newsreader Project Authors) and IBM Plex (© IBM Corp.), both under the SIL Open Font License 1.1; licences in <a href="fonts/OFL-Newsreader.txt">fonts/</a>. Screens and recordings: the NovaFlow application, with synthetic footage made by the project.</p>
-    <p>Page built 2026-12-24. The live-session status above is maintained by hand; it is not a live health check.</p>
+    <p>Page updated 2026-12-26. The live-app status above is maintained by hand; it is not a live health check.</p>
   </div>
 </footer>
 </body>
