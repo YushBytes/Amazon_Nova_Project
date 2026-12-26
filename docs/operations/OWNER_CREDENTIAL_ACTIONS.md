@@ -4,7 +4,10 @@ These need your accounts. The agent cannot do them or confirm them, so their
 status stays **not confirmed** until you report back.
 
 **Owner's answers, 2026-12-26:** item 1 is done. Item 2 was declined: the
-21st.dev key stays active. The steps stay here in case that changes.
+21st.dev key stays active. **Checked the same day** without showing any key: the
+local signing key was replaced on 2026-12-26, the running app uses it, it is not a
+blocked value and it has never been in Git. Other computers cannot be checked
+from here. The steps stay here in case that changes.
 
 ## 1. Rotate `JWT_SECRET_KEY` anywhere the historical value was used
 

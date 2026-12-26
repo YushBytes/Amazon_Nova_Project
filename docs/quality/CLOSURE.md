@@ -101,7 +101,7 @@ Amazon Nova/                 tracked files (469 + 5 added by this closure)
 - **Working tree:** 12.3 MB tracked (images 8.0 MB, text 4.3 MB).
 - **Local `.git`:** 34 MB (27.2 MiB of loose objects, unpacked).
 - **GitHub:** 11,469 KB as reported by the API.
-- **Largest file:** `docs/screenshots/final-review/review-desktop-06-finding-selected.png`,
+- **Largest file:** `docs/screenshots/final-review/review-desktop-06-finding-selected.png` (removed 2026-12-26, it showed an old interface),
   1.3 MB.
 - **Cleanup evidence:** [REPOSITORY_CLEANUP.md](REPOSITORY_CLEANUP.md),
   458 -> 456 tracked files before the audit documents; locks went from 90

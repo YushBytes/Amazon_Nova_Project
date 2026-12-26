@@ -1,5 +1,9 @@
 # Remediation — scope decision, contract, and what remains
 
+> **Historical (October 2026).** Results moved to MongoDB and corrections gained
+> blur, mask, tracking and local image generation. Current design:
+> [engineering overview](ENGINEERING_OVERVIEW.md).
+
 **Phase 8, 2026-10-21. Extended by Phase 9, 2026-10-21.** This document
 resolves `CLAUDE.md` §9 questions 4 and 3, and is the authority on what
 remediation does in this build.

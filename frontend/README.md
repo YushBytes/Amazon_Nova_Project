@@ -1,18 +1,17 @@
 # NovaFlow frontend
 
-The public site, accounts and the project workspace for NovaFlow. Built in
-upgrade Phase 1 (foundation) and Phase 2 (accounts, sessions, projects) to the
-approved **Redline + dark viewer** direction.
+The public site, accounts and the project workspace for NovaFlow. Built to
+the **Redline + dark viewer** direction.
 
 **Before changing anything visual, read the root [`DESIGN.md`](../DESIGN.md).**
 It is the authoritative visual specification; `app/globals.css` implements its
 tokens and nothing else may introduce a colour, size or duration.
 
-## What exists (Phase 3)
+## What exists
 
 | Route                                                    | What it is                                                                                                         | Data                                                                             |
 | :------------------------------------------------------- | :----------------------------------------------------------------------------------------------------------------- | :------------------------------------------------------------------------------- |
-| `/`                                                      | Marketing landing page with Sign in / Get started                                                                  | Static content. The viewer frame is **illustrative** and labelled so             |
+| `/`                                                      | Landing page with "Try me", a sample review without an account                                                     | Saved results of real local runs; the hero viewer frame is illustrative          |
 | `/sign-in`, `/sign-up`                                   | Authentication (editorial split layout)                                                                            | Real accounts, server-side sessions                                              |
 | `/recover`                                               | New password from a single-use link the operator issued                                                            | `POST /auth/recover`                                                             |
 | `/dashboard`                                             | Greeting, real project counts, recent projects                                                                     | `/auth/session`, `/projects/summary`, `/projects`                                |
@@ -27,10 +26,7 @@ tokens and nothing else may introduce a colour, size or duration.
 | `/status`                                                | System status (public)                                                                                             | **Live** from the backend's `/health/live`, `/health/ready`, `/health/worker`    |
 | `/dev/components`                                        | Design-system showcase                                                                                             | Development only - a production build serves 404                                 |
 
-Videos, brand policies, knowledge base, remediation and reports are shown with
-their phase and are not links: they are not built.
-
-### Upgrade Phase 3 additions
+### Videos
 
 - **Project video library** (`/projects/[id]`): real records with the first
   analysed frame as a thumbnail (or "No preview yet"), status, duration, size.
@@ -48,7 +44,7 @@ their phase and are not links: they are not built.
   videos, each movable into a project once.
 
 Configuration: `NEXT_PUBLIC_UPLOAD_ORIGIN` - the exact storage origin the
-presigned POST goes to (Moto locally). It is the only non-API origin in the
+presigned POST goes to (SeaweedFS locally). It is the only non-API origin in the
 CSP `connect-src`; unset means uploads are blocked and the panel says so.
 
 ## Stack

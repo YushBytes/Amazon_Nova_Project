@@ -1,4 +1,8 @@
-# NovaFlow system architecture
+# NovaFlow system architecture (2026-12-13)
+
+> **Historical. Superseded by the [engineering overview](../ENGINEERING_OVERVIEW.md).**
+> DynamoDB, signed-token logins and the `/upload-reel`, `/jobs` and `/violations`
+> routes below are gone, and everything listed as "planned" has been built.
 
 Status: **Phase 1 audit, 2026-12-13**, at commit `bb4d48a`. Every statement
 below was checked against source on that date. Where a claim rests on tests

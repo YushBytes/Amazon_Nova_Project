@@ -171,7 +171,7 @@ preserved. Commits from `badb2f5` to `83b2299`, all pushed.
 | Real-model evaluation | 0024 | docs/evaluation/*.json |
 | Automatic region tracking | 0025 | 11 tests; IoU 0.996 |
 | Local replacement-image generation | 0026 | **implemented; real-model verification pending** (download) |
-| End-to-end on the stack | - | scripts/local_ai_journey.py PASS twice; docs/screenshots/local-ai/ |
+| End-to-end on the stack | - | scripts/local_ai_journey.py PASS twice; screenshots in Git history at `c804024` |
 
 ## Final engineering closure (2026-12-21)
 

@@ -91,7 +91,7 @@ To be told about a problem, let whatever runs the check act on its exit code.
 | Roll back | `git checkout <previous commit>`, `docker compose up --build -d` | Data is kept; new fields are ignored by older code |
 | Delete everything | `docker compose down -v` | **Deletes all accounts and media** |
 
-In a OneDrive folder, build with the command in the [README](../../README.md#quick-start-0).
+In a OneDrive folder, build with the command in the [README](../../README.md#getting-started).
 
 A crashed container restarts up to five times, then stays stopped so the fault
 is visible. After a reboot, start the app with `docker compose up -d`.
@@ -101,7 +101,7 @@ is visible. After a reboot, start the app with `docker compose up -d`.
 | Sign | Do this |
 | :-- | :-- |
 | `model down` | Start Ollama; `ollama pull qwen3.5:4b`; then "Retry analysis" |
-| Build says `invalid file request` | OneDrive placeholder files. Use the [README](../../README.md#quick-start-0) command |
+| Build says `invalid file request` | OneDrive placeholder files. Use the [README](../../README.md#getting-started) command |
 | `worker down` | `docker compose logs --tail 50 worker`, then `docker compose up -d worker` |
 | Queue keeps growing | One video runs at a time. See [CAPACITY.md](../quality/CAPACITY.md) |
 | Uploads answer 403 | `.env` changed. Restore the previous storage credentials |

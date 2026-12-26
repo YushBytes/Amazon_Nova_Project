@@ -60,26 +60,11 @@ Evidence base:
 6. **Visual walkthrough approval:** the owner reviews the current UI; the CI
    artifacts and `snap()` screenshots are the starting point.
 7. **Version, tag and GitHub release:** only on explicit owner approval. Draft
-   notes are below.
+   notes: see the end.
 
 No release-blocking *code* defect is known. The two UI defects the quality
 sweep found are fixed (`fecd627`).
 
-## Draft release notes (not published)
+## Release notes
 
-**NovaFlow 1.0.0 (draft)**: a multimodal video-compliance workspace, verified
-locally with substitutes for every paid service.
-
-- Accounts with server-side sessions; private projects.
-- Direct-to-S3 uploads analysed by a durable, crash-recovering worker.
-- Versioned brand policies with per-rule outcomes and cited guideline passages.
-- Bounded, human-approved review workflows.
-- Owner-approved corrections (overlay, blur, mask) and evidence-based
-  verification of the corrected output.
-- Immutable report snapshots and analytics.
-- Shared rate limits, atomic backpressure, request correlation.
-- A one-command local Docker stack.
-
-Known limits: no live AWS/Bedrock run yet; detection accuracy unmeasured;
-English-only transcription; no image generation (Nova Canvas is retired); 1 fps baseline sampling; manual
-assistive-technology checks pending.
+The current draft is [RELEASE_NOTES.md](RELEASE_NOTES.md).

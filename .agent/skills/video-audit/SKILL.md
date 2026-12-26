@@ -17,13 +17,8 @@ produces, and how to map them onto a video frame.
 
 ## The model and its coordinate space
 
-The analyzer calls Amazon Bedrock with model id **`amazon.nova-pro-v1:0`**
-(`backend/analyzer.py:71`).
-
-⚠️ Project documentation elsewhere has referred to "Nova 2 Pro". The code has
-only ever used `amazon.nova-pro-v1:0`. Which is correct is an **open question**
-(CLAUDE.md §9 question 6) and is not resolved here — quote the id from the code
-rather than a prose name.
+The default is a local model, `qwen3.5:4b` on Ollama (`backend/local_llm.py`).
+Amazon Nova on Bedrock is optional (`backend/analysis_provider.py`).
 
 Coordinates are **normalized to a 0–1000 grid**, independent of the source
 video's real pixel dimensions (`backend/prompts.py`: "Coordinates must be
@@ -89,7 +84,7 @@ even number because the output is encoded as yuv420p, where odd dimensions
 make the scaler fail or shift the region silently.
 
 **To CSS percentages**, which is what the overlay actually uses
-(`HUDView.tsx:446-449` — dividing by 10 converts 0–1000 straight to 0–100%):
+(dividing by 10 converts 0–1000 straight to 0–100%):
 
 ```
 top:    box[0] / 10 + "%"
@@ -108,14 +103,9 @@ because model output is untrusted:
   `ymin`/`xmin`/`ymax`/`xmax` keys.
 
 The **array form is the canonical output contract** — it is what
-`backend/prompts.py` requests, what `GET /violations/{id}` returns, and what
+`backend/prompts.py` requests, what `GET /videos/{id}/findings` returns, and what
 the frontend consumes. Do not introduce the `{x, y, width, height}` shape
 anywhere.
-
-⚠️ Stored boxes come back from DynamoDB as `Decimal`, which
-`BoundingBox.parse` rejects (it accepts only int/float, because its input is
-model JSON). `remediation._normalised_box` converts first. Reading a stored box
-without that conversion silently drops it.
 
 ## Agent instructions
 

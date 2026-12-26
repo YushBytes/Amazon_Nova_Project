@@ -4,7 +4,7 @@
 
 | Level | Verdict | Evidence, or what is missing |
 | :-- | :-- | :-- |
-| Engineering complete | **Yes**, for the local product | No known defect blocks normal use. Limits are listed in the [README](../../README.md#limits) |
+| Engineering complete | **Yes**, for the local product | No known defect blocks normal use. Limits are listed in the [README](../../README.md#limitations) |
 | Locally verified | **Yes** | Test suites, a real-model journey and the recording ([report](PRODUCT_QUALITY_REPORT.md)) |
 | Docker deployment verified | **Yes**, on this laptop | Production-mode stack: 79 settings checked, none refused; API audit 52/52; proxy probe 28/28; a killed worker recovered; backup and restore of data and media |
 | Static portfolio | **Published 2026-12-26**: <https://yushbytes.github.io/Amazon_Nova_Project/> | GitHub Pages, HTTPS, no backend. Checked live at three sizes: files match the commit, both videos and captions play, "Try me" works, no axe violation |
@@ -26,6 +26,8 @@ Only the owner can do these. Credentials are answered and the page is approved; 
 | :-- | :-- |
 | Anything public | Credentials answered 2026-12-26: signing key replaced; 21st.dev key still active by owner decision, an open risk to that account; revoking it is recommended ([record](../security/AUTHENTICATION.md)) |
 | ~~Publishing the page~~ | Approved and published 2026-12-26 |
+| Relying on data in the app | Make a first backup; none exists yet. It holds personal data, so use an encrypted disk ([how](../operations/OPERATIONS.md)) |
+| The v1.0.0 release | Approve the licence, the new name and the tag ([steps](../LICENSING_AND_VERSIONING.md#release-steps-after-approval)) |
 | A live demo | Choose who is invited; authorize that one session |
 | Saying "accessible" | The 15-minute screen reader and High Contrast check ([list](../ACCESSIBILITY_CHECKS.md#owner-checklist-15-minutes)) |
 | Calling it open source | Adopt a licence. Apache-2.0 is recommended and drafted ([why](../LICENSING_AND_VERSIONING.md)) |

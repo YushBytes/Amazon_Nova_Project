@@ -1,5 +1,7 @@
 # NovaFlow completion matrix (2026-12-21, updated after the hybrid local-AI program)
 
+> **Historical.** Current status: [DEPLOYMENT_READINESS](quality/DEPLOYMENT_READINESS.md).
+
 This compares every phase of PROMPTS.md (upgrade Phases 0-13) with the code
 and evidence at `main`. **NovaFlow is not fully complete.** Every
 engineering item that can be done for free is built and tested. What

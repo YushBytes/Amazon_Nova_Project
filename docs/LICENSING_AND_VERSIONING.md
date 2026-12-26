@@ -15,7 +15,8 @@ created without the owner's explicit approval (CLAUDE.md §11.0.13).
   (MIT), OpenCV (Apache-2.0), numpy (BSD), Next.js and React (MIT), Radix
   (MIT), TanStack Query (MIT).
 
-MIT would also work. Apache-2.0 is preferred for its patent clause.
+MIT would also work and is shorter; Apache-2.0 is preferred for its patent
+clause. With no licence, people may read the code on GitHub but not reuse it.
 
 ## Things the licence does not cover (record in README/NOTICE)
 
@@ -32,13 +33,36 @@ MIT would also work. Apache-2.0 is preferred for its patent clause.
 
 ## Versioning
 
-- Semantic Versioning. Recommended first tag: **v0.9.0**. The software is
-  feature-complete for local mode but not production-ready: AWS is
-  unverified and the credential actions are open.
-- **v1.0.0** after the owner-only items close, live cloud validation is done
-  (or AWS mode is explicitly scoped out), and the evaluation is broadened.
+Semantic Versioning. **Proposed tag: v1.0.0**, a portfolio release. An earlier
+version of this page proposed v0.9.0 until cloud validation was done. On
+2026-12-26 the owner deferred cloud deployment, so 1.0 covers the local product
+and the release notes say plainly that cloud paths are unverified.
 
-## Dependency licence scan (re-run 2026-12-22 after the cleanup; uncertainty resolved)
+## Repository name
+
+**Recommended: rename `Amazon_Nova_Project` to `NovaFlow`.** The default model is
+Qwen, Amazon Nova has never been run live, and the current name suggests an
+Amazon project. The name was free on this account on 2026-12-26.
+
+GitHub redirects old repository and `git` addresses, but **not the Pages site**:
+its address becomes `https://yushbytes.github.io/NovaFlow/` and the old one stops
+working. Rename before sharing the link widely.
+
+## Release steps after approval
+
+1. Licence: move `docs/proposed/LICENSE` and `NOTICE` to the root; update the
+   licence lines in the README and the site footer.
+2. Rename the repository, update the addresses in the README, `site/`,
+   `frontend/lib/site.ts` and current docs, and set the website field.
+3. Set the description and topics:
+   - "Reviews video adverts against brand rules with local AI, shows the evidence,
+     and verifies human-approved corrections."
+   - `computer-vision`, `multimodal-ai`, `video-analysis`, `human-in-the-loop`,
+     `ocr`, `rag`, `ollama`, `fastapi`, `nextjs`, `mongodb`, `ffmpeg`, `python`
+4. Push, run the Pages workflow, and wait for all nine jobs.
+5. Tag that commit `v1.0.0` and publish [RELEASE_NOTES.md](RELEASE_NOTES.md).
+
+## Dependency licence scan (2026-12-22)
 
 - **Python runtime lock: 73 packages** (was 90 before `strands-agents` was
   dropped).

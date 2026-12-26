@@ -13,6 +13,13 @@ settings or visibility, history rewrites.
 
 ## Current checkpoint
 
+- **Portfolio closure (2026-12-26).** README rebuilt to the owner's template with
+  a demo GIF; `docs/ENGINEERING_OVERVIEW.md` added; stale documents marked
+  historical; two folders of outdated screenshots removed (in history at
+  `c804024`). Cloud deployment is deferred by the owner. Waiting for approval:
+  licence, rename to `NovaFlow`, description and topics, tag `v1.0.0`
+  (`docs/LICENSING_AND_VERSIONING.md`).
+
 - **Deployment Stage 2 (2026-12-26): the static portfolio is public** at
   <https://yushbytes.github.io/Amazon_Nova_Project/> ("Try me" at `try.html`).
   GitHub Pages, `pages.yml`, run by hand after a change to `site/`. The

@@ -1,5 +1,10 @@
 # Security Operations Runbook
 
+> **Historical (October 2026).** Written before server-side sessions. Current
+> procedures: [OPERATIONS](operations/OPERATIONS.md) and
+> [AUTHENTICATION](security/AUTHENTICATION.md). Section 3.2 no longer applies:
+> rate limits are shared through MongoDB (`RATE_LIMIT_BACKEND`, ADR 0017).
+
 **NovaFlow / Brand Guardian**
 **Last updated:** 2026-10-19 (Phase 3.5)
 

@@ -1,5 +1,9 @@
 # Pipeline Operations
 
+> **Historical (October 2026).** Results moved to MongoDB and corrections gained
+> blur, mask, tracking and local image generation. Current design:
+> [engineering overview](ENGINEERING_OVERVIEW.md).
+
 **NovaFlow / Brand Guardian — Phase 4**
 **Last updated:** 2026-10-19
 
