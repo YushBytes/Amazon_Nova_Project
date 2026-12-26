@@ -128,6 +128,29 @@ def test_a_moving_item_is_one_issue_and_is_followed():
     assert len(out["issues"]) == 1 and out["issues"][0]["suggested_correction"]["motion"] == "tracked"
 
 
+def test_a_followed_region_starts_from_the_finding_that_anchors_the_tracking():
+    """Tracking starts at the finding's own time. A box from another moment
+    put the mask on the background and left the item in view."""
+    # It grows as it moves, so its largest box is never where it was first seen.
+    boxes = [[400 - 20 * t, 100 + 200 * t, 500 + 20 * t, 200 + 220 * t] for t in range(4)]
+    rows = [{"frame_number": t, "timestamp": float(t), "detections": [
+        {"category_key": "c", "description": "", "bounding_box": box, "rule_id": RIVAL["rule_id"],
+         "text_read": "RIVALCOLA", "text_match": "exact"}]} for t, box in enumerate(boxes)]
+    issue = issues.build(rows, {"rules": [RIVAL], "rule_checks": []}, {"sampling": {"scene_cuts": []}})["issues"][0]
+    around = lambda s, b: s[0] <= b[0] and s[1] <= b[1] and s[2] >= b[2] and s[3] >= b[3] and s[1] > b[1] - 50  # noqa: E731
+    assert around(issue["suggested_correction"]["bounding_box"], issue["evidence"]["bounding_box"])
+    for box in boxes:
+        fix = issues.suggestion_for(issue, box)
+        assert around(fix["bounding_box"], box) and fix["motion"] == "tracked"
+        assert fix["end_seconds"] == issue["suggested_correction"]["end_seconds"]
+    assert issues.suggestion_for(issue, None) is None        # nothing to follow from: the owner draws it
+
+
+def test_a_still_region_keeps_covering_every_sighting():
+    can = issues.build(advert(), {"rules": [RIVAL], "rule_checks": []}, PUBLISHED)["issues"][0]
+    assert issues.suggestion_for(can, [1, 1, 2, 2]) == can["suggested_correction"]
+
+
 def branding(name, t, lines=None, risk="high"):
     return {"frame_number": t, "timestamp": float(t), "detections": [
         {"category_key": "competitor_branding", "description": f"Shows {name}.", "risk_level": risk,

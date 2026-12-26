@@ -177,6 +177,30 @@ def test_a_tracked_edit_is_frozen_for_approval_and_built(client, fake_db, tmp_pa
     assert record["reconstruction"]["method"] == "solid_mask+tracked"
 
 
+@pytest.mark.parametrize("frame", [0, 1, 3])
+def test_the_offered_correction_covers_a_moving_item_from_any_sighting(client, fake_db, tmp_path, frame):
+    alice = session_headers(fake_db, "alice")
+    truth = moving_clip(tmp_path / "s.mp4", speed=(150.0, 0.0))
+    vid, _ = _proposal(client, alice, (tmp_path / "s.mp4").read_bytes())
+    rows = sorted((d for d in fake_db["analysis_frames"].docs if d["video_id"] == vid), key=lambda d: d["frame_number"])
+    found = next(d["detections"][0] for d in rows if d.get("detections"))
+    for row in rows:                      # the item is seen in every frame, a little larger near the middle
+        y1, x1, y2, x2 = truth(float(row["timestamp"]))
+        grow = 12 if row["frame_number"] == 2 else 0
+        row["detections"] = [{**found, "bounding_box": [y1 - grow, x1 - grow, y2 + grow, x2 + grow]}]
+    fake_db["remediations"].docs.clear()
+    made = client.post("/remediations", json={"video_id": vid, "frame_number": frame, "detection_index": 0},
+                       headers=alice).json()
+    fix = made["suggested"]
+    assert fix["motion"] == "tracked" and fix["start_seconds"] == 0.0
+    edit = client.patch(f"/remediations/{made['remediation_id']}/edit", headers=alice,
+                        json={"revision": 0, "method": "mask", **fix}).json()["edit"]
+    assert edit["track_covers_window"] is True and edit["track"]["anchor_t"] == pytest.approx(frame, abs=0.05)
+    for point in edit["track"]["points"]:
+        want, got = truth(point["t"]), point["box"]
+        assert got[1] <= want[1] + 12 and got[3] >= want[3] - 12, (frame, point["t"], want, got)
+
+
 def test_an_incomplete_track_cannot_be_built(client, fake_db, tmp_path):
     alice = session_headers(fake_db, "alice")
     truth = moving_clip(tmp_path / "c.mp4", cut_at=2.0)

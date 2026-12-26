@@ -306,9 +306,27 @@ def _exposure(first: float, last: float, times: list[float], cuts: list[float],
             "end_known": bool(went) or (after is None and duration is not None)}
 
 
-def _suggested(members: list[dict], window: tuple[float, float]) -> dict | None:
+def _padded(box: list[float]) -> list[float]:
+    # The model's boxes run small: measured, 3% left a strip of a can uncovered.
+    pad_y, pad_x = 0.08 * (box[2] - box[0]), 0.08 * (box[3] - box[1])
+    return [round(max(0.0, box[0] - pad_y), 1), round(max(0.0, box[1] - pad_x), 1),
+            round(min(1000.0, box[2] + pad_y), 1), round(min(1000.0, box[3] + pad_x), 1)]
+
+
+def suggestion_for(issue: dict, box: list[float] | None) -> dict | None:
+    """The issue's suggestion, for a correction proposed from one finding.
+
+    Tracking starts at that finding's own time, so a moving region must be the
+    finding's own box; one from another moment would follow the background."""
+    fix = issue.get("suggested_correction")
+    if not fix or fix["motion"] == "static":
+        return fix
+    return {**fix, "bounding_box": _padded(box)} if box else None
+
+
+def _suggested(members: list[dict], window: tuple[float, float], anchor: list[float] | None) -> dict | None:
     """Region and time that cover every sighting, as a starting point the owner
-    reviews. A region that moves is followed instead of blown up."""
+    reviews. A region that moves is followed from `anchor`, the evidence box."""
     boxes = [m["bounding_box"] for m in members if m.get("bounding_box")]
     if not boxes:
         return None
@@ -317,11 +335,7 @@ def _suggested(members: list[dict], window: tuple[float, float]) -> dict | None:
     area = lambda b: (b[2] - b[0]) * (b[3] - b[1])  # noqa: E731
     largest = max(boxes, key=area)
     moving = area(union) > 2.5 * area(largest)
-    box = largest if moving else union
-    # The model's boxes run small: measured, 3% left a strip of a can uncovered.
-    pad_y, pad_x = 0.08 * (box[2] - box[0]), 0.08 * (box[3] - box[1])
-    return {"bounding_box": [round(max(0.0, box[0] - pad_y), 1), round(max(0.0, box[1] - pad_x), 1),
-                             round(min(1000.0, box[2] + pad_y), 1), round(min(1000.0, box[3] + pad_x), 1)],
+    return {"bounding_box": _padded(anchor if moving and anchor else union),
             "start_seconds": round(window[0], 3), "end_seconds": round(window[1], 3),
             "motion": "tracked" if moving else "static"}
 
@@ -457,7 +471,7 @@ def build(frames: list[dict], policy: dict | None, published: dict | None = None
                 else _why(rule, members[0]["category_key"]),
                 "certainty": certainty, "certainty_basis": basis,
                 "recommended_action": _visual_action(boxed, exposure),
-                "suggested_correction": _suggested(members, exposure["window"]),
+                "suggested_correction": _suggested(members, exposure["window"], rep.get("bounding_box")),
                 "needs_review": True,
                 "evidence": {"frame_number": rep["frame_number"], "detection_index": rep["detection_index"],
                              "timestamp": rep["timestamp"], "bounding_box": rep.get("bounding_box")},

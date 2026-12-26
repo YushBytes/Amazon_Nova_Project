@@ -383,8 +383,7 @@ async def create_proposal(
     return view
 
 
-async def _suggested_correction(record: dict, owner: str, frame_number: int,
-                                detection_index: int) -> dict | None:
+async def _suggested_correction(record: dict, owner: str, finding) -> dict | None:
     """Region and time of the whole ISSUE this finding belongs to, so a
     correction starts from everything that was seen, not from one still."""
     import frame_store
@@ -396,9 +395,9 @@ async def _suggested_correction(record: dict, owner: str, frame_number: int,
     published = record.get("published") or {}
     built = issues.build(rows, published.get("policy"), published)
     for issue in built["issues"] + built["set_aside"]:
-        if any(f["frame_number"] == frame_number and f["detection_index"] == detection_index
+        if any(f["frame_number"] == finding.frame_number and f["detection_index"] == finding.detection_index
                for f in issue["findings"]):
-            return issue.get("suggested_correction")
+            return issues.suggestion_for(issue, finding.bounding_box)
     return None
 
 
@@ -446,7 +445,7 @@ async def propose_for_finding(
         finding_fingerprint=finding.fingerprint,
         finding=_finding_payload(finding),
         proposal=_proposal_payload(proposal),
-        suggested=await _suggested_correction(record, owner, frame_number, detection_index),
+        suggested=await _suggested_correction(record, owner, finding),
     )
     return remediation_repo.view(created), True
 
@@ -1164,7 +1163,8 @@ async def _track(record: dict, owner: str, edit: dict) -> dict:
     video = await video_repo.get_video(record["video_id"])
     if video.get("owner") != owner:
         raise HTTPException(status_code=404, detail="Not found")
-    anchor = float((record.get("finding") or {}).get("timestamp_seconds") or edit["start_seconds"])
+    seen_at = (record.get("finding") or {}).get("timestamp_seconds")  # 0.0 is a real time
+    anchor = float(edit["start_seconds"] if seen_at is None else seen_at)
 
     def _run() -> dict:
         with source_store.materialise(video) as path:
