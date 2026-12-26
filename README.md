@@ -1,197 +1,234 @@
 # NovaFlow
 
-**Check a video ad against your brand's rules, fix what breaks them, and prove
-the fix.** NovaFlow samples an ad's frames and runs a vision-language model,
-text recognition and speech transcription on your own machine. It shows each
-issue with the time, the place in the picture, the rule and the evidence. You
-approve a blur, a mask or a cover image; it renders a **new** video and
-analyses that video again to see whether the issue is gone.
+> Brands publish more video than people can check. NovaFlow reviews a video
+> advert against a brand's own rules, shows the evidence for each issue, applies
+> the correction a person approves, and checks the new video again.
 
-**[See the project page](https://yushbytes.github.io/Amazon_Nova_Project/)** ·
-**[Try me: review a sample advert](https://yushbytes.github.io/Amazon_Nova_Project/try.html)** ·
-[Watch the recording](https://yushbytes.github.io/Amazon_Nova_Project/#recording) ·
-[Measured results](https://yushbytes.github.io/Amazon_Nova_Project/#evaluation)
+![NovaFlow finding a rival brand in an advert, masking it after approval, and checking the corrected video](docs/demo.gif)
 
-The project page is public and always on. "Try me" needs no account and
-replays saved results of real local-AI runs; it is not live analysis. **The
-application itself is not hosted**: run it on your own computer, below.
+*Excerpts from a real run with local AI on an invented advert. Waiting is cut.*
 
-![A video result: the issue list, the player and the marked region](docs/screenshots/product/results-desktop.png)
+**Live demo:** [project page](https://yushbytes.github.io/Amazon_Nova_Project/) ·
+[**Try me**: review a sample advert, no account](https://yushbytes.github.io/Amazon_Nova_Project/try.html) ·
+[full recording, 1 min 52 s](https://yushbytes.github.io/Amazon_Nova_Project/#recording)
 
-- **Local and free by default.** `qwen3.5:4b` on Ollama, RapidOCR, Whisper and
-  a small embedding model. No cloud account, no per-video cost.
-- **Evidence before opinion.** Exact wording is checked against text that was
-  actually read. A rule that could not be checked is never
-  shown as passed.
-- **A person decides.** Nothing is corrected without approval of that exact
-  version, and the original upload is never changed.
+"Try me" replays saved results of real local-AI runs; nothing is analysed while
+you click. The application itself is not hosted: run it on your own computer.
 
-## What it does
+## Features
 
-| Step | What you get |
-| :-- | :-- |
-| 1. Project | A private workspace. Add your own brand names so they are not mistaken for a rival's |
-| 2. Brand policy | Versioned rules: what must not appear, what must appear, exact wording, allowed names, spoken phrases, file requirements |
-| 3. Guidelines (optional) | Upload brand documents; results cite the matching passage |
-| 4. Upload and analyse | One issue per item, with start and end time, region, severity, certainty and the reason |
-| 5. Review workflow (optional) | A bounded assistant proposes the next steps; anything that creates or spends waits for approval |
-| 6. Correct | Blur, solid mask or cover image, fixed or following a moving object, with a preview |
-| 7. Verify | The corrected video is analysed again; the result says what was found, not "compliant" |
-| 8. Report | An unalterable snapshot, printable or as CSV |
+- **Write brand rules:** what must not appear, what must appear, exact wording,
+  allowed names, spoken phrases and file limits. Published versions never change.
+- **Review issues, not raw detections:** each has a time range, a marked region,
+  the rule, a severity, and how certain it is and why.
+- **Check text and speech:** on-screen text and English speech are read by
+  dedicated models, so exact wording rests on evidence, not opinion.
+- **Cite your guidelines:** upload brand documents; results link to the passage.
+- **Use an assisted review:** a local model suggests the next step from a fixed
+  list. Anything that runs a model or creates something waits for approval.
+- **Correct a video:** blur, solid mask or cover image, fixed or following a
+  moving object, with a preview. The original upload is never changed.
+- **Verify the correction:** the new video is analysed again. The answer can be
+  "gone", "still visible", "others remain" or "could not tell".
+- **Export a report:** a snapshot that cannot be edited, for print or CSV.
 
-Without a policy, a project gets a general check for third-party branding,
-unsafe content, offensive text and prohibited activity. Its findings are
-*potential concerns*, not violations.
+## Tech Stack
 
-## Measured results
+- **Frontend:** Next.js 16, React 19, TypeScript (strict), Tailwind CSS 4, Radix UI, TanStack Query
+- **Backend:** Python, FastAPI, Pydantic, PyMongo (async), a separate durable worker
+- **Database and storage:** MongoDB 7, S3-compatible storage (SeaweedFS locally)
+- **Media:** FFmpeg, OpenCV
+- **Local AI:** Ollama, ONNX Runtime, faster-whisper ([models below](#ai-models))
+- **Quality:** pytest, Vitest, Playwright, axe, GitHub Actions, gitleaks, pip-audit
 
-Real local model, `qwen3.5:4b`, on one laptop (6 cores, 15 GB RAM, integrated
-Radeon GPU). All sets are small; read these as evidence of behaviour, not as an
-accuracy guarantee.
+## Getting Started
 
-| Check | Result |
-| :-- | :-- |
-| 10 synthetic adverts, 12 violations | all 12 found, 0 false alarms. One of the 12, a half-second claim, was missed by the previous build and prompted the fix, so only the other 11 are unseen evidence |
-| One rival brand on 34 scored real photographs | precision 0.86 (0.65-0.95), recall 1.00 (0.82-1.00); same verdicts on a repeat run |
-| Correction verdicts, including deliberate failures | 15 of 16 correct. The wrong one was a false failure, since fixed |
-| Time | 6 s advert: 71 s. 18 s advert: 4.5-5.5 minutes |
+### Prerequisites
 
-Method, per-clip results and every known miss:
-[`docs/quality/PRODUCT_QUALITY_REPORT.md`](docs/quality/PRODUCT_QUALITY_REPORT.md).
-Speed, memory and how many people it can serve:
-[`docs/quality/CAPACITY.md`](docs/quality/CAPACITY.md).
+- Docker Desktop with 8 GB of memory, and about 10 GB of free disk
+- Python 3.11 or newer
+- [Ollama](https://ollama.com) 0.40 or newer
 
-A two-minute [recording of the real application](https://yushbytes.github.io/Amazon_Nova_Project/#recording), with
-captions, is on the project page.
-
-**[Try me](https://yushbytes.github.io/Amazon_Nova_Project/try.html)** lets a visitor review the same sample advert
-without signing in; the app has it on its home page too. It replays the saved results of real local-model runs
-([`run.json`](site/media/try/run.json)); it does not run the AI.
-
-## Quick start ($0)
-
-Needs Docker Desktop (8 GB for its VM), Python 3.11+ and
-[Ollama](https://ollama.com) 0.40+, and about 10 GB of disk.
+### Installation
 
 ```bash
-python scripts/init_local_env.py   # random secrets into .env (git-ignored)
+git clone https://github.com/YushBytes/Amazon_Nova_Project.git
+cd Amazon_Nova_Project
+python scripts/init_local_env.py   # writes random secrets to .env
 ollama pull qwen3.5:4b             # the vision model, about 3.4 GB
 docker compose up --build -d       # then open http://localhost:3000
 ```
 
-If the build stops with `invalid file request`, the folder is synced by
-OneDrive, whose files Docker cannot read. Build from a copy, in PowerShell:
+It costs nothing: everything runs on your machine and no cloud account is
+needed. If the build stops with `invalid file request`, OneDrive is syncing the
+folder and Docker cannot read it. Build from a copy, in PowerShell:
 
 ```powershell
 $env:NOVAFLOW_BUILD_ROOT = python scripts/build_context.py; docker compose up --build -d
 ```
 
-Everything binds to `127.0.0.1`, and nothing reaches AWS. Create an account,
-then follow the setup steps on the project page. A fresh install has no users.
-Optional local image generation: [`docs/operations/LOCAL_DEPLOYMENT.md`](docs/operations/LOCAL_DEPLOYMENT.md).
-Health checks, backup, restore and rollback:
-[`docs/operations/OPERATIONS.md`](docs/operations/OPERATIONS.md).
+## Environment Variables
 
-## Architecture
+`init_local_env.py` creates `.env` for you. Git ignores that file; never commit
+it. The Docker setup needs only these:
 
 ```
-Browser ── Next.js frontend (:3000)
-   │  HttpOnly session cookie + CSRF token; uploads go straight to storage
-   ▼
-FastAPI (:8000) ── accounts, projects, policies, uploads, results, reports
-   │                accepts a job by writing it down, then answers
-   ├── MongoDB ... records, job queue, frame results
-   └── S3 API .... videos, frames, corrected outputs (SeaweedFS locally)
-Worker ── claims jobs under a lease; a crashed worker's job is picked up again
-   ├── FFmpeg ............. sampling, scene cuts, rendering corrections
-   ├── RapidOCR, Whisper .. on-screen text, speech
-   ├── Ollama ............. frame analysis, workflow planning
-   └── OpenCV ............. tracking a moving region
+NOVAFLOW_JWT_SECRET_KEY=generated_random_value
+NOVAFLOW_S3_ACCESS_KEY=generated_random_value
+NOVAFLOW_S3_SECRET_KEY=generated_random_value
+NOVAFLOW_S3_SSE_KEY=generated_random_value
 ```
 
-| Layer | Technology |
+Every optional setting is explained in [`.env.example`](.env.example).
+
+## Usage
+
+1. Open <http://localhost:3000> and create an account. A new install has no users.
+2. Create a project and a brand policy, then publish the policy.
+3. Upload an advert of up to 60 seconds and start the analysis.
+4. Review the issues. Choose a correction, preview it and approve it.
+5. Read the result of the second analysis, then create a report.
+
+A 6-second advert takes about 71 seconds on the test laptop, and an 18-second
+one takes 4.5 to 5.5 minutes.
+
+## Screenshots
+
+| Issues and evidence | Correction preview |
 | :-- | :-- |
-| Frontend | Next.js 16, React 19, TypeScript (strict), Tailwind CSS 4, Radix UI, TanStack Query |
-| Backend | Python, FastAPI, PyMongo (async), Pydantic, Argon2id, FFmpeg |
-| AI | Qwen 3.5 4B (Ollama), RapidOCR, Whisper base.en, bge-small, Median Flow tracking, optional LCM image generation |
-| Data | MongoDB 7, S3-compatible storage |
-| Quality | pytest, Vitest, Playwright, axe, gitleaks, pip-audit, GitHub Actions |
+| ![Issue list beside the player, with the flagged region marked](site/media/workspace-desktop.png) | ![Correction editor with before and after frames](site/media/correction-desktop.png) |
+| **Check of the corrected video** | **Report** |
+| ![Result of analysing the corrected video](site/media/verdict-desktop.png) | ![Project report listing what is still open](site/media/report-desktop.png) |
 
-**How an analysis works.** One frame per second (scene changes are an option).
-Between those frames, text recognition alone looks four times a second for
-wording the policy lists. Text is read first; unchanged frames are analysed once; the model checks each
-remaining frame against the policy; its answers are validated and matched with
-the text that was read; findings are grouped into issues that end at scene
-cuts. Results become visible in one step, so a failed re-run never replaces a
-good one. Decisions are recorded in
-[`docs/architecture/decisions/`](docs/architecture/decisions/), most recently
-[ADR 0032](docs/architecture/decisions/0032-evidence-first-issues-and-exact-corrections.md)
-and [ADR 0033](docs/architecture/decisions/0033-access-links-text-probe-and-operations.md).
+## How It Works
 
-**Amazon Nova** (Bedrock) can replace the local model. That path is billed,
-off by default, and has **never been run against the live service**; only its
-request and response contract is tested.
+```mermaid
+flowchart LR
+    B[Browser<br/>Next.js] --> A[FastAPI]
+    B -- signed upload --> S[(S3-compatible<br/>storage)]
+    A --> M[(MongoDB<br/>records and job queue)]
+    A --> S
+    W[Worker] --> M
+    W --> S
+    W --> F[FFmpeg and OpenCV<br/>sample, track, render]
+    W --> T[RapidOCR and Whisper<br/>text and speech]
+    W --> O[Ollama<br/>vision and planning]
+```
 
-## Security
+1. **Sample.** FFmpeg takes one frame a second. Between them, text recognition
+   alone looks four times a second for wording the policy lists.
+2. **Analyse.** Text is read first, then the vision model checks each frame that
+   changed. Its answers are validated and matched with the text.
+3. **Group.** Repeated findings become one issue that ends at a scene cut.
+4. **Approve.** A person approves one exact version of a correction.
+5. **Verify.** A new video is rendered and analysed under the same policy
+   version. Only that second analysis can report an issue as gone.
 
-Server-side revocable sessions, CSRF tokens and origin checks, ownership
-checked on every route (404, never 403), Argon2id, shared rate limits, queue
-limits, invitation-only sign-up in production, single-use recovery links,
-uploads signed for one key and size, short-lived media links, a nonce
-CSP. Text from documents, frames or speech is data and never selects a tool.
-See [`docs/security/`](docs/security/) and
-[`docs/quality/SECURITY_ASSESSMENT.md`](docs/quality/SECURITY_ASSESSMENT.md).
+Design decisions, trade-offs and problems solved:
+[**Engineering overview**](docs/ENGINEERING_OVERVIEW.md).
 
-## Development and tests
+### AI models
+
+| Purpose | Model | Runs on |
+| :-- | :-- | :-- |
+| Frame analysis, planning the assisted review | Qwen 3.5 4B (`qwen3.5:4b`) | Ollama |
+| On-screen text | RapidOCR | ONNX Runtime |
+| English speech | Whisper base.en | faster-whisper |
+| Guideline search | bge-small-en-v1.5, combined with keyword search | ONNX Runtime |
+| Cover images (optional) | LCM Dreamshaper v7 | ONNX Runtime |
+
+Amazon Nova on Bedrock can replace the local vision model. It is billed, off by
+default, and has **never been run against the live service**.
+
+## Measured Results
+
+Real local model runs on one laptop (Ryzen 5 5600H, 15 GB RAM, integrated
+GPU). The sets are small: read them as evidence of behaviour, not as an
+accuracy guarantee.
+
+| Check | Result |
+| :-- | :-- |
+| 10 synthetic adverts, 12 violations | 12 found, 0 false alarms. One had been missed and prompted a fix, so 11 count as unseen |
+| One rival brand in 34 licensed photographs | Precision 0.86, recall 1.00 (95% intervals 0.65-0.95 and 0.82-1.00) |
+| Verdicts after a correction | 15 of 16 right; the wrong one, a false failure, is fixed |
+
+Three kinds of evidence are kept apart:
+
+- **Real AI evaluation:** the table above.
+  [Method and every known miss](docs/quality/PRODUCT_QUALITY_REPORT.md).
+- **Automated tests:** 2,323 pass on every push. They check the software with a
+  scripted model, so they say nothing about AI accuracy.
+- **"Try me":** a replay of [saved real results](site/media/try/run.json).
+
+## Security and Reliability
+
+- Sessions live on the server and can be revoked. Requests that change data need
+  a CSRF token. Passwords use Argon2id.
+- Ownership is checked on every private route; someone else's id answers 404.
+- Text found in videos or documents is treated as data and never picks a tool.
+- Jobs are saved before the API answers. If a worker dies, another one takes the
+  job over, and a failed re-run never replaces a good result.
+- Nine CI jobs run tests, dependency audits and a secret scan on every push.
+
+Details: [security assessment](docs/quality/SECURITY_ASSESSMENT.md) ·
+[operations, backup and restore](docs/operations/OPERATIONS.md).
+
+## Running the Tests
 
 ```bash
-uv pip sync backend/requirements-dev.lock      # hash-locked
-cd backend && pytest                           # unit and FFmpeg tests
-pytest -m requires_local_model                 # real models; not run in CI
-cd ../frontend && npm ci && npm test           # Vitest
-npm run test:e2e                               # Playwright, mocked API
-npm run test:e2e:integration                   # Playwright, real backend
+uv pip sync backend/requirements-dev.lock
+cd backend && pytest               # API, worker and FFmpeg
+cd ../frontend && npm ci && npm test
+npm run test:e2e                   # browser, with a mocked API
 ```
 
-MongoDB tests need `MONGODB_TEST_URL` naming a disposable database, and
-`NOVAFLOW_REQUIRE_INTEGRATION=1` turns a missing dependency into a failure, as
-in CI. Against a running stack: `scripts/advert_evaluation.py` (accuracy),
-`scripts/local_ai_journey.py` (whole journey), `scripts/audit_api.py`
-(security), `scripts/compose_smoke.py` (kill, recover, persist).
-Running parts by hand:
-[`docs/operations/DEVELOPMENT_SETUP.md`](docs/operations/DEVELOPMENT_SETUP.md).
-Settings: [`.env.example`](.env.example).
+MongoDB tests, real-model tests and running parts by hand:
+[development setup](docs/operations/DEVELOPMENT_SETUP.md).
 
-## Limits
+## Limitations
 
-- **It assists a reviewer; it does not certify.** No legal or regulatory
-  review. An issue-free result means nothing was detected in the sampled
-  frames.
-- **One frame per second**: a logo or object visible for less than a second can
-  be missed. Wording your policy lists is looked for more often.
-- **Brand recognition is strongest when the name is readable.** Logos without
-  text rely on a 4B model, which confused look-alike cans on real photographs.
-- **Slow on a laptop**: several seconds per distinct frame, one video at a time.
-- **English** for speech and guideline search. Text recognition can misread
-  small or stylised lettering.
-- **Corrections conceal; they do not repair.** Edges are hard, nothing is
-  painted back in, and tracking stops rather than guesses.
-- **No email service**: addresses are not verified, and a forgotten password
-  needs a link from whoever runs the installation.
-- **The application is not publicly deployed**; only the
-  [project page](https://yushbytes.github.io/Amazon_Nova_Project/) is. What is verified, and what the owner must do
-  first: [`docs/quality/DEPLOYMENT_READINESS.md`](docs/quality/DEPLOYMENT_READINESS.md).
-  How: [`docs/operations/DEPLOYMENT_RUNBOOK.md`](docs/operations/DEPLOYMENT_RUNBOOK.md).
+- **It assists a reviewer; it does not certify.** No issues means nothing was
+  detected in the frames it looked at.
+- A logo without readable text that shows for less than a second can be missed.
+- The 4B model confuses look-alike products, so those findings ask for
+  confirmation. Marked regions are approximate.
+- It is slow on a laptop and analyses one video at a time.
+- Speech and guideline search work in English only.
+- Corrections cover a region with hard edges; they do not repaint the picture.
+- There is no email service, so addresses are not verified.
+- The application is not deployed, and no cloud path has been tested live.
 
-## Repository
+## Folder Structure
 
-| Path | Contents |
-| :-- | :-- |
-| `backend/` | API, worker, pipeline and tests |
-| `frontend/` | Web application ([README](frontend/README.md)) |
-| `scripts/` | Setup, demo, evaluation and audit tools |
-| `infra/` | Demo proxy, and AWS templates that have never been deployed |
-| `docs/` | [Documentation index](docs/README.md) |
-| `DESIGN.md` | Visual specification |
+```
+Amazon_Nova_Project/
+├── backend/        # FastAPI, worker, AI pipeline and tests
+├── frontend/       # Next.js application
+├── site/           # Public project page and "Try me"
+├── docs/           # Documentation, evidence and the demo GIF
+├── infra/          # Demo proxy; AWS templates, never deployed
+├── scripts/        # Setup, evaluation, backup and audit tools
+├── compose.yaml    # The local stack
+├── .env.example
+└── README.md
+```
 
-No licence has been adopted yet, so all rights are reserved.
+All documents: [documentation index](docs/README.md).
+
+## Contributing
+
+Bug reports and questions are welcome as GitHub issues. Please open an issue
+before starting a pull request.
+
+## License
+
+No licence has been adopted yet, so all rights are reserved. You may read the
+code here; ask before reusing it. Models and other components keep
+[their own licences](docs/LICENSING_AND_VERSIONING.md).
+
+## Author
+
+**YushBytes**
+
+- GitHub: [github.com/YushBytes](https://github.com/YushBytes)
+- Portfolio: [NovaFlow project page](https://yushbytes.github.io/Amazon_Nova_Project/)
