@@ -8,6 +8,13 @@
 
 *Excerpts from a real run with local AI on an invented advert. Waiting is cut.*
 
+### You vs AI: can you find the mistakes? (32 s, with sound)
+
+https://github.com/user-attachments/assets/a4415b60-b419-4c2a-a73d-d295afca2826
+
+*The advert and both brands are invented, and the narrator is an AI voice. The
+results come from a real saved run, with waiting cut.*
+
 **Live demo:** [project page](https://yushbytes.github.io/NovaFlow/) ·
 [**Try me**: review a sample advert, no account](https://yushbytes.github.io/NovaFlow/try.html) ·
 [full recording, 1 min 52 s](https://yushbytes.github.io/NovaFlow/#recording)
