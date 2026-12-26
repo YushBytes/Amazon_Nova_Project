@@ -20,7 +20,7 @@ Only the owner can do these. None is confirmed.
 
 | Before | Do |
 | :-- | :-- |
-| Anything public | Rotate `JWT_SECRET_KEY` wherever the old public value was ever used; revoke the old 21st.dev key ([how](../operations/OWNER_CREDENTIAL_ACTIONS.md)) |
+| Anything public | Credentials answered 2026-12-26: signing key replaced; 21st.dev key kept by owner decision ([record](../security/AUTHENTICATION.md)) |
 | Publishing the page | Watch the recording and read the page; approve using your name and account |
 | A live demo | Install `cloudflared`; choose who is invited; authorize that one session |
 | Saying "accessible" | The 15-minute screen reader and High Contrast check ([list](../ACCESSIBILITY_CHECKS.md#owner-checklist-15-minutes)) |
@@ -75,8 +75,8 @@ None of these can be done or verified by the agent.
 
 | # | Action | Blocks | Reference |
 | :-- | :-- | :-- | :-- |
-| 1 | Rotate `JWT_SECRET_KEY` anywhere it was ever the historical literal, and record the date | public production | `docs/operations/OWNER_CREDENTIAL_ACTIONS.md` |
-| 2 | Revoke the exposed 21st.dev API key and confirm | public production | same |
+| 1 | ~~Replace `JWT_SECRET_KEY`~~ Done 2026-12-26 | - | `docs/operations/OWNER_CREDENTIAL_ACTIONS.md` |
+| 2 | ~~Revoke the exposed 21st.dev API key~~ Declined 2026-12-26; risk accepted by the owner | - | same |
 | 3 | Decide the licence (Apache-2.0 is prepared in `docs/proposed/`; until then the repository is all-rights-reserved) | public release | `docs/LICENSING_AND_VERSIONING.md` |
 | 4 | Approve a cloud plan and spend ceiling (currently $0) before any Bedrock or AWS call | Nova evaluation, cloud deploy | `docs/operations/CLOUD_VALIDATION_PLAN.md` |
 | 5 | Choose the default Bedrock model id (§9 q6) | Nova path | CLAUDE.md §9 |

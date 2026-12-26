@@ -166,9 +166,9 @@ and ids cannot be mass-assigned.
 
 | Item | Status |
 | :-- | :-- |
-| Historical `JWT_SECRET_KEY` value in public Git history | **Exposure permanent; rotation NOT confirmed.** The value is refused in every environment and cannot sign a media token; sessions are not signed with any key |
-| Exposed 21st.dev API key | **Revocation NOT confirmed by the owner** |
-| Production deployment | **Blocked** until both are confirmed |
+| Historical `JWT_SECRET_KEY` value in public Git history | **Exposure permanent; replaced (owner, 2026-12-26).** On the development machine the running API and worker were checked to use the new key. Any other place is on the owner's word. The value is refused in every environment and cannot sign a media token; sessions are not signed with any key |
+| Exposed 21st.dev API key | **Not revoked: the owner decided to keep it (2026-12-26).** NovaFlow neither uses nor stores it, so the risk is to that 21st.dev account only |
+| Production deployment | No longer blocked by credentials. A hosting plan and spend approval are still needed |
 
 Rotating `JWT_SECRET_KEY` in an environment: generate at least 64 random bytes
 (`python -c "import secrets; print(secrets.token_urlsafe(64))"`), set it in the

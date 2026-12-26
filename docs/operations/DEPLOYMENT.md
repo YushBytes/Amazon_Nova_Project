@@ -2,8 +2,8 @@
 
 **Status: plan only. Nothing is deployed.** No cloud write is authorized.
 Spend ceiling is $0 until the owner approves a specific plan. Before any
-deployment the owner must confirm three things: the JWT secret rotation, the
-revoked 21st.dev key, and approval of the plan and ceiling in this document.
+deployment the owner must approve the plan and ceiling in this document.
+Credentials were answered on 2026-12-26 (docs/security/AUTHENTICATION.md §7).
 
 ## 1. Local stack (Docker Compose)
 

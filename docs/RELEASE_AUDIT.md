@@ -40,9 +40,9 @@ Evidence base:
 
 ## Release blockers and owner decisions
 
-1. **Credentials (blocks production):** rotate `JWT_SECRET_KEY` wherever it
-   was ever the historical literal, and revoke the exposed 21st.dev key.
-   Neither is confirmed.
+1. **Credentials: answered 2026-12-26.** `JWT_SECRET_KEY` was replaced. The
+   owner chose not to revoke the exposed 21st.dev key (accepted risk; NovaFlow
+   does not use it).
 2. **Cloud authorization:** an approved plan, a spend ceiling and the first
    measured Bedrock calls (CLOUD_VALIDATION_PLAN.md). Until then accuracy,
    cost per frame and S3 policy enforcement are unverified.

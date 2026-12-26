@@ -80,10 +80,9 @@ journey asserts real OCR, transcription and hybrid retrieval output.
 
 ## 4. Remaining owner actions and authorizations
 
-1. **Credentials (blocks any deployment):** follow
-   docs/operations/OWNER_CREDENTIAL_ACTIONS.md. Rotate `JWT_SECRET_KEY`
-   wherever the historical value was used, and revoke the exposed 21st.dev
-   API key. Confirm both.
+1. **Credentials: answered 2026-12-26.** `JWT_SECRET_KEY` was replaced. The
+   owner chose not to revoke the exposed 21st.dev key, which NovaFlow does
+   not use (docs/security/AUTHENTICATION.md §7).
 2. **Spend authorization for the cloud proof (Option A):** an AWS account
    with Nova access in us-east-1, a least-privilege principal, an AWS
    Budget alert, and approval of CLOUD_VALIDATION_PLAN.md with its **$1

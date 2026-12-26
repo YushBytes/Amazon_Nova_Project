@@ -90,10 +90,10 @@ server-side records, ADR 0007); `JWT_SECRET_KEY` signs only short-lived media
 tokens, so the historical value could at most have forged a playback link - and
 it is refused everywhere.
 
-**Outstanding owner actions (not confirmed):** rotate `JWT_SECRET_KEY` in any
-environment that ever set it to that literal, and revoke the exposed 21st.dev
-API key. Production deployment stays blocked until both are confirmed. See
-`docs/RELEASE_CHECKLIST.md` §7A for the full assessment.
+**Owner's answers (2026-12-26):** `JWT_SECRET_KEY` was replaced. The owner
+chose **not** to revoke the exposed 21st.dev API key; NovaFlow does not use it.
+Neither blocks deployment any more; do not ask again. Assessment:
+`docs/RELEASE_CHECKLIST.md` §7A.
 
 ### 1.3 The Phase 1 critical defects are fixed **[VERIFIED by test]**
 

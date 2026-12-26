@@ -17,7 +17,7 @@ settings or visibility, history rewrites.
   real runs recorded 2026-12-24 (one advert; the blur failed its check, the mask
   passed). Check: `frontend/scripts/check-try.mjs`. Owner decision: open
   sign-up is not needed for the portfolio. cloudflared 2026.12.2 is installed;
-  no tunnel has been opened, because the two old secrets are not yet confirmed.
+  no tunnel has been opened yet. Credentials no longer hold it back.
 
 - **Pre-deployment completion (2026-12-24): done; nothing is deployed.**
   ADR 0033: text probe between samples, invitation-only sign-up in production,
@@ -289,8 +289,8 @@ owner-only action.
 
 ## External blockers / owner-only actions
 
-- Rotate any environment's historical `JWT_SECRET_KEY`; revoke the exposed
-  21st.dev key. Production deployment is blocked until both are confirmed.
+- Credentials answered 2026-12-26: `JWT_SECRET_KEY` replaced; the owner chose
+  not to revoke the 21st.dev key (unused by NovaFlow). Do not ask again.
 - Authorize (or not) the Phase 3 cloud smoke test
   (`docs/operations/CLOUD_VALIDATION_PLAN.md`, ceiling proposal $1). Until then
   inference is mock-tested only and S3 behaviour is Moto-tested only.
