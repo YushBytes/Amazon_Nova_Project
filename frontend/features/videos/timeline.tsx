@@ -206,7 +206,7 @@ export function EvidenceTimeline({
                 }
                 aria-pressed={current >= 0}
                 className="focus-visible:outline-viewer-focus absolute top-0 h-6 w-6 -translate-x-1/2"
-                style={{ left: `${centre}px` }}
+                style={{ left: pct(centre, width) }}
               >
                 {group.map((f) => (
                   <span

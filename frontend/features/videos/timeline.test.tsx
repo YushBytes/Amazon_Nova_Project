@@ -83,6 +83,8 @@ describe("timeline marks", () => {
     );
     const target = screen.getByRole("button", { name: "2 findings from 0:04 to 0:05" });
     expect(target).toHaveAttribute("aria-pressed", "true");
+    // Relative, so a narrowing window never leaves a mark outside the page.
+    expect(target.style.left).toMatch(/%$/);
     fireEvent.click(target);
     expect(onSelect).toHaveBeenLastCalledWith(expect.objectContaining({ finding_id: "b" }));
   });
