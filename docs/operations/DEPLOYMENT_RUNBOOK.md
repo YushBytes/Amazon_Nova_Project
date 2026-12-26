@@ -11,7 +11,7 @@ invited session from your computer.
 ## 1. Before anything is public (owner)
 
 1. Confirm the two items in [OWNER_CREDENTIAL_ACTIONS.md](OWNER_CREDENTIAL_ACTIONS.md).
-2. Look at `site/` and the recording, and decide whether you want them public
+2. Look at `site/` (including the `try.html` page) and the recording, and decide whether you want them public
    under your name.
 3. Decide on a licence, or leave all rights reserved.
 

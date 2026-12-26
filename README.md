@@ -55,6 +55,10 @@ Speed, memory and how many people it can serve:
 A two-minute recording of the real application, with captions, is in
 [`site/media/walkthrough.mp4`](site/media/walkthrough.mp4).
 
+**Try me:** `site/try.html` lets a visitor review the same sample advert without
+signing in. It replays the saved results of real local-model runs
+([`run.json`](site/media/try/run.json)); it does not run the AI.
+
 ## Quick start ($0)
 
 Needs Docker Desktop (8 GB for its VM), Python 3.11+ and

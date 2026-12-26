@@ -109,7 +109,10 @@ only).
   <http://127.0.0.1:8090>.
 - **Browser checks:** `node frontend/scripts/check-site.mjs http://127.0.0.1:8090 <out>`
   runs axe (WCAG 2.2 AA), forced colours, 200% zoom, image decoding and
-  console checks.
+  console checks. `node frontend/scripts/check-try.mjs URL OUT` walks the "Try
+  me" page; its server must support byte ranges, which `http.server` does not.
+- **"Try me" data:** `site/media/try/` holds one advert and its two corrected
+  versions, exported through the demo's own API. Never edit `run.json` by hand.
 - **Regenerate the media** from the demo stack: `python scripts/demo_advert.py
   demo.json`, then in `frontend/`, `node scripts/record-walkthrough.mjs
   ../demo.json OUT`. It clicks through the real app with real local models and

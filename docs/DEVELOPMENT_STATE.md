@@ -13,6 +13,12 @@ settings or visibility, history rewrites.
 
 ## Current checkpoint
 
+- **"Try me" page (2026-12-26): done, not published.** `site/try.html` replays
+  real runs recorded 2026-12-24 (one advert; the blur failed its check, the mask
+  passed). Check: `frontend/scripts/check-try.mjs`. Owner decision: open
+  sign-up is not needed for the portfolio. cloudflared 2026.12.2 is installed;
+  no tunnel has been opened, because the two old secrets are not yet confirmed.
+
 - **Pre-deployment completion (2026-12-24): done; nothing is deployed.**
   ADR 0033: text probe between samples, invitation-only sign-up in production,
   operator-issued recovery links, `scripts/backup.py`, `scripts/ops_check.py`,
