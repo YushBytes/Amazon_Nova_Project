@@ -51,7 +51,7 @@ The project is a correctly-rooted repository, tracking `origin/main`. The `Amazo
 
 ### 1.2 The remote now holds the full project, and is PUBLIC **[CORRECTED 2026-10-23]**
 
-⚠️ **`YushBytes/Amazon_Nova_Project` is PUBLIC.** Re-verified 2026-10-23: the
+⚠️ **`YushBytes/NovaFlow` is PUBLIC.** Re-verified 2026-10-23: the
 authenticated API reports `private: false`, and unauthenticated probes of both
 the API and the HTML page return **HTTP 200**. This section previously stated
 the repository was PRIVATE on the strength of a 404 probe in Phase 0; that is
@@ -1015,6 +1015,10 @@ assistive-technology checks. **Never** tag, release or add a LICENSE without
 explicit owner approval; never relabel a Mock-tested capability (Bedrock
 analysis) as verified.
 
+**Approved 2026-12-26:** Apache-2.0 (`LICENSE`, `NOTICE`), the repository name
+`NovaFlow` (was `Amazon_Nova_Project`; never recreate the old name) and the tag
+`v1.0.0`. Any later licence change, tag or release needs new approval.
+
 ### 11.0.14 Hybrid local-AI program (2026-12-21)
 
 ADRs 0021-0026. `ANALYSIS_PROVIDER` defaults to `ollama` (local
@@ -1042,7 +1046,7 @@ project `novaflow-demo`, `.env.demo`, production mode, 90 MiB uploads) behind
 - point the demo at the main project's volumes;
 - start a remote session before the owner authorizes it.
 `site/` is the static portfolio. It is public since
-2026-12-26 at <https://yushbytes.github.io/Amazon_Nova_Project/>; run the
+2026-12-26 at <https://yushbytes.github.io/NovaFlow/>; run the
 manual `pages.yml` after a change to `site/`. Its media must be real app captures on synthetic
 footage; real-v1 photographs are never published.
 

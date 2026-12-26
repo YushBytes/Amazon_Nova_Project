@@ -16,12 +16,12 @@ settings or visibility, history rewrites.
 - **Portfolio closure (2026-12-26).** README rebuilt to the owner's template with
   a demo GIF; `docs/ENGINEERING_OVERVIEW.md` added; stale documents marked
   historical; two folders of outdated screenshots removed (in history at
-  `c804024`). Cloud deployment is deferred by the owner. Waiting for approval:
-  licence, rename to `NovaFlow`, description and topics, tag `v1.0.0`
+  `c804024`). Cloud deployment is deferred by the owner. The owner approved
+  Apache-2.0, the name `NovaFlow` and `v1.0.0` the same day
   (`docs/LICENSING_AND_VERSIONING.md`).
 
 - **Deployment Stage 2 (2026-12-26): the static portfolio is public** at
-  <https://yushbytes.github.io/Amazon_Nova_Project/> ("Try me" at `try.html`).
+  <https://yushbytes.github.io/NovaFlow/> ("Try me" at `try.html`).
   GitHub Pages, `pages.yml`, run by hand after a change to `site/`. The
   application is hosted nowhere. Stage 3 (the application) needs the owner's
   explicit go-ahead.

@@ -7,7 +7,7 @@
 | Isolated, production-mode demo stack behind one origin | `compose.demo.yaml`, `infra/demo/Caddyfile` | verified locally through the proxy |
 | Session control (local, remote, status, stop) | `scripts/demo_session.py` | local mode verified; **remote mode never run** |
 | Proxy security probe | `scripts/audit_demo_proxy.py` | 28/28 locally |
-| Portfolio page | `site/` | **published**: <https://yushbytes.github.io/Amazon_Nova_Project/> |
+| Portfolio page | `site/` | **published**: <https://yushbytes.github.io/NovaFlow/> |
 | Pages workflow | `.github/workflows/pages.yml` | manual only; run it after `site/` changes |
 
 ## Prerequisites
@@ -120,7 +120,7 @@ only).
   photographs are never published.
 - **To publish a change** (Pages is enabled since 2026-12-26):
   1. Push it, then Actions → **Portfolio page** → Run workflow.
-  2. The page goes to `https://yushbytes.github.io/Amazon_Nova_Project/`.
+  2. The page goes to `https://yushbytes.github.io/NovaFlow/`.
 - The page states by hand that the full app is not hosted. Update it if that
   changes; it is not a live health check.
 

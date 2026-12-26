@@ -7,7 +7,7 @@
 | Engineering complete | **Yes**, for the local product | No known defect blocks normal use. Limits are listed in the [README](../../README.md#limitations) |
 | Locally verified | **Yes** | Test suites, a real-model journey and the recording ([report](PRODUCT_QUALITY_REPORT.md)) |
 | Docker deployment verified | **Yes**, on this laptop | Production-mode stack: 79 settings checked, none refused; API audit 52/52; proxy probe 28/28; a killed worker recovered; backup and restore of data and media |
-| Static portfolio | **Published 2026-12-26**: <https://yushbytes.github.io/Amazon_Nova_Project/> | GitHub Pages, HTTPS, no backend. Checked live at three sizes: files match the commit, both videos and captions play, "Try me" works, no axe violation |
+| Static portfolio | **Published 2026-12-26**: <https://yushbytes.github.io/NovaFlow/> | GitHub Pages, HTTPS, no backend. Checked live at three sizes: files match the commit, both videos and captions play, "Try me" works, no axe violation |
 | Controlled remote demo ready to authorize | **Yes**, invited people only | Invitations, time limit and automatic stop work locally; `cloudflared` 2026.12.2 is installed. The tunnel itself has never been opened, so its access check is unproven |
 | Unrestricted public production ready | **No** | No always-on host (no permanent free one has been verified), no verified email, no abuse controls, no account deletion, no independent security review |
 | Application publicly deployed | **No** | Only the static page is online. The API, worker, database, storage and AI model run nowhere but on the owner's computer |
@@ -27,10 +27,9 @@ Only the owner can do these. Credentials are answered and the page is approved; 
 | Anything public | Credentials answered 2026-12-26: signing key replaced; 21st.dev key still active by owner decision, an open risk to that account; revoking it is recommended ([record](../security/AUTHENTICATION.md)) |
 | ~~Publishing the page~~ | Approved and published 2026-12-26 |
 | Relying on data in the app | Make a first backup; none exists yet. It holds personal data, so use an encrypted disk ([how](../operations/OPERATIONS.md)) |
-| The v1.0.0 release | Approve the licence, the new name and the tag ([steps](../LICENSING_AND_VERSIONING.md#release-steps-after-approval)) |
 | A live demo | Choose who is invited; authorize that one session |
 | Saying "accessible" | The 15-minute screen reader and High Contrast check ([list](../ACCESSIBILITY_CHECKS.md#owner-checklist-15-minutes)) |
-| Calling it open source | Adopt a licence. Apache-2.0 is recommended and drafted ([why](../LICENSING_AND_VERSIONING.md)) |
+| ~~Licence, name and v1.0.0~~ | Approved 2026-12-26: Apache-2.0, `NovaFlow` ([record](../LICENSING_AND_VERSIONING.md)) |
 | Any AWS or Amazon Nova use | Approve a plan and a spending limit, now $0 ([plan](../operations/CLOUD_VALIDATION_PLAN.md)) |
 
 ---

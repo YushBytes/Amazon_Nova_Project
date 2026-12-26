@@ -37,7 +37,7 @@
     <p class="lede">NovaFlow checks a video advert against a brand's own rules. It shows where and when each issue appears and why it was flagged, applies the correction a person approved, and analyses the new video again to see whether the issue is gone. It runs on one computer, with local AI models.</p>
     <div class="actions">
       <a class="button primary" href="try.html">Try me: review a sample advert</a>
-      <a class="button secondary" href="https://github.com/YushBytes/Amazon_Nova_Project">View the source on GitHub</a>
+      <a class="button secondary" href="https://github.com/YushBytes/NovaFlow">View the source on GitHub</a>
       <span class="status">The full app is not hosted online</span>
     </div>
     <figure class="viewer" id="recording">
@@ -152,7 +152,7 @@
     <div class="wrap split">
       <header><span class="num">§ 06</span><h2 id="evaluation-h">Measured results and limits</h2></header>
       <div>
-        <p class="prose">Every figure comes from a real run recorded in <a href="https://github.com/YushBytes/Amazon_Nova_Project/blob/main/docs/quality/PRODUCT_QUALITY_REPORT.md">the repository</a>. The sets are small: read them as evidence of behaviour, not as an accuracy promise.</p>
+        <p class="prose">Every figure comes from a real run recorded in <a href="https://github.com/YushBytes/NovaFlow/blob/main/docs/quality/PRODUCT_QUALITY_REPORT.md">the repository</a>. The sets are small: read them as evidence of behaviour, not as an accuracy promise.</p>
         <div class="table-scroll" role="region" aria-label="Measured results, scrollable" tabindex="0">
           <table>
             <thead><tr><th scope="col">Measure</th><th scope="col">Result</th><th scope="col">Basis</th></tr></thead>
@@ -195,12 +195,12 @@
       <header><span class="num">§ 08</span><h2 id="run-h">Run it locally</h2></header>
       <div>
         <p class="prose">Needs Docker and <a href="https://ollama.com/">Ollama</a>. Everything runs on your machine; no cloud account is required.</p>
-<pre tabindex="0" aria-label="Install commands"><code>git clone https://github.com/YushBytes/Amazon_Nova_Project.git
-cd Amazon_Nova_Project
+<pre tabindex="0" aria-label="Install commands"><code>git clone https://github.com/YushBytes/NovaFlow.git
+cd NovaFlow
 python scripts/init_local_env.py   # random secrets into .env, never printed
 ollama pull qwen3.5:4b             # the local model, about 3.4 GB
 docker compose up --build -d       # then open http://localhost:3000</code></pre>
-        <p class="prose">The full guide, configuration and test commands are in the <a href="https://github.com/YushBytes/Amazon_Nova_Project#readme">README</a>.</p>
+        <p class="prose">The full guide, configuration and test commands are in the <a href="https://github.com/YushBytes/NovaFlow#readme">README</a>.</p>
       </div>
     </div>
   </section>
@@ -221,7 +221,7 @@ docker compose up --build -d       # then open http://localhost:3000</code></pre
   <div class="wrap">
     <p><span class="wordmark small-mark" aria-hidden="true">NovaFlow</span></p>
     <p>Designed and built by <a href="https://github.com/YushBytes">YushBytes</a>.</p>
-    <p>Source available on <a href="https://github.com/YushBytes/Amazon_Nova_Project">GitHub</a> for review. No licence has been adopted, so all rights are reserved.</p>
+    <p>Source available on <a href="https://github.com/YushBytes/NovaFlow">GitHub</a> under the <a href="https://github.com/YushBytes/NovaFlow/blob/main/LICENSE">Apache License 2.0</a>.</p>
     <p>Typefaces: Newsreader (© The Newsreader Project Authors) and IBM Plex (© IBM Corp.), both under the SIL Open Font License 1.1; licences in <a href="fonts/OFL-Newsreader.txt">fonts/</a>. Screens and recordings: the NovaFlow application, with synthetic footage made by the project.</p>
     <p>Page updated 2026-12-26. The live-app status above is maintained by hand; it is not a live health check.</p>
   </div>

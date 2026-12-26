@@ -243,7 +243,7 @@ const all = [
   ...parts,
   {
     card: "NovaFlow",
-    text: "Local models: Qwen 3.5 4B, RapidOCR, Whisper. No cloud service was used.<br>github.com/YushBytes/Amazon_Nova_Project",
+    text: "Local models: Qwen 3.5 4B, RapidOCR, Whisper. No cloud service was used.<br>github.com/YushBytes/NovaFlow",
     seconds: 5,
   },
 ];

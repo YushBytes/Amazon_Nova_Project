@@ -1,6 +1,6 @@
 {
   "name": "novaflow-frontend",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "private": true,
   "type": "module",
   "engines": {
@@ -48,5 +48,6 @@
     "tailwindcss": "4.3.5",
     "typescript": "6.0.3",
     "vitest": "5.1.2"
-  }
+  },
+  "license": "Apache-2.0"
 }

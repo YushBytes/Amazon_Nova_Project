@@ -19,7 +19,7 @@ product, read
 | Operations | **[DEPLOYMENT_RUNBOOK](operations/DEPLOYMENT_RUNBOOK.md)** (start here), **[OPERATIONS](operations/OPERATIONS.md)** (checks, backup, restore, rollback), [DEVELOPMENT_SETUP](operations/DEVELOPMENT_SETUP.md) (parts by hand), [DEMO_SESSIONS](operations/DEMO_SESSIONS.md) (remote demo + portfolio), [FINAL_DEPLOYMENT_ARCHITECTURE](operations/FINAL_DEPLOYMENT_ARCHITECTURE.md), [ZERO_COST_DEPLOYMENT_FEASIBILITY](operations/ZERO_COST_DEPLOYMENT_FEASIBILITY.md), [LOCAL_DEPLOYMENT](operations/LOCAL_DEPLOYMENT.md), [DEPLOYMENT](operations/DEPLOYMENT.md), [DEPLOYMENT_OPTIONS](operations/DEPLOYMENT_OPTIONS.md), [CLOUD_VALIDATION_PLAN](operations/CLOUD_VALIDATION_PLAN.md), [OWNER_CREDENTIAL_ACTIONS](operations/OWNER_CREDENTIAL_ACTIONS.md) |
 | Evaluation data | [evaluation/](evaluation/): raw outputs of every real-model run, kept byte-exact |
 | Design and accessibility | [../DESIGN.md](../DESIGN.md), [design/](design/), [ACCESSIBILITY_CHECKS.md](ACCESSIBILITY_CHECKS.md) |
-| Release (owner-gated) | [RELEASE_NOTES.md](RELEASE_NOTES.md) (draft), [LICENSING_AND_VERSIONING.md](LICENSING_AND_VERSIONING.md), [proposed/](proposed/) (licence text, not adopted), [DEMO_WALKTHROUGH.md](DEMO_WALKTHROUGH.md), [PORTFOLIO_NOTES.md](PORTFOLIO_NOTES.md) (résumé and interview) |
+| Release | [RELEASE_NOTES.md](RELEASE_NOTES.md), [LICENSING_AND_VERSIONING.md](LICENSING_AND_VERSIONING.md), [DEMO_WALKTHROUGH.md](DEMO_WALKTHROUGH.md), [PORTFOLIO_NOTES.md](PORTFOLIO_NOTES.md) (résumé and interview) |
 
 ## Historical: dated records, kept as evidence, not current
 

@@ -1,5 +1,5 @@
 // Walks the portfolio's "Try me" page as a visitor would, at two sizes.
-//   node scripts/check-try.mjs http://127.0.0.1:8792/Amazon_Nova_Project OUT_DIR
+//   node scripts/check-try.mjs http://127.0.0.1:8792/NovaFlow OUT_DIR
 // The server must support byte ranges (GitHub Pages does; python -m http.server
 // does not), or the browser cannot seek. Exit 1 on any problem.
 import AxeBuilder from "@axe-core/playwright";

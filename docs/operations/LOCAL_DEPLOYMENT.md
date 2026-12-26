@@ -46,7 +46,7 @@ S3) is unchanged and documented in DEPLOYMENT.md and DEPLOYMENT_OPTIONS.md.
 ## 2. First run
 
 ```bash
-git clone https://github.com/YushBytes/Amazon_Nova_Project.git && cd Amazon_Nova_Project
+git clone https://github.com/YushBytes/NovaFlow.git && cd NovaFlow
 python scripts/init_local_env.py   # random secrets into .env (git-ignored), never printed
 ollama pull qwen3.5:4b             # the local model
 docker compose up --build -d       # MongoDB, SeaweedFS, API, worker, frontend

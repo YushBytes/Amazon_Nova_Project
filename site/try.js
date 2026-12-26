@@ -187,7 +187,7 @@ function verdict() {
       button(`Try ${other === "mask" ? "the solid mask" : "blur"} instead`, () => { method = other; go(verdict); }, passed ? "secondary" : "primary"),
       button("Start again", restart, "secondary")),
     el("p", { className: "small" }, "Next: ", el("a", { href: "index.html#evaluation" }, "how well it works, measured"), " or ",
-      el("a", { href: "https://github.com/YushBytes/Amazon_Nova_Project" }, "the source code"), "."));
+      el("a", { href: "https://github.com/YushBytes/NovaFlow" }, "the source code"), "."));
 }
 
 function restart() {

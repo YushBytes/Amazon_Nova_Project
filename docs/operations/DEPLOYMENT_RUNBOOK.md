@@ -12,7 +12,7 @@ invited session from your computer.
 
 1. ~~Credentials~~ Answered 2026-12-26 ([record](OWNER_CREDENTIAL_ACTIONS.md)).
 2. ~~Page and recording~~ Approved 2026-12-26.
-3. Decide on a licence, or leave all rights reserved.
+3. ~~Licence~~ Apache-2.0 adopted 2026-12-26.
 
 ## 2. The showcase page ($0): published 2026-12-26
 
@@ -20,7 +20,7 @@ To publish a change to `site/`:
 
 1. Push it to `main`.
 2. Actions → **Portfolio page** → Run workflow.
-3. Open `https://yushbytes.github.io/Amazon_Nova_Project/`; play the recording;
+3. Open `https://yushbytes.github.io/NovaFlow/`; play the recording;
    try a phone. GitHub provides HTTPS.
 
 Undo: Settings → Pages → Unpublish site.

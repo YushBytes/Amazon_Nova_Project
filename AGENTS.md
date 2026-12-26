@@ -43,7 +43,7 @@ step and say so. Never edit user-level agent configuration.
 ## Rules that always apply
 
 - **Repository:** preserve the existing **public** GitHub repository
-  (`YushBytes/Amazon_Nova_Project`) and its complete Git history. Never create
+  (`YushBytes/NovaFlow`) and its complete Git history. Never create
   another repository or change its settings.
 - **Git:** obtain explicit owner approval **before every commit**, and a
   **separate** approval before any push. Never force-push, amend, rebase

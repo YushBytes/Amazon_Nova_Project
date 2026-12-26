@@ -1,11 +1,9 @@
-# Licence and versioning recommendation (owner decision)
+# Licence, name and version
 
-**Nothing here is applied.** The canonical Apache-2.0 text (SHA-256
-`cfc7749b…3d30`, from apache.org) and a NOTICE draft are ready in
-`docs/proposed/`. To adopt them, move both to the repository root. No LICENSE file is added and no tag is
-created without the owner's explicit approval (CLAUDE.md §11.0.13).
+**Adopted by the owner on 2026-12-26:** Apache-2.0 ([LICENSE](../LICENSE),
+[NOTICE](../NOTICE)), the repository name `NovaFlow`, and the release `v1.0.0`.
 
-## Recommendation: Apache License 2.0 for the NovaFlow source
+## Why Apache License 2.0
 
 - It is permissive, includes an explicit patent grant, and is common for
   portfolio and AI projects.
@@ -15,8 +13,7 @@ created without the owner's explicit approval (CLAUDE.md §11.0.13).
   (MIT), OpenCV (Apache-2.0), numpy (BSD), Next.js and React (MIT), Radix
   (MIT), TanStack Query (MIT).
 
-MIT would also work and is shorter; Apache-2.0 is preferred for its patent
-clause. With no licence, people may read the code on GitHub but not reuse it.
+MIT would also have worked; Apache-2.0 was preferred for its patent clause.
 
 ## Things the licence does not cover (record in README/NOTICE)
 
@@ -31,36 +28,17 @@ clause. With no licence, people may read the code on GitHub but not reuse it.
 | FFmpeg in the backend image | LGPL/GPL (Debian build) | Publishing the image means meeting the GPL source-offer terms. The repository itself contains no FFmpeg |
 | real-v1 photographs | CC BY / CC BY-SA / CC0 / PD per image | Not redistributed; fetched with attribution in the manifest |
 
-## Versioning
+## Version
 
-Semantic Versioning. **Proposed tag: v1.0.0**, a portfolio release. An earlier
-version of this page proposed v0.9.0 until cloud validation was done. On
-2026-12-26 the owner deferred cloud deployment, so 1.0 covers the local product
-and the release notes say plainly that cloud paths are unverified.
+Semantic Versioning. `v1.0.0` is a portfolio release: the local product is
+complete, cloud deployment is deferred, and cloud paths are unverified.
 
 ## Repository name
 
-**Recommended: rename `Amazon_Nova_Project` to `NovaFlow`.** The default model is
-Qwen, Amazon Nova has never been run live, and the current name suggests an
-Amazon project. The name was free on this account on 2026-12-26.
-
-GitHub redirects old repository and `git` addresses, but **not the Pages site**:
-its address becomes `https://yushbytes.github.io/NovaFlow/` and the old one stops
-working. Rename before sharing the link widely.
-
-## Release steps after approval
-
-1. Licence: move `docs/proposed/LICENSE` and `NOTICE` to the root; update the
-   licence lines in the README and the site footer.
-2. Rename the repository, update the addresses in the README, `site/`,
-   `frontend/lib/site.ts` and current docs, and set the website field.
-3. Set the description and topics:
-   - "Reviews video adverts against brand rules with local AI, shows the evidence,
-     and verifies human-approved corrections."
-   - `computer-vision`, `multimodal-ai`, `video-analysis`, `human-in-the-loop`,
-     `ocr`, `rag`, `ollama`, `fastapi`, `nextjs`, `mongodb`, `ffmpeg`, `python`
-4. Push, run the Pages workflow, and wait for all nine jobs.
-5. Tag that commit `v1.0.0` and publish [RELEASE_NOTES.md](RELEASE_NOTES.md).
+Renamed from `Amazon_Nova_Project` on 2026-12-26: the default model is Qwen, and
+Amazon Nova has never been run live. GitHub redirects old repository addresses.
+The old Pages address stopped working. **Do not create a new repository with the
+old name; that would break the redirects.**
 
 ## Dependency licence scan (2026-12-22)
 
@@ -105,6 +83,4 @@ working. Rename before sharing the link widely.
     conservatively: no redistribution of weights, and generated images are
     reviewed before use (ADR 0026). Anyone redistributing the weights or a
     container that includes them should take legal advice.
-- **Verdict:** Apache-2.0 for NovaFlow's own source stays compatible. No
-  application licence has been adopted (owner decision; the text is
-  prepared in `docs/proposed/`).
+- **Verdict:** Apache-2.0 for NovaFlow's own source is compatible.

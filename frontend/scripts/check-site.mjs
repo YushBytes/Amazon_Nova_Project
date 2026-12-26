@@ -9,7 +9,7 @@ const [base, out] = process.argv.slice(2);
 const browser = await chromium.launch({ channel: "msedge" });
 const problems = [];
 // Links: every #anchor exists, and local paths are relative, so the page also
-// works under a project path such as /Amazon_Nova_Project/.
+// works under a project path such as /NovaFlow/.
 const html = await (await fetch(base + "/")).text();
 const ids = new Set([...html.matchAll(/\sid="([^"]+)"/g)].map((m) => m[1]));
 for (const [, link] of html.matchAll(/(?:href|src|poster)="([^"]+)"/g)) {

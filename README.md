@@ -8,9 +8,9 @@
 
 *Excerpts from a real run with local AI on an invented advert. Waiting is cut.*
 
-**Live demo:** [project page](https://yushbytes.github.io/Amazon_Nova_Project/) ·
-[**Try me**: review a sample advert, no account](https://yushbytes.github.io/Amazon_Nova_Project/try.html) ·
-[full recording, 1 min 52 s](https://yushbytes.github.io/Amazon_Nova_Project/#recording)
+**Live demo:** [project page](https://yushbytes.github.io/NovaFlow/) ·
+[**Try me**: review a sample advert, no account](https://yushbytes.github.io/NovaFlow/try.html) ·
+[full recording, 1 min 52 s](https://yushbytes.github.io/NovaFlow/#recording)
 
 "Try me" replays saved results of real local-AI runs; nothing is analysed while
 you click. The application itself is not hosted: run it on your own computer.
@@ -52,8 +52,8 @@ you click. The application itself is not hosted: run it on your own computer.
 ### Installation
 
 ```bash
-git clone https://github.com/YushBytes/Amazon_Nova_Project.git
-cd Amazon_Nova_Project
+git clone https://github.com/YushBytes/NovaFlow.git
+cd NovaFlow
 python scripts/init_local_env.py   # writes random secrets to .env
 ollama pull qwen3.5:4b             # the vision model, about 3.4 GB
 docker compose up --build -d       # then open http://localhost:3000
@@ -201,7 +201,7 @@ MongoDB tests, real-model tests and running parts by hand:
 ## Folder Structure
 
 ```
-Amazon_Nova_Project/
+NovaFlow/
 ├── backend/        # FastAPI, worker, AI pipeline and tests
 ├── frontend/       # Next.js application
 ├── site/           # Public project page and "Try me"
@@ -210,6 +210,7 @@ Amazon_Nova_Project/
 ├── scripts/        # Setup, evaluation, backup and audit tools
 ├── compose.yaml    # The local stack
 ├── .env.example
+├── LICENSE
 └── README.md
 ```
 
@@ -222,13 +223,13 @@ before starting a pull request.
 
 ## License
 
-No licence has been adopted yet, so all rights are reserved. You may read the
-code here; ask before reusing it. Models and other components keep
-[their own licences](docs/LICENSING_AND_VERSIONING.md).
+[Apache License 2.0](LICENSE). Models, fonts and other components keep their own
+licences: see [NOTICE](NOTICE) and the
+[dependency review](docs/LICENSING_AND_VERSIONING.md).
 
 ## Author
 
 **YushBytes**
 
 - GitHub: [github.com/YushBytes](https://github.com/YushBytes)
-- Portfolio: [NovaFlow project page](https://yushbytes.github.io/Amazon_Nova_Project/)
+- Portfolio: [NovaFlow project page](https://yushbytes.github.io/NovaFlow/)

@@ -1,14 +1,11 @@
-# NovaFlow v1.0.0: portfolio release (draft)
-
-**Not tagged or published.** Both need the owner's approval, and so does the
-licence ([steps](LICENSING_AND_VERSIONING.md#release-steps-after-approval)).
+# NovaFlow v1.0.0: portfolio release
 
 NovaFlow checks a video advert against a brand's own rules with AI models that
 run on your computer, shows the evidence for each issue, applies the correction
 a person approves, and analyses the new video again.
 
-[Project page](https://yushbytes.github.io/Amazon_Nova_Project/) ·
-[Try me](https://yushbytes.github.io/Amazon_Nova_Project/try.html) ·
+[Project page](https://yushbytes.github.io/NovaFlow/) ·
+[Try me](https://yushbytes.github.io/NovaFlow/try.html) ·
 [Install](../README.md#getting-started)
 
 "1.0" means the local product is complete. It does not mean a hosted service:

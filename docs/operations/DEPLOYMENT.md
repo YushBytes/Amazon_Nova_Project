@@ -1,7 +1,7 @@
 # Deployment (upgrade Phase 12, ADR 0018)
 
 **Status: plan only. The application is not deployed.** (The static project
-page is online: <https://yushbytes.github.io/Amazon_Nova_Project/>.) No cloud write is authorized.
+page is online: <https://yushbytes.github.io/NovaFlow/>.) No cloud write is authorized.
 Spend ceiling is $0 until the owner approves a specific plan. Before any
 deployment the owner must approve the plan and ceiling in this document.
 Credentials were answered on 2026-12-26 (docs/security/AUTHENTICATION.md §7).
