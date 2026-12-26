@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Try NovaFlow — review a sample advert</title>
+<meta name="description" content="Review a sample advert the way a NovaFlow user does: open each issue, decide, correct one and see whether the correction worked. No sign-in. Uses the saved results of a real run.">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self'; script-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="styles.css">
+<script src="try.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="bar">
+  <div class="wrap">
+    <a class="wordmark" href="index.html">NovaFlow</a>
+    <a class="back" href="index.html">About the project</a>
+  </div>
+</header>
+
+<main id="main" class="wrap try">
+  <p class="caption">Try me · about two minutes · no sign-in</p>
+  <h1 class="try-title">You are the reviewer</h1>
+  <p class="lede">Check a 12-second advert for Larkspur, an invented drink brand. Find the problems, fix one, and see whether the fix worked.</p>
+  <p class="note"><strong>These are saved results from a real run.</strong> The local AI model produced every finding and verdict on <span id="recorded">24 December 2026</span>. Nothing is analysed while you click, and this page sends nothing anywhere.</p>
+  <noscript><p class="note"><strong>This page needs JavaScript.</strong> You can <a href="index.html#top">watch the recording</a> instead.</p></noscript>
+
+  <div class="try-grid" id="app" hidden>
+    <div class="viewer try-viewer">
+      <div class="stage">
+        <video id="video" controls muted playsinline preload="auto" width="1280" height="720" src="media/try/original.mp4" aria-label="Sample advert"></video>
+        <div id="box" class="box" hidden></div>
+      </div>
+      <div id="switch" class="chips" role="group" aria-label="Video version" hidden>
+        <button type="button" data-video="original" aria-pressed="true">Original</button>
+        <button type="button" data-video="corrected" aria-pressed="false">Corrected</button>
+      </div>
+      <div id="timeline" class="timeline" role="group" aria-label="Issues on the timeline" hidden></div>
+      <p id="now" class="now">Original advert. It has no sound.</p>
+    </div>
+    <div class="panel" id="panel"></div>
+  </div>
+  <p id="failed" class="note" role="alert" hidden><strong>The sample could not be loaded.</strong> Reload the page, or <a href="index.html#top">watch the recording</a>.</p>
+</main>
+
+<footer>
+  <div class="wrap">
+    <p>The advert and its brands are invented. Source on <a href="https://github.com/YushBytes/Amazon_Nova_Project">GitHub</a>; the <a href="media/try/run.json">saved results</a> behind this page are there too. NovaFlow helps a person review; it certifies nothing.</p>
+  </div>
+</footer>
+</body>
+</html>
