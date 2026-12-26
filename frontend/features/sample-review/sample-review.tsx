@@ -148,7 +148,7 @@ export function SampleReview() {
         click.
       </p>
       <div className="grid gap-8 lg:grid-cols-[1.35fr_1fr] lg:items-start">
-        <div className="viewer bg-viewer text-viewer-text flex flex-col lg:sticky lg:top-6">
+        <div className="viewer bg-viewer text-viewer-text flex flex-col">
           <div className="relative aspect-video overflow-hidden">
             <video
               key={version}
