@@ -16,12 +16,12 @@ below are the 2026-12-22 audit, with dated updates where a finding changed.
 | Report | Contents |
 | :-- | :-- |
 | [FEATURE_COVERAGE.md](FEATURE_COVERAGE.md) | feature inventory and requirement-to-test traceability |
-| [DEFECTS.md](DEFECTS.md) | defect register, D-001 to D-012 |
+| [DEFECTS.md](DEFECTS.md) | defect register, D-001 to D-016 |
 | [AI_EVALUATION.md](AI_EVALUATION.md) | real-model measurements, brand confusion, the new second look |
 | [SECURITY_ASSESSMENT.md](SECURITY_ASSESSMENT.md) | OWASP-mapped probe results and residual risks |
 | [PERFORMANCE_AND_RELIABILITY.md](PERFORMANCE_AND_RELIABILITY.md) | API and page latency, AI latency, kill/restart recovery |
 | [REPOSITORY_CLEANUP.md](REPOSITORY_CLEANUP.md) | before/after tree, removals with evidence |
-| [DEPLOYMENT_READINESS.md](DEPLOYMENT_READINESS.md) | clean-install evidence, five deployment verdicts, **owner-action checklist** |
+| [DEPLOYMENT_READINESS.md](DEPLOYMENT_READINESS.md) | clean-install evidence, current verdicts and **owner checklist**, then the 2026-12-22 audit |
 
 ## Reusable audit tools (added in this audit)
 

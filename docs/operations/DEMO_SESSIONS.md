@@ -129,8 +129,8 @@ only).
 
 **Local reverse-proxy verification**, on this host, through
 `http://localhost:8080`, in production mode. **No remote session has been
-run.** `cloudflared` is not installed, and exposure awaits the owner's
-authorization. Everything below is local-only evidence.
+run.** `cloudflared` 2026.12.2 was installed later (2026-12-26); exposure awaits
+the owner's authorization. Everything below is local-only evidence.
 
 | Check | Result |
 | :-- | :-- |

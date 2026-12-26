@@ -1072,6 +1072,10 @@ only. **Never**:
 - call the text probe continuous inspection: a logo without text is still seen
   once a second;
 - let `scripts/backup.py restore` write into an existing volume;
+- take a moving correction's region from another moment than its finding: that
+  is where tracking starts (D-015);
+- build images straight from a OneDrive folder; use `scripts/build_context.py`
+  (the demo script already does);
 - load fonts from a network at build time;
 - put a result in `site/` that a recorded run does not support.
 

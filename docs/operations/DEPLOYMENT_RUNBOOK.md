@@ -11,8 +11,8 @@ invited session from your computer.
 ## 1. Before anything is public (owner)
 
 1. ~~Credentials~~ Answered 2026-12-26 ([record](OWNER_CREDENTIAL_ACTIONS.md)).
-2. Look at `site/` (including the `try.html` page) and the recording, and decide whether you want them public
-   under your name.
+2. Look at `site/` (including the `try.html` page) and the recording, and decide
+   whether you want them public under your name.
 3. Decide on a licence, or leave all rights reserved.
 
 ## 2. Publish the showcase page ($0)

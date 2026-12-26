@@ -34,6 +34,15 @@ PROJECT_ID VIDEO_ID OUT_DIR` against a running stack.
 - **Speech recognition and switch control**, for example Windows Voice
   Access.
 
+## Owner walkthrough (about 25 minutes)
+
+1. **App, 5 min.** Open <http://localhost:3000>, sign in, open a project and a
+   video: summary, one issue, its evidence, the correction, the report.
+2. **Page, 5 min.** Open the portfolio page and "Try me", on a phone too.
+   Decide whether it may be public under your name.
+3. **Recording, 2 min.** Watch it to the end with captions on. Approve it or not.
+4. **Screen reader, High Contrast and zoom, 15 min.** The checklist below.
+
 ## Owner checklist (15 minutes)
 
 Not done until you do it. Use a project that has an analysed video. Write the

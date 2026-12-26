@@ -1,5 +1,8 @@
 # Release audit (upgrade Phase 13) — 2026-12-19
 
+> A dated record. Current verdicts and counts:
+> [DEPLOYMENT_READINESS](quality/DEPLOYMENT_READINESS.md).
+
 Scope: every advertised capability, checked against the code and its evidence.
 Labels follow CLAUDE.md §11.6. **No capability is Live-service verified or
 Deployed and verified**: no AWS, Bedrock or Atlas call has ever been made

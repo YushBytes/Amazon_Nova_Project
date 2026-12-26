@@ -70,6 +70,13 @@ ollama pull qwen3.5:4b             # the vision model, about 3.4 GB
 docker compose up --build -d       # then open http://localhost:3000
 ```
 
+If the build stops with `invalid file request`, the folder is synced by
+OneDrive, whose files Docker cannot read. Build from a copy, in PowerShell:
+
+```powershell
+$env:NOVAFLOW_BUILD_ROOT = python scripts/build_context.py; docker compose up --build -d
+```
+
 Everything binds to `127.0.0.1`, and nothing reaches AWS. Create an account,
 then follow the setup steps on the project page. A fresh install has no users.
 Optional local image generation: [`docs/operations/LOCAL_DEPLOYMENT.md`](docs/operations/LOCAL_DEPLOYMENT.md).

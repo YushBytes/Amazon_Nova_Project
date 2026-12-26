@@ -262,7 +262,7 @@ less than a second can still be missed. The model does not inspect every frame.
 
 | Check | Result |
 | :-- | :-- |
-| Backend, real MongoDB and FFmpeg required | 1,909 passed, 0 skipped |
+| Backend, real MongoDB and FFmpeg required | 1,909 passed, 0 skipped (1,915 on 2026-12-26, after D-015 and D-016) |
 | Real local models: vision and planner | 6 passed |
 | Real image generation | **2 skipped**: it needs about 4 GB of free memory and 1.7 GB was free. They passed on `eb4c2cb`, and that code has not changed |
 | Frontend unit tests; lint, format, types, build | 306 passed; clean |

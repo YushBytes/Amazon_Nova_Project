@@ -6,8 +6,9 @@ engineering item that can be done for free is built and tested. What
 remains needs paid services, cloud authorization, credentials or owner
 decisions (§4).
 
-> **Update 2026-12-22 (quality audit):** see `docs/quality/README.md` for
-> the current verdicts. Changes since this matrix:
+> **Update 2026-12-22 (quality audit):** see `docs/quality/README.md`.
+> **Current verdicts are in `docs/quality/DEPLOYMENT_READINESS.md`**; the counts
+> below are of their date. Changes since this matrix:
 > - backend **1,780 passed, 0 skipped** from a clean clone;
 > - Vitest **274**;
 > - real-v1 brand confusion is mitigated by a close-up second look that

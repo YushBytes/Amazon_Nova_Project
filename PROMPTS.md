@@ -2,6 +2,10 @@
 
 Owner-requested roadmap for the existing public YushBytes/Amazon_Nova_Project repository. This is the **upgrade** roadmap (0–13), not the historical implementation roadmap. Phases 0–2 accepted; Phase 3 architecture approved with safeguards, implementation not yet accepted. Baseline application commit: 2a4712fa9e9fbf263997df549fc6c1dda3e0fae6. Phase status must be verified against actual newer commits and owner decisions; this baseline is not a permanent HEAD requirement.
 
+> **Status note (2026-12-26):** all phases below are built. This file is kept as
+> the original brief; its status lines and test counts are historical. Current
+> status: `docs/PHASE_LEDGER.md` and `docs/quality/DEPLOYMENT_READINESS.md`.
+
 ## How to execute (read at every session)
 Read CLAUDE.md (especially §11), AGENTS.md, DESIGN.md, required audit, current architecture/ADRs and only the relevant phase below. Existing security and approval rules remain binding. Historical descriptions are not current evidence. Resolve material conflicts with owner. This file authorizes planning, not blanket permission to spend, commit, push or deploy. Work on one phase at a time. If resuming, inspect local status, diff and latest remote evidence; preserve unfinished work. Fetch remote without overwriting local work. Do not blindly pull into a dirty tree. Owner can say “Continue the current upgrade phase using PROMPTS.md”; determine current phase from verified status, never guess acceptance.
 

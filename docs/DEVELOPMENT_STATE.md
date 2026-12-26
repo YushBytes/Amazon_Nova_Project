@@ -13,6 +13,12 @@ settings or visibility, history rewrites.
 
 ## Current checkpoint
 
+- **Deployment Stage 1, final acceptance (2026-12-26): done; nothing is
+  public.** Two defects found and fixed (D-015: the suggested correction for a
+  moving item followed the background; D-016: images did not build from a
+  OneDrive folder). Verdicts: `docs/quality/DEPLOYMENT_READINESS.md`. Stage 2
+  (publishing the page, or one invited session) needs the owner's go-ahead.
+
 - **"Try me" page (2026-12-26): done, not published.** `site/try.html` replays
   real runs recorded 2026-12-24 (one advert; the blur failed its check, the mask
   passed). Check: `frontend/scripts/check-try.mjs`. Owner decision: open

@@ -1,6 +1,6 @@
 # Deployment readiness
 
-## Where things stand (2026-12-24)
+## Where things stand (2026-12-26, after the final acceptance check)
 
 | Level | Verdict | Evidence, or what is missing |
 | :-- | :-- | :-- |
@@ -8,21 +8,25 @@
 | Locally verified | **Yes** | Test suites, a real-model journey and the recording ([report](PRODUCT_QUALITY_REPORT.md)) |
 | Docker deployment verified | **Yes**, on this laptop | Production-mode stack: 79 settings checked, none refused; API audit 52/52; proxy probe 28/28; a killed worker recovered; backup and restore of data and media |
 | Static portfolio ready to publish | **Yes** | `site/` passes its browser, link and accessibility checks. Publishing is the owner's click |
-| Controlled remote demo ready to authorize | **Yes, after the credential check** | Invitations, time limit and automatic stop work locally. The tunnel itself has never been opened |
-| Unrestricted public production ready | **No** | No always-on host, no verified email, no abuse controls, no account deletion, no independent security review |
+| Controlled remote demo ready to authorize | **Yes**, invited people only | Invitations, time limit and automatic stop work locally; `cloudflared` 2026.12.2 is installed. The tunnel itself has never been opened, so its access check is unproven |
+| Unrestricted public production ready | **No** | No always-on host (no permanent free one has been verified), no verified email, no abuse controls, no account deletion, no independent security review |
 | Publicly deployed | **No** | Nothing is hosted anywhere |
 
 Next step and commands: [DEPLOYMENT_RUNBOOK.md](../operations/DEPLOYMENT_RUNBOOK.md).
 
+A demo runs on one laptop with one worker: one video at a time, minutes per
+video, and it is offline whenever the laptop sleeps. **The owner's own data has
+never been backed up**; do that first ([how](../operations/OPERATIONS.md#back-up)).
+
 ## Owner checklist
 
-Only the owner can do these. None is confirmed.
+Only the owner can do these. Credentials are answered; nothing else is confirmed.
 
 | Before | Do |
 | :-- | :-- |
-| Anything public | Credentials answered 2026-12-26: signing key replaced; 21st.dev key kept by owner decision ([record](../security/AUTHENTICATION.md)) |
+| Anything public | Credentials answered 2026-12-26: signing key replaced; 21st.dev key still active by owner decision, an open risk to that account; revoking it is recommended ([record](../security/AUTHENTICATION.md)) |
 | Publishing the page | Watch the recording and read the page; approve using your name and account |
-| A live demo | Install `cloudflared`; choose who is invited; authorize that one session |
+| A live demo | Choose who is invited; authorize that one session |
 | Saying "accessible" | The 15-minute screen reader and High Contrast check ([list](../ACCESSIBILITY_CHECKS.md#owner-checklist-15-minutes)) |
 | Calling it open source | Adopt a licence. Apache-2.0 is recommended and drafted ([why](../LICENSING_AND_VERSIONING.md)) |
 | Any AWS or Amazon Nova use | Approve a plan and a spending limit, now $0 ([plan](../operations/CLOUD_VALIDATION_PLAN.md)) |
