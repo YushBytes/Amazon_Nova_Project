@@ -1,9 +1,8 @@
 name: Portfolio page
 
 # Publishes site/ (the static project showcase) to GitHub Pages.
-# MANUAL ONLY: it never runs on push. It also cannot succeed until the
-# repository owner enables Pages (Settings -> Pages -> Source: GitHub
-# Actions), which is an owner decision. See docs/operations/DEMO_SESSIONS.md.
+# MANUAL ONLY: it never runs on push. Run it after a change to site/.
+# See docs/operations/DEMO_SESSIONS.md.
 on:
   workflow_dispatch:
 

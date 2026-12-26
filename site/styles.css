@@ -78,7 +78,12 @@ a:hover { color: var(--ink); }
 .bar nav { display: flex; gap: 20px; flex-wrap: wrap; }
 .bar nav a { color: var(--ink-2); text-decoration: none; font-size: 0.875rem; font-weight: 500; }
 .bar nav a:hover { color: var(--ink); text-decoration: underline; }
-@media (max-width: 720px) { .bar nav { display: none; } }
+@media (max-width: 720px) {
+  .bar .wrap { flex-wrap: wrap; row-gap: 0; }
+  .bar .wordmark { min-height: 56px; }
+  .bar nav { gap: 0 18px; width: 100%; padding-bottom: 8px; }
+  .bar nav a { display: inline-flex; align-items: center; min-height: 32px; }
+}
 
 /* Status badge: always a word, never colour alone */
 .status { display: inline-flex; align-items: center; gap: 8px; font: 500 0.75rem/1.3 var(--mono); text-transform: uppercase; letter-spacing: 0.08em; border: 1px solid var(--control); border-radius: 2px; padding: 4px 8px; background: var(--raised); color: var(--ink-2); }
