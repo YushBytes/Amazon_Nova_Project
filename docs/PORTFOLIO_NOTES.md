@@ -83,6 +83,7 @@ run against the real service, so say exactly that.
 
 ## Do not claim
 
-Production users, a public deployment, certified compliance, detection of every
+Production users, a public deployment of the application (only the project page
+is public), certified compliance, detection of every
 violation, real-time analysis, live Amazon Nova or AWS experience from this
 project, or accuracy beyond the sets above.

@@ -13,18 +13,23 @@ settings or visibility, history rewrites.
 
 ## Current checkpoint
 
+- **Deployment Stage 2 (2026-12-26): the static portfolio is public** at
+  <https://yushbytes.github.io/Amazon_Nova_Project/> ("Try me" at `try.html`).
+  GitHub Pages, `pages.yml`, run by hand after a change to `site/`. The
+  application is hosted nowhere. Stage 3 (the application) needs the owner's
+  explicit go-ahead.
+
 - **"Try me" in the app (2026-12-26, owner request).** It is a section of the
   home page (`/#try`, `frontend/features/sample-review/`), open to anyone with
   no account, replaying the same saved run as `site/try.html`. A test keeps the
   two copies identical. Vitest 308, mocked browser 60 passed.
 
-- **Deployment Stage 1, final acceptance (2026-12-26): done; nothing is
-  public.** Two defects found and fixed (D-015: the suggested correction for a
+- **Deployment Stage 1, final acceptance (2026-12-26): done.** Two defects found and fixed (D-015: the suggested correction for a
   moving item followed the background; D-016: images did not build from a
   OneDrive folder). Verdicts: `docs/quality/DEPLOYMENT_READINESS.md`. Stage 2
-  (publishing the page, or one invited session) needs the owner's go-ahead.
+  followed the same day.
 
-- **"Try me" page (2026-12-26): done, not published.** `site/try.html` replays
+- **"Try me" page (2026-12-26): done, since published.** `site/try.html` replays
   real runs recorded 2026-12-24 (one advert; the blur failed its check, the mask
   passed). Check: `frontend/scripts/check-try.mjs`. Owner decision: open
   sign-up is not needed for the portfolio. cloudflared 2026.12.2 is installed;

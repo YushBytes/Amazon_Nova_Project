@@ -11,13 +11,14 @@ invited session from your computer.
 ## 1. Before anything is public (owner)
 
 1. ~~Credentials~~ Answered 2026-12-26 ([record](OWNER_CREDENTIAL_ACTIONS.md)).
-2. Look at `site/` (including the `try.html` page) and the recording, and decide
-   whether you want them public under your name.
+2. ~~Page and recording~~ Approved 2026-12-26.
 3. Decide on a licence, or leave all rights reserved.
 
-## 2. Publish the showcase page ($0)
+## 2. The showcase page ($0): published 2026-12-26
 
-1. GitHub → Settings → Pages → Source: **GitHub Actions**.
+To publish a change to `site/`:
+
+1. Push it to `main`.
 2. Actions → **Portfolio page** → Run workflow.
 3. Open `https://yushbytes.github.io/Amazon_Nova_Project/`; play the recording;
    try a phone. GitHub provides HTTPS.

@@ -7,8 +7,8 @@
 | Isolated, production-mode demo stack behind one origin | `compose.demo.yaml`, `infra/demo/Caddyfile` | verified locally through the proxy |
 | Session control (local, remote, status, stop) | `scripts/demo_session.py` | local mode verified; **remote mode never run** |
 | Proxy security probe | `scripts/audit_demo_proxy.py` | 28/28 locally |
-| Portfolio page | `site/` | previewed locally, not published |
-| Pages workflow | `.github/workflows/pages.yml` | manual only; needs Pages enabled |
+| Portfolio page | `site/` | **published**: <https://yushbytes.github.io/Amazon_Nova_Project/> |
+| Pages workflow | `.github/workflows/pages.yml` | manual only; run it after `site/` changes |
 
 ## Prerequisites
 
@@ -118,12 +118,11 @@ only).
   ../demo.json OUT`. It clicks through the real app with real local models and
   labels every time cut. Only synthetic project footage is used; the real-v1
   photographs are never published.
-- **To publish** (owner decision):
-  1. Settings → Pages → Source: **GitHub Actions**.
-  2. Actions → **Portfolio page** → Run workflow.
-  3. The page goes to `https://yushbytes.github.io/Amazon_Nova_Project/`.
-- The page states availability by hand ("offline between scheduled
-  sessions"). Update it if that changes; it is not a live health check.
+- **To publish a change** (Pages is enabled since 2026-12-26):
+  1. Push it, then Actions → **Portfolio page** → Run workflow.
+  2. The page goes to `https://yushbytes.github.io/Amazon_Nova_Project/`.
+- The page states by hand that the full app is not hosted. Update it if that
+  changes; it is not a live health check.
 
 ## Verification record (2026-12-23)
 

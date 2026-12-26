@@ -1041,8 +1041,9 @@ project `novaflow-demo`, `.env.demo`, production mode, 90 MiB uploads) behind
 - trust a client-sent `X-Forwarded-For`;
 - point the demo at the main project's volumes;
 - start a remote session before the owner authorizes it.
-`site/` is the static portfolio. `pages.yml` is manual-only and needs Pages
-enabled by the owner. Its media must be real app captures on synthetic
+`site/` is the static portfolio. It is public since
+2026-12-26 at <https://yushbytes.github.io/Amazon_Nova_Project/>; run the
+manual `pages.yml` after a change to `site/`. Its media must be real app captures on synthetic
 footage; real-v1 photographs are never published.
 
 ### 11.0.16 Product closure (2026-12-24)

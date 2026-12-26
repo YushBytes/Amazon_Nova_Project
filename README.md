@@ -7,6 +7,15 @@ issue with the time, the place in the picture, the rule and the evidence. You
 approve a blur, a mask or a cover image; it renders a **new** video and
 analyses that video again to see whether the issue is gone.
 
+**[See the project page](https://yushbytes.github.io/Amazon_Nova_Project/)** ·
+**[Try me: review a sample advert](https://yushbytes.github.io/Amazon_Nova_Project/try.html)** ·
+[Watch the recording](https://yushbytes.github.io/Amazon_Nova_Project/#recording) ·
+[Measured results](https://yushbytes.github.io/Amazon_Nova_Project/#evaluation)
+
+The project page is public and always on. "Try me" needs no account and
+replays saved results of real local-AI runs; it is not live analysis. **The
+application itself is not hosted**: run it on your own computer, below.
+
 ![A video result: the issue list, the player and the marked region](docs/screenshots/product/results-desktop.png)
 
 - **Local and free by default.** `qwen3.5:4b` on Ollama, RapidOCR, Whisper and
@@ -52,11 +61,11 @@ Method, per-clip results and every known miss:
 Speed, memory and how many people it can serve:
 [`docs/quality/CAPACITY.md`](docs/quality/CAPACITY.md).
 
-A two-minute recording of the real application, with captions, is in
-[`site/media/walkthrough.mp4`](site/media/walkthrough.mp4).
+A two-minute [recording of the real application](https://yushbytes.github.io/Amazon_Nova_Project/#recording), with
+captions, is on the project page.
 
-**Try me:** `site/try.html` lets a visitor review the same sample advert without
-signing in. It replays the saved results of real local-model runs
+**[Try me](https://yushbytes.github.io/Amazon_Nova_Project/try.html)** lets a visitor review the same sample advert
+without signing in; the app has it on its home page too. It replays the saved results of real local-model runs
 ([`run.json`](site/media/try/run.json)); it does not run the AI.
 
 ## Quick start ($0)
@@ -169,7 +178,8 @@ Settings: [`.env.example`](.env.example).
   painted back in, and tracking stops rather than guesses.
 - **No email service**: addresses are not verified, and a forgotten password
   needs a link from whoever runs the installation.
-- **Not publicly deployed.** What is verified, and what the owner must do
+- **The application is not publicly deployed**; only the
+  [project page](https://yushbytes.github.io/Amazon_Nova_Project/) is. What is verified, and what the owner must do
   first: [`docs/quality/DEPLOYMENT_READINESS.md`](docs/quality/DEPLOYMENT_READINESS.md).
   How: [`docs/operations/DEPLOYMENT_RUNBOOK.md`](docs/operations/DEPLOYMENT_RUNBOOK.md).
 

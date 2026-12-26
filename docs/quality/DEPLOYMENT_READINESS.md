@@ -7,10 +7,10 @@
 | Engineering complete | **Yes**, for the local product | No known defect blocks normal use. Limits are listed in the [README](../../README.md#limits) |
 | Locally verified | **Yes** | Test suites, a real-model journey and the recording ([report](PRODUCT_QUALITY_REPORT.md)) |
 | Docker deployment verified | **Yes**, on this laptop | Production-mode stack: 79 settings checked, none refused; API audit 52/52; proxy probe 28/28; a killed worker recovered; backup and restore of data and media |
-| Static portfolio ready to publish | **Yes** | `site/` passes its browser, link and accessibility checks. Publishing is the owner's click |
+| Static portfolio | **Published 2026-12-26**: <https://yushbytes.github.io/Amazon_Nova_Project/> | GitHub Pages, HTTPS, no backend. Checked live at three sizes: files match the commit, both videos and captions play, "Try me" works, no axe violation |
 | Controlled remote demo ready to authorize | **Yes**, invited people only | Invitations, time limit and automatic stop work locally; `cloudflared` 2026.12.2 is installed. The tunnel itself has never been opened, so its access check is unproven |
 | Unrestricted public production ready | **No** | No always-on host (no permanent free one has been verified), no verified email, no abuse controls, no account deletion, no independent security review |
-| Publicly deployed | **No** | Nothing is hosted anywhere |
+| Application publicly deployed | **No** | Only the static page is online. The API, worker, database, storage and AI model run nowhere but on the owner's computer |
 
 Next step and commands: [DEPLOYMENT_RUNBOOK.md](../operations/DEPLOYMENT_RUNBOOK.md).
 
@@ -20,12 +20,12 @@ never been backed up**; do that first ([how](../operations/OPERATIONS.md#back-up
 
 ## Owner checklist
 
-Only the owner can do these. Credentials are answered; nothing else is confirmed.
+Only the owner can do these. Credentials are answered and the page is approved; nothing else is confirmed.
 
 | Before | Do |
 | :-- | :-- |
 | Anything public | Credentials answered 2026-12-26: signing key replaced; 21st.dev key still active by owner decision, an open risk to that account; revoking it is recommended ([record](../security/AUTHENTICATION.md)) |
-| Publishing the page | Watch the recording and read the page; approve using your name and account |
+| ~~Publishing the page~~ | Approved and published 2026-12-26 |
 | A live demo | Choose who is invited; authorize that one session |
 | Saying "accessible" | The 15-minute screen reader and High Contrast check ([list](../ACCESSIBILITY_CHECKS.md#owner-checklist-15-minutes)) |
 | Calling it open source | Adopt a licence. Apache-2.0 is recommended and drafted ([why](../LICENSING_AND_VERSIONING.md)) |
